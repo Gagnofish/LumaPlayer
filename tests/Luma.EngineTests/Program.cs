@@ -14,6 +14,20 @@ var directory = Directory.CreateTempSubdirectory("Luma-tests-");
 try
 {
     var video = Path.Combine(directory.FullName, "测试 视频 #1 [HD].mkv");
+    var metadata = Path.Combine(directory.FullName, "chapters.ffmeta");
+    File.WriteAllText(metadata, """
+        ;FFMETADATA1
+        [CHAPTER]
+        TIMEBASE=1/1000
+        START=0
+        END=3000
+        title=第一段
+        [CHAPTER]
+        TIMEBASE=1/1000
+        START=3000
+        END=6000
+        title=Second
+        """);
     var subtitle = Path.Combine(directory.FullName, "外挂 字幕.srt");
     var styledSubtitle = Path.Combine(directory.FullName, "样式 字幕.ass");
     var audio = Path.Combine(directory.FullName, "纯音频.flac");
@@ -22,7 +36,7 @@ try
     File.WriteAllText(subtitle, "1\n00:00:00,000 --> 00:00:05,000\nLuma 字幕测试\n");
     RunFfmpeg("-f", "lavfi", "-i", "testsrc2=size=160x90:rate=10:duration=6",
         "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo:d=6", "-i", subtitle,
-        "-map", "0:v", "-map", "1:a", "-map", "1:a", "-map", "2:s",
+        "-f", "ffmetadata", "-i", metadata, "-map_chapters", "3", "-map", "0:v", "-map", "1:a", "-map", "1:a", "-map", "2:s",
         "-c:v", "ffv1", "-c:a:0", "flac", "-c:a:1", "aac", "-c:s", "srt",
         "-disposition:a:0", "default", "-disposition:a:1", "0",
         "-metadata:s:a:0", "language=zho", "-metadata:s:a:1", "title=原声", video);
@@ -60,7 +74,7 @@ try
         throw new TimeoutException($"{description} (loads={loaded} ends={ended}, {player.Position}/{player.Duration}, " +
             $"video={player.VideoCodec} {player.Width}x{player.Height}, audio={player.AudioCodec} aid={player.AudioTrackId}, " +
             $"transfer={player.VideoTransfer}, channels={player.AudioChannels}, rate={player.SampleRate}, " +
-            $"sid={player.SubtitleTrackId}, pause={player.Paused}, EOF={player.Ended}, error={error}, " +
+            $"sid={player.SubtitleTrackId}, sub-pos={player.SubtitlePosition}, pause={player.Paused}, EOF={player.Ended}, error={error}, " +
             $"tracks=[{string.Join(", ", player.Tracks)}])");
     }
 
@@ -95,6 +109,26 @@ try
         player.AudioDevice == "auto" && player.AudioDevices.Any(device => device.Name == "auto"));
     player.TogglePause();
     Expect("pause", () => player.Paused);
+    Expect("embedded chapters, titles and timestamps", () => player.Chapters.Count == 2 &&
+        player.Chapters[0].Title == "第一段" && player.Chapters[1].Title == "Second" &&
+        Math.Abs(player.Chapters[1].Start - 3) < .01 && player.Chapter == 0);
+    var second = player.Chapters[1];
+    player.GoToChapter(second);
+    Expect("mpv chapter seek preserves pause", () => player.Paused && player.Chapter == 1 &&
+        Math.Abs(player.Position - 3) < .2);
+    player.SetAudioDelay(.15);
+    Expect("delay audio 150 ms", () => Math.Abs(player.AudioDelay - .15) < .001);
+    player.SetAudioDelay(-.05);
+    Expect("advance audio 50 ms", () => Math.Abs(player.AudioDelay + .05) < .001);
+    var audioPanel = new MpvPlayer.Timing(player, true);
+    audioPanel.Adjust(1);
+    audioPanel.Adjust(1);
+    audioPanel.Adjust(1);
+    Expect("rapid audio taps accumulate before next poll", () =>
+        player.CanAdjustAudio && Math.Abs(player.AudioDelay - .1) < .001 && audioPanel.Readout == "+0,10 秒");
+    audioPanel.Adjust(0);
+    Expect("audio reset", () => player.AudioDelay == 0);
+    audioPanel.Adjust(-1);
     player.Seek(2.5);
     Expect("absolute seek in a decimal-comma locale", () => Math.Abs(player.Position - 2.5) < 0.2);
     player.SetEqualizer([2, 3, -4, 0, 1, 5, 2, 1, -1]);
@@ -129,17 +163,54 @@ try
     Expect("switch to AAC", () => player.AudioTrackId == aac.Id && player.AudioCodec == "aac");
     var embedded = player.Tracks.Single(t => t.Type == "sub");
     player.SetSubtitleTrack(embedded.Id);
+    var subtitlePanel = new MpvPlayer.Timing(player, false);
+    subtitlePanel.Adjust(-1);
+    subtitlePanel.Adjust(-1);
+    Expect("subtitle sync is independent", () => Math.Abs(player.SubtitleDelay + .2) < .001 &&
+        Math.Abs(player.AudioDelay + .05) < .001 && subtitlePanel.Readout == "-0,2 秒");
+    subtitlePanel.Adjust(0);
     foreach (int style in new[] { 1, 2, 3, 4, 0 }) player.SetSubtitleStyle(style);
     player.SetSubtitleDelay(-0.25);
     Expect("select embedded subtitle and offset", () => player.SubtitleTrackId == embedded.Id && player.SubtitleDelay == -0.25);
+    Expect("use lower black bars before moving ASS captions", () =>
+        new SubtitleViewport(1400, 200, 200).Position(.12, true, 0) == 100);
+    Expect("compensate for cropped image subtitles", () =>
+        new SubtitleViewport(1000, -100, -100).Position(.12, true, 0) == 80.7);
+    Expect("manual shift remains relative to the visible frame at 4x zoom", () =>
+        new SubtitleViewport(1000, -1500, -1500).Position(.12, true, 30) == 51.7);
+    foreach (var viewport in new[] { default, new SubtitleViewport(720, 0, 0),
+        new SubtitleViewport(1080, -100, -100), new SubtitleViewport(1397, 192, 193) })
+    {
+        double previous = 100;
+        for (int i = 0; i <= 1000; i++)
+        {
+            double pos = viewport.Position(i / 1000d, true, 5);
+            if (pos < 0 || pos > previous || pos > 95) throw new Exception($"Unexpected placement {pos} at {i}");
+            previous = pos;
+        }
+    }
+    Console.WriteLine("PASS subtitle motion bounds for missing, cropped and letterboxed geometry");
+    player.SetSubtitleViewport(1397, 1227);
+    Expect("subtitle position follows visible bottom", () => Math.Abs(player.SubtitlePosition - 87.8) < .06);
+    subtitlePanel.Lift(8);
+    Expect("manual lift added without changing delay", () => Math.Abs(player.SubtitlePosition - 79.8) < .06 &&
+        player.SubtitleDelay == -.25);
+    player.SetSubtitleViewport(1397, 1397);
+    Expect("idle restores manual position", () => player.SubtitlePosition == 92);
+    player.SetSubtitleLift(0);
+    Expect("reset manual lift", () => player.SubtitlePosition == 100);
     player.SetSubtitleTrack(null);
     Expect("disable subtitles", () => player.SubtitleTrackId is null);
+    player.SetSubtitleViewport(1000, 800);
     player.AddSubtitle(subtitle);
     Expect("attach external SRT subtitle", () =>
         player.Tracks.Any(t => t.Type == "sub" && t.Codec is "subrip" or "srt" && t.External && t.Id == player.SubtitleTrackId));
+    Expect("SRT attached over visible toolbar", () => Math.Abs(player.SubtitlePosition - 80) < .06);
     player.AddSubtitle(styledSubtitle);
     Expect("select external ASS subtitle", () =>
         player.Tracks.Any(t => t.Codec == "ass" && t.External && t.Id == player.SubtitleTrackId));
+    Expect("ASS placement leaves room for outlines", () => Math.Abs(player.SubtitlePosition - 78.8) < .06);
+    player.SetSubtitleLift(15);
     player.AddSubtitle(missing);
     Expect("recoverable subtitle error", () => error?.Contains("字幕") == true && player.Loaded, expectError: true);
     error = null;
@@ -151,13 +222,23 @@ try
     Expect("replay", () => !player.Ended && !player.Paused && player.Position is > 0 and < 2);
     player.Load(video);
     Expect("reload with identical metadata", () => loaded == 2 && player.Tracks.Count == 3 &&
-        player.Duration > 5.9 && player.Width == 160 && player.SubtitleDelay == 0);
+        player.Duration > 5.9 && player.Width == 160 && player.SubtitleDelay == 0 && player.Chapter == 0);
+    player.GoToChapter(second);
+    audioPanel.Adjust(1);
+    subtitlePanel.Adjust(1);
+    subtitlePanel.Lift(8);
+    player.SetVolume(72);
+    Expect("old chapter actions ignored and per-file offsets cleared", () =>
+        player.Volume == 72 && player.Chapter == 0 && player.Position < 2 &&
+        player.SubtitleLift == 0 && player.AudioDelay == 0 && player.SubtitleDelay == 0);
 
     player.Load(missing);
     player.Load(video);
     player.Load(audio);
     Expect("rapid replacement and audio-only FLAC", () => loaded == 3 && player.Position > 0 &&
         player.VideoCodec == "" && player.Width == 0 && player.AudioCodec == "flac" && player.Tracks.Count == 1);
+    Expect("no stale chapter or sync menu on audio-only file", () =>
+        player.Chapters.Count == 0 && !player.CanAdjustAudio);
     player.Stop();
     Expect("stop", () => !player.Loaded && !player.Ended && player.Tracks.Count == 0);
     player.Load(missing);
@@ -189,9 +270,12 @@ try
             player.AudioChannels.Contains("5.1") && player.SubtitleTrackId == chinese.Id);
         player.SetPaused(true);
         player.SetSubtitleTrack(english.Id);
-        player.Seek(12);
-        Expect("Luma-test.mkv: seek to midpoint and select English subtitles", () =>
-            player.SubtitleTrackId == english.Id && player.Paused && Math.Abs(player.Position - 12) < 0.1);
+        Expect("Luma-test.mkv: six chapter labels", () => player.Chapters.Count == 6 &&
+            player.Chapters[1].Title == "中置与低频" && player.Chapters[3].Start == 12);
+        player.GoToChapter(player.Chapters[3]);
+        Expect("Luma-test.mkv: skip to fourth chapter and select English subtitles", () =>
+            player.SubtitleTrackId == english.Id && player.Paused && player.Chapter == 3 &&
+            Math.Abs(player.Position - 12) < 0.1);
         player.SetPaused(false);
         Expect("Luma-test.mkv: resume with new tracks", () =>
             !player.Paused && !player.Ended && player.Position > 12.1 &&

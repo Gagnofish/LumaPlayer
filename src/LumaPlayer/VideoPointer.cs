@@ -1,0 +1,115 @@
+using System.Drawing;
+using System.Runtime.InteropServices;
+
+namespace LumaPlayer;
+
+// mpv and its STATIC host are disabled for input. Windows sends WM_SETCURSOR
+// to the XAML island underneath, whose window class has no default cursor.
+// Handle just that message on our own UI thread, only over exposed video.
+internal sealed class VideoPointer(nint owner) : IDisposable
+{
+    private const uint SetCursorMessage = 0x20, DestroyMessage = 0x82;
+    private const int Client = 1;
+    private readonly nint _arrow = LoadCursorW(0, 32512);
+    private readonly bool _diagnostic = StartupLog.Diagnostic;
+    private SubclassProc? _callback;
+    private nint _island;
+    private VideoLayout? _frame;
+    private Point? _hiddenAt;
+    internal Point? DiagnosticPoint { get; set; }
+
+    private bool Position(out Point screen)
+    {
+        if (!_diagnostic) return GetCursorPos(out screen);
+        screen = DiagnosticPoint.GetValueOrDefault();
+        return DiagnosticPoint.HasValue;
+    }
+
+    private bool OverVideo(Point screen)
+    {
+        if (_frame is not { } frame || _island == 0 || GetCapture() != 0 ||
+            WindowFromPoint(screen) != _island || !ScreenToClient(owner, ref screen))
+            return false;
+        return frame.Contains(screen.X, screen.Y);
+    }
+
+    internal void Update(VideoLayout? frame, bool idle)
+    {
+        if (_arrow == 0) return;
+        if (frame is { } video && _island == 0)
+        {
+            // Skip invisible, disabled and transparent children. No dependency
+            // on a private WinUI class name, nor on the decoder's window thread.
+            var center = new Point(video.X + video.Width / 2, (video.Top + video.Bottom) / 2);
+            var child = ChildWindowFromPointEx(owner, center, 1 | 2 | 4);
+            _callback ??= OnMessage;
+            if (child != 0 && child != owner && GetWindowThreadProcessId(child, 0) == GetCurrentThreadId() &&
+                SetWindowSubclass(child, _callback, 1, 0)) _island = child;
+        }
+
+        var previous = _frame;
+        bool wasHidden = _hiddenAt.HasValue;
+        if (!idle || frame == null) _hiddenAt = null;
+        // A transition may occur with no mouse message: e.g. the file opened
+        // underneath a stationary busy cursor, or playback was paused by key.
+        // Never change a background app's pointer, a menu, or a drag cursor.
+        if (frame == null && !wasHidden || !_diagnostic && GetForegroundWindow() != owner)
+        {
+            _frame = frame;
+            return;
+        }
+        _frame = frame ?? previous;
+        var current = GetCursor();
+        if ((idle || current != _arrow) && Position(out var point) && OverVideo(point))
+        {
+            if (idle && frame.HasValue && !wasHidden) _hiddenAt = point;
+            Apply(point);
+        }
+        _frame = frame;
+    }
+
+    private void Apply(Point point)
+    {
+        // A real move restores the arrow in WM_SETCURSOR, before the next
+        // playback tick. Synthetic moves from clipping do not wake it.
+        if (_hiddenAt != point) _hiddenAt = null;
+        nint cursor = _hiddenAt.HasValue ? 0 : _arrow;
+        if (GetCursor() != cursor) SetCursor(cursor);
+    }
+
+    private nint OnMessage(nint hwnd, uint msg, nint wParam, nint lParam, nuint id, nuint data)
+    {
+        if (msg == DestroyMessage) Dispose();
+        else if (msg == SetCursorMessage && hwnd == wParam && (lParam & 0xffff) == Client &&
+                 (lParam & 0xffff0000L) != 0 && _frame != null && Position(out var point) && OverVideo(point))
+        {
+            Apply(point);
+            return 1;
+        }
+        return DefSubclassProc(hwnd, msg, wParam, lParam);
+    }
+
+    public void Dispose()
+    {
+        if (_island != 0 && _callback != null) RemoveWindowSubclass(_island, _callback, 1);
+        _island = 0;
+        _frame = null;
+        _hiddenAt = null;
+    }
+
+    private delegate nint SubclassProc(nint hwnd, uint msg, nint wParam, nint lParam, nuint id, nuint data);
+    [DllImport("comctl32")] private static extern bool SetWindowSubclass(nint hwnd, SubclassProc callback, nuint id, nuint data);
+    [DllImport("comctl32")] private static extern bool RemoveWindowSubclass(nint hwnd, SubclassProc callback, nuint id);
+    [DllImport("comctl32")] private static extern nint DefSubclassProc(nint hwnd, uint msg, nint wParam, nint lParam);
+    [DllImport("user32")] private static extern nint GetForegroundWindow();
+    [DllImport("user32")] private static extern nint GetCapture();
+    [DllImport("user32")] private static extern bool GetCursorPos(out Point point);
+    [DllImport("user32")] private static extern bool ScreenToClient(nint hwnd, ref Point point);
+    [DllImport("user32")] private static extern nint WindowFromPoint(Point point);
+    [DllImport("user32")] private static extern nint ChildWindowFromPointEx(nint parent, Point point, int flags);
+    [DllImport("user32")] private static extern uint GetWindowThreadProcessId(nint hwnd, nint pid);
+    [DllImport("kernel32")] private static extern uint GetCurrentThreadId();
+    [DllImport("user32")] private static extern nint GetCursor();
+    [DllImport("user32")] private static extern nint SetCursor(nint cursor);
+    [DllImport("user32")] private static extern nint LoadCursorW(nint inst, nint name);
+}

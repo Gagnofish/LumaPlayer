@@ -8,6 +8,10 @@ static void Check(bool ok, string name)
 
 var original = VideoLayout.Measure(0, 1776, 1376, 44, 169, 1, 1);
 Check(original == new VideoLayout(0, 1776, 1376, 44, 1207), "measured 150% reference frame");
+var inset = original with { X = 44 };
+Check(inset.Contains(44, 44) && inset.Contains(1819, 1206) && !inset.Contains(43, 44) &&
+    !inset.Contains(1820, 44) && !inset.Contains(44, 43) && !inset.Contains(44, 1207),
+    "pointer limited to the video between title bar, dock and playback controls");
 Check(VideoLayout.Measure(0, 1776, 1376, 44, 169, 1, 0) == original with { Top = 0, Bottom = 1376 }, "unmasked window");
 Check(VideoLayout.Measure(0, 540, 48, 30, 113, 1, 1).Bottom == 30, "minimum height during resize");
 Check(VideoLayout.Measure(0, -1, 0, 0, 0, 1, 1).Width == 0, "transient empty layout");

@@ -10,10 +10,13 @@ internal sealed class VideoSurface : IDisposable
     private const uint Child = 0x40000000, ClipChildren = 0x02000000, ClipSiblings = 0x04000000, Disabled = 0x08000000;
     private const uint Show = 0x0040, NoActivate = 0x0010;
     private VideoLayout? _last;
+    internal VideoPointer Pointer { get; }
+    internal VideoLayout? Frame => _last;
     public nint Handle { get; private set; }
 
     public VideoSurface(nint parent)
     {
+        Pointer = new VideoPointer(parent);
         // Leave mouse and keyboard handling to the underlying WinUI island.
         Handle = CreateWindowExW(0, "STATIC", null, Child | ClipChildren | ClipSiblings | Disabled,
             0, 0, 1, 1, parent, 0, 0, 0);
@@ -58,12 +61,14 @@ internal sealed class VideoSurface : IDisposable
 
     public void Hide()
     {
+        Pointer.Update(null, idle: false);
         if (_last is not null) ShowWindow(Handle, 0);
         _last = null;
     }
 
     public void Dispose()
     {
+        Pointer.Dispose();
         if (Handle != 0) DestroyWindow(Handle);
         Handle = 0;
     }

@@ -17,6 +17,9 @@ public partial class PlayerShell
         await Dispatcher.InvokeAsync(UpdateLayout, DispatcherPriority.ContextIdle);
         await CheckVideoClipAsync();
         if (Environment.GetEnvironmentVariable("LUMAPLAYER_CHECK_MENUS") == "1") CheckCascadingMenus();
+        if (Environment.GetEnvironmentVariable("LUMAPLAYER_CHECK_CURSOR") == "1" &&
+            Environment.GetEnvironmentVariable("LUMAPLAYER_CHECK_PLAYBACK") == "1")
+            await CheckPlaybackAsync();
         var menu = SubtitleMenu(null);
         // The normal track row mixes a user label, a language and a codec.
         Choice(menu, "简体中文  ·  zh  ·  SRT 2", () => { }, false);
@@ -35,6 +38,84 @@ public partial class PlayerShell
         {
             menu.IsOpen = false;
             Sub.Visibility = previous;
+        }
+    }
+
+    private async Task CheckPlaybackAsync()
+    {
+        // Use a silent test player without selecting an item in the library.
+        // The normal UI timer drains mpv events while this method is awaiting.
+        static async Task WaitUntil(Func<bool> ready, string action)
+        {
+            for (int i = 0; i < 80; i++)
+            {
+                if (ready()) return;
+                await Task.Delay(100);
+            }
+            throw new InvalidOperationException("Playback check: " + action);
+        }
+        Video.Visibility = Visibility.Visible;
+        try
+        {
+            UpdateLayout();
+            SetupPlayer();
+            var p = _mpv!;
+            var surface = (Surface)Video.Children[0];
+            UpdateLayout();
+            p.Load(System.IO.Path.Combine(AppContext.BaseDirectory, "Luma-test.mkv"));
+            await WaitUntil(() => p.CanAdjustAudio && p.Chapters.Count == 6 && surface.Frame != null, "load");
+            p.SetPaused(true);
+            p.SetSubtitleTrack(p.Tracks.First(t => t.Type == "sub").Id);
+            var options = new MenuItem();
+            AdditionalOptions(options, p);
+            var rows = options.Items.OfType<MenuItem>().ToArray();
+            if (!rows.Select(row => row.Header as string).SequenceEqual(
+                    ["音频输出设备", "音画同步", "字幕同步", "章节", "更多速度", "画面缩放", "媒体信息"]) ||
+                rows[3].Items[1] is not MenuItem { Header: "中置与低频", InputGestureText: "0:00:04" } chapter)
+                throw new InvalidOperationException("Playback options");
+            chapter.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await WaitUntil(() => p.Paused && p.Chapter == 1 && Math.Abs(p.Position - 4) < .12, "chapter");
+            if (!Video.ForceCursor || Video.Cursor != System.Windows.Input.Cursors.Arrow)
+                throw new InvalidOperationException("Playback pointer");
+            foreach (double progress in new[] { 1, .5, 0, 1 })
+            {
+                SetValue(ChromeProgressProperty, progress);
+                UpdateLayout();
+                var frame = surface.Frame!.Value;
+                await WaitUntil(() => p.SubtitleTrackId != null &&
+                    Math.Abs(p.SubtitlePosition - 100d * frame.Bottom / frame.Height) <= .06, "subtitle placement");
+            }
+            foreach (bool audio in new[] { true, false })
+            {
+                SyncTiming(p, audio);
+                await Dispatcher.InvokeAsync(UpdateLayout, DispatcherPriority.ContextIdle);
+                if (_adjustments?.Child is not Border { Child: ScrollViewer { Content: StackPanel body } } ||
+                    !body.IsVisible || body.ActualWidth < 200)
+                    throw new InvalidOperationException("Timing panel");
+                var buttons = ((StackPanel)body.Children[1]).Children.OfType<Button>().ToArray();
+                buttons[1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await WaitUntil(() => audio ? Math.Abs(p.AudioDelay - .05) < .001 :
+                    Math.Abs(p.SubtitleDelay - .1) < .001, "timing");
+                buttons[2].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (!audio)
+                {
+                    var slider = body.Children.OfType<Slider>().Single();
+                    slider.Value = 8;
+                    await WaitUntil(() => p.SubtitleLift == 8, "lift");
+                    slider.Value = 0;
+                }
+                await WaitUntil(() => p.AudioDelay == 0 && p.SubtitleDelay == 0, "reset");
+                _adjustments.IsOpen = false;
+            }
+            StartupLog.Mark("PASS WPF cursor, chapter, sync, lift and subtitle placement");
+        }
+        finally
+        {
+            if (_adjustments != null) _adjustments.IsOpen = false;
+            if (_mpv != null) await _mpv.DisposeAsync();
+            _mpv = null;
+            SetValue(ChromeProgressProperty, 1d);
+            Video.Visibility = Visibility.Hidden;
         }
     }
 

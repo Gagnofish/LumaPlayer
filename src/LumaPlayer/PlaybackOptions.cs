@@ -24,7 +24,20 @@ internal sealed partial class PlayerWindow
     {
         var options = Submenu("播放选项", "\uEF58");
         options.Items.Add(OutputDevices(player));
-        options.Items.Add(Menu("字幕同步", SubtitleSync, "\uED1F"));
+        if (player.CanAdjustAudio) options.Items.Add(Menu("音画同步", () => SyncTiming(true), "\uE917"));
+        options.Items.Add(Menu("字幕同步", () => SyncTiming(false), "\uED1F"));
+        if (player.Chapters.Count > 0)
+        {
+            var chapters = Submenu("章节", "\uE8FD");
+            foreach (var chapter in player.Chapters)
+            {
+                var item = Option(chapter.Title, chapter.Index == player.Chapter,
+                    () => player.GoToChapter(chapter), Clock(chapter.Start));
+                ToolTipService.SetToolTip(item, chapter.Title);
+                chapters.Items.Add(item);
+            }
+            options.Items.Add(chapters);
+        }
         var rates = Submenu("更多速度", "\uEC58");
         foreach (double rate in new[] { .75, 1.25, 1.75, 3 })
             rates.Items.Add(Option(FormattableString.Invariant($"{rate:0.##} ×"), player.Speed == rate,
@@ -45,11 +58,12 @@ internal sealed partial class PlayerWindow
             TrackItems(menu.Items, player, audio: true);
             menu.Items.Add(new MenuFlyoutSeparator());
             menu.Items.Add(CaptionRow(OutputDevices(player, withIcon: false)));
+            if (player.CanAdjustAudio) menu.Items.Add(CaptionRow(Menu("音画同步", () => SyncTiming(true))));
         }
         else
         {
             SubtitleItems(menu.Items, player);
-            menu.Items.Add(CaptionRow(Menu("字幕同步", SubtitleSync)));
+            menu.Items.Add(CaptionRow(Menu("字幕同步", () => SyncTiming(false))));
         }
         TrackPopup(menu);
         menu.ShowAt(_caption.Visibility == Collapsed ? _more : _caption);
@@ -70,32 +84,49 @@ internal sealed partial class PlayerWindow
         return popup;
     }
 
-    private void SubtitleSync()
+    private void SyncTiming(bool audio)
     {
-        if (_player is not { Loaded: true } player || _closing) return;
+        if (_player is not { Loaded: true } player || _closing || audio && !player.CanAdjustAudio) return;
+        ShowAdjustment(TimingControls(player, audio));
+    }
+
+    private StackPanel TimingControls(MpvPlayer player, bool audio)
+    {
+        var timing = new MpvPlayer.Timing(player, audio);
         var body = AdjustmentBody();
         body.Spacing = 10;
-        body.Children.Add(Text("字幕同步", 14, true));
+        body.Children.Add(Text(timing.Title, 14, true));
         var row = Columns(-1, 0, -1, -1);
-        // Use a local value for repeated clicks. mpv acknowledges commands
-        // asynchronously, so its last observed delay may be one step behind.
-        double value = player.SubtitleDelay;
-        var readout = row.Place(Text("", 14), 1);
+        var readout = row.Place(Text(timing.Readout, 14), 1);
         readout.HorizontalAlignment = H.Center;
-        string Format() => $"{value:+0.0;-0.0;0.0} 秒";
-        void Set(double seconds)
+        void Set(int step)
         {
-            value = Math.Round(seconds, 1, MidpointRounding.AwayFromZero);
-            readout.Text = Format();
-            player.SetSubtitleDelay(value);
+            timing.Adjust(step);
+            readout.Text = timing.Readout;
         }
-        readout.Text = Format();
-        row.Place(Tool("\uE738", "提前 0.1 秒", () => Set(value - .1)));
-        row.Place(Tool("\uE710", "延后 0.1 秒", () => Set(value + .1)), 2);
+        row.Place(Tool("\uE738", "提前 " + timing.Step, () => Set(-1)));
+        row.Place(Tool("\uE710", "延后 " + timing.Step, () => Set(1)), 2);
         row.Place(CommandButton("重置", () => Set(0)), 3).Margin = new(10, 0, 0, 0);
         body.Children.Add(row);
-        body.Children.Add(Text("正值表示字幕延后显示。", 12, opacity: .75));
-        ShowAdjustment(body);
+        body.Children.Add(Text(timing.Hint, 12, opacity: .75));
+        if (!audio)
+        {
+            var header = Columns(0, -1, -1);
+            header.Place(Text("字幕上移", 14, true));
+            var value = header.Place(Text($"{player.SubtitleLift}%"), 1);
+            var slider = new Slider { Minimum = 0, Maximum = 30, StepFrequency = 1, Value = player.SubtitleLift };
+            TintSlider(slider);
+            Label(slider, "字幕上移");
+            slider.ValueChanged += (_, _) =>
+            {
+                timing.Lift((int)slider.Value);
+                value.Text = $"{(int)slider.Value}%";
+            };
+            header.Place(CommandButton("重置", () => slider.Value = 0), 2).Margin = new(10, 0, 0, 0);
+            body.Children.Add(header);
+            body.Children.Add(slider);
+        }
+        return body;
     }
 
     private void VideoZoom()

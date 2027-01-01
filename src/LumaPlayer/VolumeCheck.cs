@@ -33,6 +33,12 @@ internal sealed partial class PlayerWindow
             }
             await Task.Delay(350);
             _root.UpdateLayout();
+            if (video && Environment.GetEnvironmentVariable("LUMAPLAYER_CHECK_CURSOR") == "1")
+            {
+                CheckPointer();
+                await CheckSubtitlesAsync();
+                if (Environment.GetEnvironmentVariable("LUMAPLAYER_CHECK_MENUS") != "1") return;
+            }
             var scale = _root.XamlRoot.RasterizationScale;
             var buttons = _right.Children.OfType<Button>().Where(b => b.Visibility == Visibility.Visible).ToArray();
             var centers = buttons.Select(b => Center((FrameworkElement)b.Content, _right) * scale).ToArray();
@@ -73,6 +79,6 @@ internal sealed partial class PlayerWindow
             StartupLog.Mark("FAIL controls test " + error.Message);
             Environment.ExitCode = 1;
         }
-        finally { if (!_closing) Close(); }
+        finally { await ShutDownAsync(); }
     }
 }

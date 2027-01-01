@@ -4,6 +4,8 @@ namespace LumaPlayer;
 // bars reveal pixels of that same frame, even for portrait and rotated media.
 internal readonly record struct VideoLayout(int X, int Width, int Height, int Top, int Bottom)
 {
+    public bool Contains(int x, int y) => x >= X && x < X + Width && y >= Top && y < Bottom;
+
     public static VideoLayout Measure(double x, double width, double height, double header, double footer,
         double scale, double visible)
     {

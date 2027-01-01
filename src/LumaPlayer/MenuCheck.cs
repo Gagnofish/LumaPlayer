@@ -74,7 +74,7 @@ internal sealed partial class PlayerWindow
                     items = parent.Items;
                 }
                 Require(items.Count > 0 && items.All(i => i.IsLoaded && i.ActualHeight > 0), "Unmeasured " + string.Join("/", path));
-                if (path.LastOrDefault() is "速度" or "字幕样式" or "音频输出设备") Rail(items);
+                if (path.LastOrDefault() is "速度" or "字幕样式" or "音频输出设备" or "章节") Rail(items);
                 var first = items[0];
                 var presenter = VisualTreeHelper.GetParent(first) as FrameworkElement;
                 var scale = _root.XamlRoot.RasterizationScale;
@@ -99,7 +99,10 @@ internal sealed partial class PlayerWindow
         Labels(Sub(tree.Items, "速度").Items, "0.25 ×", "0.5 ×", "1 ×", "1.5 ×", "2 ×");
         Labels(Sub(tree.Items, "视频设置").Items, "旋转视频", "缩放填充", "视频增强功能");
         var extra = Sub(tree.Items, "播放选项").Items;
-        Labels(extra, "音频输出设备", "字幕同步", "更多速度", "画面缩放", "媒体信息");
+        Labels(extra, "音频输出设备", "音画同步", "字幕同步", "章节", "更多速度", "画面缩放", "媒体信息");
+        var chapters = Sub(extra, "章节").Items;
+        Require(chapters.Count == 6 && chapters[1] is ToggleMenuFlyoutItem
+            { Text: "中置与低频", KeyboardAcceleratorTextOverride: "0:00:04" }, "Chapter labels");
         Labels(Sub(extra, "更多速度").Items, "0.75 ×", "1.25 ×", "1.75 ×", "3 ×");
         Require(Sub(extra, "音频输出设备").Items[0] is ToggleMenuFlyoutItem { Text: "系统默认设备" }, "No default device");
         var library = new MenuFlyout();
@@ -115,7 +118,10 @@ internal sealed partial class PlayerWindow
         await Inspect((MenuFlyout)_caption.Flyout, _caption);
         await Inspect((MenuFlyout)_caption.Flyout, _caption, "字幕样式");
         await Inspect((MenuFlyout)_stage.ContextFlyout, _more, "播放选项", "音频输出设备");
+        await Inspect((MenuFlyout)_stage.ContextFlyout, _more, "播放选项", "章节");
         await Inspect((MenuFlyout)_stage.ContextFlyout, _more, "播放选项", "更多速度");
+        await CheckTimingAsync(_player!);
+        Stable();
         await Inspect(library, _more, "添加到");
         _caption.Visibility = Collapsed;
         try { await Inspect((MenuFlyout)_more.Flyout, _more, "语言和字幕", "字幕样式"); }
@@ -179,5 +185,54 @@ internal sealed partial class PlayerWindow
         }
         RevealControls();
         StartupLog.Mark($"PASS 22 chrome samples, viewport {size}");
+    }
+
+    private async Task CheckTimingAsync(MpvPlayer player)
+    {
+        static void Invoke(Button button)
+        {
+            if (FrameworkElementAutomationPeer.CreatePeerForElement(button)?.GetPattern(PatternInterface.Invoke)
+                is not IInvokeProvider invoke) throw new InvalidOperationException("Missing invocation pattern");
+            invoke.Invoke();
+        }
+        static async Task WaitUntil(Func<bool> ready, string action)
+        {
+            for (int i = 0; i < 40; i++)
+            {
+                if (ready()) return;
+                await Task.Delay(75);
+            }
+            throw new InvalidOperationException("Timing check: " + action);
+        }
+        foreach (bool audio in new[] { true, false })
+        {
+            var body = TimingControls(player, audio);
+            var popup = ShowAdjustment(body);
+            try
+            {
+                await Task.Delay(300);
+                var row = (Grid)body.Children[1];
+                var buttons = row.Children.OfType<Button>().ToArray();
+                if (!body.IsLoaded || row.ActualWidth < 200 || buttons.Any(b => b.ActualHeight < 20) ||
+                    row.Children.OfType<TextBlock>().Single().IsTextTrimmed)
+                    throw new InvalidOperationException("Timing controls clipped");
+                Invoke(buttons[1]);
+                await WaitUntil(() => audio ? Math.Abs(player.AudioDelay - .05) < .001 :
+                    Math.Abs(player.SubtitleDelay - .1) < .001, "delay");
+                Invoke(buttons[2]);
+                if (!audio)
+                {
+                    var slider = body.Children.OfType<Slider>().Single();
+                    slider.Value = 8;
+                    await WaitUntil(() => player.SubtitleLift == 8, "lift");
+                    Invoke(((Grid)body.Children[3]).Children.OfType<Button>().Single());
+                }
+                await WaitUntil(() => player.AudioDelay == 0 && player.SubtitleDelay == 0 &&
+                    player.SubtitleLift == 0, "reset");
+                StartupLog.Mark($"PASS {(audio ? "audio" : "subtitle")} timing controls {body.ActualWidth}x{body.ActualHeight}");
+            }
+            finally { popup.Hide(); }
+            await Task.Delay(180);
+        }
     }
 }

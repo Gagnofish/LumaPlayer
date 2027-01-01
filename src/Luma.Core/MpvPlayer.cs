@@ -11,7 +11,7 @@ public sealed record AudioOutput(string Name, string Description);
 /// player queries are allowed on the HWND thread. The video thread may be
 /// waiting for that very thread to process window creation or resize messages.
 /// </summary>
-public sealed class MpvPlayer : IDisposable, IAsyncDisposable
+public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
 {
     private nint _handle;
     public bool IsDisposed => _handle == 0;
@@ -20,7 +20,7 @@ public sealed class MpvPlayer : IDisposable, IAsyncDisposable
     private bool _loadAccepted;
     private bool _started;
     private const ulong FileProperties = 1;
-    private enum Request : byte { Load, Stop, Control, Seek, Subtitle, AudioTrack, SubtitleTrack, Device }
+    private enum Request : byte { Load, Stop, Control, Seek, Subtitle, AudioTrack, SubtitleTrack, Device, TestFrame }
 
     public bool Loaded { get; private set; }
     public bool Paused { get; private set; }
@@ -71,7 +71,9 @@ public sealed class MpvPlayer : IDisposable, IAsyncDisposable
             Option("drag-and-drop", "no");
             Option("idle", "yes");
             Option("keep-open", "yes");
-            Option("reset-on-next-file", "aid,sid,sub-delay");
+            Option("reset-on-next-file", "aid,sid,sub-delay,audio-delay,sub-pos");
+            // Pointer shape and idle visibility belong to the host, not the VO.
+            Option("cursor-autohide", "no");
             Option("sub-auto", "exact");
             // Let the audio view display the Shell thumbnail and track information.
             Option("audio-display", "no");
@@ -134,12 +136,14 @@ public sealed class MpvPlayer : IDisposable, IAsyncDisposable
     {
         ObjectDisposedException.ThrowIf(_handle == 0, this);
         _generation++;
+        CancelTestFrame();
         _loadAccepted = _started = Loaded = Ended = false;
         Position = Duration = SubtitleDelay = 0;
         Width = Height = SampleRate = 0;
         VideoCodec = AudioCodec = VideoTransfer = AudioChannels = HardwareDecoder = "";
         AudioTrackId = SubtitleTrackId = null;
         Tracks = [];
+        ResetAdjustments();
         // Register fresh observations on FileLoaded even if the new file has
         // identical dimensions, duration and tracks to the old one.
         mpv_unobserve_property(_handle, FileProperties);
@@ -182,7 +186,21 @@ public sealed class MpvPlayer : IDisposable, IAsyncDisposable
 
     public void SetSubtitleDelay(double seconds) => Send(Request.Control, "set", "sub-delay", Number(seconds));
     public void SetAudioTrack(int id) => Send(Request.AudioTrack, "set", "aid", Number(id));
-    public void SetSubtitleTrack(int? id) => Send(Request.SubtitleTrack, "set", "sid", id.HasValue ? Number(id.Value) : "no");
+    public void SetSubtitleTrack(int? id)
+    {
+        Send(Request.SubtitleTrack, "set", "sid", id.HasValue ? Number(id.Value) : "no");
+        RefreshExternalPgs(id);
+    }
+
+    private void RefreshExternalPgs(int? id)
+    {
+        // After a seek or track switch the SUP demuxer can skip the first
+        // packets of the active display set. Reopen only that external PGS
+        // track, leaving embedded captions, text and video playback alone.
+        if (id is int selected && Tracks.Any(t => t.Id == selected && t.Type == "sub" &&
+                t.External && t.Codec is "hdmv_pgs_subtitle" or "pgssub"))
+            Send(Request.Subtitle, "sub-reload", Number(selected));
+    }
     public void SetAudioDevice(string name) => Send(Request.Device, "set", "audio-device", name);
 
     public static IReadOnlyList<int> EqualizerBands { get; } = Array.AsReadOnly<int>([62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]);
@@ -251,8 +269,10 @@ public sealed class MpvPlayer : IDisposable, IAsyncDisposable
                     return;
                 case EventId.CommandReply when ev.UserData >> 8 == _generation:
                     var request = (Request)(byte)ev.UserData;
-                    if (ev.Error < 0) ReportFailure(request, ev.Error);
+                    if (request == Request.TestFrame) CompleteTestFrame(ev);
+                    else if (ev.Error < 0) ReportFailure(request, ev.Error);
                     else if (request == Request.Load) _loadAccepted = true;
+                    else if (request == Request.Seek) RefreshExternalPgs(SubtitleTrackId);
                     break;
                 case EventId.StartFile when _loadAccepted:
                     _started = true;
@@ -261,7 +281,8 @@ public sealed class MpvPlayer : IDisposable, IAsyncDisposable
                     Loaded = true;
                     Observe(FileProperties, "time-pos", "duration", "width", "height",
                         "video-params/gamma", "audio-params/hr-channels", "audio-params/samplerate",
-                        "hwdec-current", "sub-delay", "track-list", "eof-reached");
+                        "hwdec-current", "sub-delay", "sub-pos", "osd-dimensions", "audio-delay",
+                        "chapter-list", "chapter", "track-list", "eof-reached");
                     FileLoaded?.Invoke();
                     break;
                 case EventId.PropertyChange:
@@ -311,6 +332,14 @@ public sealed class MpvPlayer : IDisposable, IAsyncDisposable
             case "audio-params/samplerate": SampleRate = (int)value.Number; break;
             case "hwdec-current": HardwareDecoder = value.String; break;
             case "sub-delay": SubtitleDelay = value.Number; break;
+            case "audio-delay": AudioDelay = value.Number; break;
+            case "chapter-list": ReadChapters(value); break;
+            case "chapter": Chapter = value.IsNumber ? (int)value.Number : -1; break;
+            case "sub-pos": SubtitlePosition = value.Number; break;
+            case "osd-dimensions":
+                _subtitleViewport = new(value["h"].Number, value["mt"].Number, value["mb"].Number);
+                PlaceSubtitles();
+                break;
             case "audio-device": AudioDevice = value.String; break;
             case "audio-device-list":
                 var devices = new List<AudioOutput>();
@@ -345,7 +374,11 @@ public sealed class MpvPlayer : IDisposable, IAsyncDisposable
                 {
                     case "video": VideoCodec = codec; break;
                     case "audio": AudioTrackId = id; AudioCodec = codec; break;
-                    case "sub": SubtitleTrackId = id; break;
+                    case "sub":
+                        SubtitleTrackId = id;
+                        _videoRelative = codec is "ass" or "ssa" or "hdmv_pgs_subtitle" or "pgssub" or
+                            "dvd_subtitle" or "dvdsub" or "dvb_subtitle" or "dvbsub" or "xsub";
+                        break;
                 }
             }
             if (type is "audio" or "sub")
@@ -353,6 +386,7 @@ public sealed class MpvPlayer : IDisposable, IAsyncDisposable
                     codec, item["external"].Flag));
         }
         Tracks = tracks;
+        PlaceSubtitles();
     }
 
     public void Dispose() => _ = DisposeAsync();
@@ -362,6 +396,7 @@ public sealed class MpvPlayer : IDisposable, IAsyncDisposable
         if (_shutdown is null)
         {
             var handle = _handle;
+            CancelTestFrame();
             _handle = 0;
             // mpv must destroy its own child HWND while the UI thread pumps messages.
             _shutdown = Task.Run(() => mpv_terminate_destroy(handle));

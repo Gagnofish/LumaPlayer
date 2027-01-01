@@ -186,6 +186,8 @@ public partial class PlayerShell
         Controls.Opacity = HeaderPanel.Opacity = Messages.Opacity = progress;
         Controls.Visibility = Messages.Visibility = progress == 0 ? Hidden : Visible;
         HeaderPanel.Visibility = _full ? Collapsed : Controls.Visibility;
+        Video.Cursor = _playing && _hidden && progress == 0 && _mpv is { Paused: false, Ended: false }
+            ? System.Windows.Input.Cursors.None : System.Windows.Input.Cursors.Arrow;
         if (Video.Children.Count > 0)
             ((Surface)Video.Children[0]).SetInsets(top, bottom, progress);
     }

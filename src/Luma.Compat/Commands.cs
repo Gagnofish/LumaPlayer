@@ -255,11 +255,12 @@ public partial class PlayerShell
                     AddAudio(menu, current);
                     menu.Items.Add(new Separator());
                     AudioDevices(Add(menu, "音频输出设备"), current);
+                    if (current.CanAdjustAudio) Add(menu, "音画同步", () => SyncTiming(current, true));
                 }
                 else
                 {
                     AddSubtitles(menu, current);
-                    Add(menu, "字幕同步", () => SubtitleSync(current));
+                    Add(menu, "字幕同步", () => SyncTiming(current, false));
                 }
                 Popup(Sub.IsVisible ? Sub : Options, menu);
                 break;
@@ -427,7 +428,15 @@ public partial class PlayerShell
     private void AdditionalOptions(MenuItem parent, MpvPlayer p)
     {
         AudioDevices(Add(parent, "音频输出设备", icon: "\uE767"), p);
-        Add(parent, "字幕同步", () => SubtitleSync(p), icon: "\uED1F");
+        if (p.CanAdjustAudio) Add(parent, "音画同步", () => SyncTiming(p, true), icon: "\uE917");
+        Add(parent, "字幕同步", () => SyncTiming(p, false), icon: "\uED1F");
+        if (p.Chapters.Count > 0)
+        {
+            var chapters = Add(parent, "章节", icon: "\uE8FD");
+            foreach (var chapter in p.Chapters)
+                Choice(chapters, chapter.Title, () => p.GoToChapter(chapter),
+                    chapter.Index == p.Chapter, Time(chapter.Start)).ToolTip = chapter.Title;
+        }
         var speeds = Add(parent, "更多速度", icon: "\uEC58");
         foreach (double speed in new[] { .75, 1.25, 1.75, 3 })
             Choice(speeds, FormattableString.Invariant($"{speed:0.##} ×"), () => p.SetSpeed(speed), speed == p.Speed);

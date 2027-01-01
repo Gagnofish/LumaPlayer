@@ -236,11 +236,17 @@ public partial class PlayerShell : Window
     private void SetupPlayer()
     {
         // Defer all native playback handles until the first file, including HwndHost.
-        if (Video.Children.Count == 0) Video.Children.Add(new Surface { Focusable = false });
+        if (Video.Children.Count == 0)
+        {
+            var surface = new Surface { Focusable = false };
+            surface.ClipChanged += (height, bottom) => _mpv?.SetSubtitleViewport(height, bottom);
+            Video.Children.Add(surface);
+        }
         var host = (Surface)Video.Children[0];
         if (host.Handle == 0) throw new InvalidOperationException("未能创建视频区域。");
         ArrangeChrome();
-        _mpv = new MpvPlayer(host.Handle);
+        _mpv = new MpvPlayer(host.Handle, silent: StartupLog.Diagnostic);
+        if (host.Frame is { } frame) _mpv.SetSubtitleViewport(frame.Height, frame.Bottom);
         _fill = false;
         _subtitleStyle = 0;
         _mpv.SetVolume(_loudness);
@@ -361,7 +367,7 @@ public partial class PlayerShell : Window
 
     private void Save()
     {
-        if (_index >= 0 && _mpv is { Loaded: true } p)
+        if (!StartupLog.Diagnostic && _index >= 0 && _mpv is { Loaded: true } p)
             _history.Record(_files[_index], p.Ended ? p.Duration : p.Position, p.Duration);
         _saveAt = Environment.TickCount64 + 10000;
     }

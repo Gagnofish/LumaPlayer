@@ -207,9 +207,16 @@ internal sealed partial class PlayerWindow : Window
     private void MoveVideo()
     {
         if (_closing) return;
-        if (_playingView && !_modal && _player is { Loaded: true, Width: > 0, Height: > 0 } && CurrentFile != null)
-            _surface?.Position(_stage, _root, _motion.Level);
-        else _surface?.Hide();
+        if (_surface == null) return;
+        if (_playingView && !_modal && _player is { Loaded: true, Width: > 0, Height: > 0 } player && CurrentFile != null)
+        {
+            _surface.Position(_stage, _root, _motion.Level);
+            if (_surface.Frame is { } frame) player.SetSubtitleViewport(frame.Height, frame.Bottom);
+            bool busy = _seeking || _picking || _otherFlyouts > 0 || _flyouts.ContainsValue(true);
+            _surface.Pointer.Update(busy ? null : _surface.Frame,
+                !busy && _motion.Level == 0 && !_motion.Visible && !player.Paused && !player.Ended);
+        }
+        else _surface.Hide();
     }
 
     private void Notify(string text, bool problem = false)
@@ -399,7 +406,7 @@ internal sealed partial class PlayerWindow : Window
         }
         UpdateControls(now);
         if (!StartupLog.Diagnostic) SyncSystemControls(now);
-        UpdateChrome(now);
+        if (!_checkingSubtitles) UpdateChrome(now);
         MoveVideo();
         if (_selected != PanelKind.None) RefreshPanel();
     }
@@ -459,6 +466,11 @@ internal sealed partial class PlayerWindow : Window
     {
         if (_shutdown) return;
         args.Cancel = true;
+        await ShutDownAsync();
+    }
+
+    private async Task ShutDownAsync()
+    {
         if (_closing) return;
         _closing = true;
         _shutdownToken.Cancel();

@@ -2,8 +2,10 @@ namespace Luma.Core;
 
 public static class StartupLog
 {
-    public static string Folder => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LumaPlayer");
+    public static string Folder => Diagnostic && Environment.GetEnvironmentVariable("LUMAPLAYER_CHECK_CURSOR") == "1"
+        ? Path.Combine(Path.GetTempPath(), $"LumaCursorCheck-{Environment.ProcessId}")
+        : Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LumaPlayer");
 
     public static bool Diagnostic => Environment.GetEnvironmentVariable("LUMAPLAYER_DIAGNOSTICS") == "1";
 

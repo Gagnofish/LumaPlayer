@@ -1,4 +1,4 @@
-"""Build a 24-second MKV for testing stereo, surround and subtitle selection."""
+"""Build a 24-second MKV for testing audio, subtitle and chapter selection."""
 from pathlib import Path
 from subprocess import run
 from tempfile import TemporaryDirectory
@@ -35,9 +35,16 @@ if __name__ == "__main__":
         en = Path(directory) / "en.srt"
         subtitles(zh, ["左前", "右前", "中置", "低频", "左环绕", "右环绕"], ["左声道", "右声道"], "AC-3")
         subtitles(en, ["FL", "FR", "Center", "LFE", "Side L", "Side R"], ["Left", "Right"], "AC-3")
+        chapters = Path(directory) / "chapters.ffmeta"
+        labels = ["左前与右前", "中置与低频", "左环绕与右环绕"]
+        chapters.write_text(";FFMETADATA1\n" + "".join(
+            f"[CHAPTER]\nTIMEBASE=1/1000\nSTART={n*4000}\nEND={(n+1)*4000}\ntitle={title}\n"
+            for n, title in enumerate(labels + ["复测 · " + name for name in labels])
+        ), encoding="utf-8")
         run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
              "-loop", "1", "-framerate", "24", "-i", ROOT / "src/LumaPlayer/Assets/Lake.png",
              "-f", "lavfi", "-i", signal(2), "-f", "lavfi", "-i", signal(6), "-i", zh, "-i", en,
+             "-f", "ffmetadata", "-i", chapters, "-map_chapters", "5",
              "-filter_complex", "[0:v]scale=-2:720,crop=1280:720,setsar=1,format=yuv420p[bg];"
              "color=c=0xD5BEFF:s=1280x6:r=24[bar];[bg][bar]overlay=x='-1280+1280*t/24':y=714[v]",
              "-map", "[v]", "-map", "1:a", "-map", "2:a", "-map", "3:s", "-map", "4:s",

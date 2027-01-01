@@ -11,6 +11,8 @@ public sealed class Surface : HwndHost
     private Size _pixels;
     private double _top, _bottom, _progress;
     private VideoLayout? _clip;
+    internal event Action<int, int>? ClipChanged;
+    internal VideoLayout? Frame => _clip;
 
     protected override HandleRef BuildWindowCore(HandleRef parent)
     {
@@ -49,7 +51,11 @@ public sealed class Surface : HwndHost
             if (region == 0) return;
         }
         // Windows owns the region only after SetWindowRgn succeeds.
-        if (SetWindowRgn(Handle, region, true) != 0) _clip = clip;
+        if (SetWindowRgn(Handle, region, true) != 0)
+        {
+            _clip = clip;
+            ClipChanged?.Invoke(clip.Height, clip.Bottom);
+        }
         else if (region != 0) DeleteObject(region);
     }
 

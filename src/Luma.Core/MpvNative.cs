@@ -98,7 +98,14 @@ internal static unsafe partial class MpvNative
 
     internal enum Format
     {
-        String = 1, Flag = 3, Int64 = 4, Double = 5, Node = 6, Array = 7, Map = 8
+        String = 1, Flag = 3, Int64 = 4, Double = 5, Node = 6, Array = 7, Map = 8, ByteArray = 9
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ByteArray
+    {
+        internal byte* Data;
+        internal nuint Size;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -117,10 +124,14 @@ internal static unsafe partial class MpvNative
         [FieldOffset(0)] private readonly int _flag;
         [FieldOffset(0)] private readonly nint _string;
         [FieldOffset(0)] private readonly NodeList* _list;
+        [FieldOffset(0)] private readonly ByteArray* _bytes;
         [FieldOffset(8)] private readonly Format _format;
 
         internal bool Flag => _format == Format.Flag && _flag != 0;
         internal string String => _format == Format.String ? Text(_string) : "";
+        internal bool IsNumber => _format is Format.Double or Format.Int64;
+        internal ReadOnlySpan<byte> Bytes => _format == Format.ByteArray && _bytes != null &&
+            _bytes->Data != null && _bytes->Size <= int.MaxValue ? new(_bytes->Data, (int)_bytes->Size) : [];
         internal double Number => _format == Format.Double ? _real : _format == Format.Int64 ? _integer : 0;
 
         internal ReadOnlySpan<Node> Items => _format == Format.Array && _list != null

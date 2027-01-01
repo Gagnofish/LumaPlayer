@@ -234,7 +234,7 @@
   </Grid>
   <!-- Keep mpv's render target fixed behind the bars. HwndHost clips the native
        child at the two animated edges, independently of its client size. -->
-  <Grid x:Name="Video" Grid.RowSpan="4" Visibility="Hidden" Background="Black" MouseLeftButtonDown="StageClick" ContextMenuOpening="StageMenu"/>
+  <Grid x:Name="Video" Cursor="Arrow" ForceCursor="True" Grid.RowSpan="4" Visibility="Hidden" Background="Black" MouseLeftButtonDown="StageClick" ContextMenuOpening="StageMenu"/>
   <Grid x:Name="HeaderPanel" Height="36" Background="Transparent">
    <Grid.RenderTransform><TranslateTransform x:Name="HeaderShift"/></Grid.RenderTransform>
    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">

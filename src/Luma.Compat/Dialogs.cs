@@ -320,6 +320,13 @@ public partial class PlayerShell
     private Slider Adjustment(StackPanel panel, string label, double min, double max, int step, double value, Action<int> set)
     {
         panel.Children.Add(new TextBlock { Text = label, Margin = new(0,2,0,0) });
+        var slider = AdjustmentSlider(label, min, max, step, value, set);
+        panel.Children.Add(slider);
+        return slider;
+    }
+
+    private Slider AdjustmentSlider(string label, double min, double max, int step, double value, Action<int> set)
+    {
         var slider = new Slider
         {
             Style = (Style)Resources["Timeline"], Minimum = min, Maximum = max, Value = value,
@@ -328,7 +335,6 @@ public partial class PlayerShell
         };
         AutomationProperties.SetName(slider, label);
         slider.ValueChanged += (_, e) => set((int)e.NewValue);
-        panel.Children.Add(slider);
         return slider;
     }
 
@@ -339,19 +345,19 @@ public partial class PlayerShell
         return reset;
     }
 
-    private void SubtitleSync(MpvPlayer p)
+    private void SyncTiming(MpvPlayer p, bool audio)
     {
-        double delay = p.SubtitleDelay;
+        if (!p.Loaded || p.IsDisposed || audio && !p.CanAdjustAudio) return;
+        var timing = new MpvPlayer.Timing(p, audio);
         var value = new TextBlock { Width = 96, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         void Update(int step)
         {
-            delay = step == 0 ? 0 : Math.Round(delay + step * .1, 3);
-            p.SetSubtitleDelay(delay);
-            value.Text = $"{delay:+0.0;-0.0;0.0} 秒";
+            timing.Adjust(step);
+            value.Text = timing.Readout;
         }
-        value.Text = $"{delay:+0.0;-0.0;0.0} 秒";
+        value.Text = timing.Readout;
         var body = new StackPanel();
-        body.Children.Add(new TextBlock { Text = "字幕同步", FontWeight = FontWeights.SemiBold, Margin = new(0,0,0,12) });
+        body.Children.Add(new TextBlock { Text = timing.Title, FontWeight = FontWeights.SemiBold, Margin = new(0,0,0,12) });
         var actions = new StackPanel { Orientation = Orientation.Horizontal };
         void Step(int step, string glyph, string label)
         {
@@ -360,14 +366,34 @@ public partial class PlayerShell
             button.Click += (_, _) => Update(step);
             actions.Children.Add(button);
         }
-        Step(-1, "\uE738", "提前 0.1 秒");
+        Step(-1, "\uE738", "提前 " + timing.Step);
         actions.Children.Add(value);
-        Step(1, "\uE710", "延后 0.1 秒");
+        Step(1, "\uE710", "延后 " + timing.Step);
         var reset = ResetButton(() => Update(0));
         reset.Margin = new(24,0,0,0);
         actions.Children.Add(reset);
         body.Children.Add(actions);
-        body.Children.Add(new TextBlock { Text = "正值表示字幕延后显示。", FontSize = 12, Opacity = .75, Margin = new(0,10,0,0) });
+        body.Children.Add(new TextBlock { Text = timing.Hint, FontSize = 12, Opacity = .75, Margin = new(0,10,0,0) });
+        if (!audio)
+        {
+            var head = new DockPanel { Margin = new(0,10,0,0) };
+            var readout = new TextBlock { Text = $"{p.SubtitleLift}%", VerticalAlignment = VerticalAlignment.Center };
+            var slider = AdjustmentSlider("字幕上移", 0, 30, 1, p.SubtitleLift, v =>
+            {
+                timing.Lift(v);
+                readout.Text = $"{v}%";
+            });
+            var button = ResetButton(() => slider.Value = 0);
+            button.Margin = new(10,0,0,0);
+            DockPanel.SetDock(button, Dock.Right);
+            head.Children.Add(button);
+            DockPanel.SetDock(readout, Dock.Right);
+            head.Children.Add(readout);
+            head.Children.Add(new TextBlock { Text = "字幕上移", FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center });
+            body.Children.Add(head);
+            body.Children.Add(slider);
+        }
         ShowAdjustments(body);
     }
 
