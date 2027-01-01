@@ -4,8 +4,6 @@ Windows 11 x64 影音播放器。WinUI 3 主版本和独立 WPF 兼容版共用 
 
 **[下载 Windows 11 x64 安装程序](https://github.com/Gagnofish/LumaPlayer/releases/latest/download/LumaPlayer-Setup-x64.exe)**　·　[版本记录](https://github.com/Gagnofish/LumaPlayer/releases)　·　[播放内核与许可](docs/libmpv.md)
 
-由 [Gagnofish](https://github.com/Gagnofish) 发起和维护。Gagnofish 负责产品设计、交互需求和 Windows 实机反馈，Codex 协助开发与测试。
-
 ## 安装与升级
 
 运行 `LumaPlayer-Setup-x64.exe` 后，即可从桌面或开始菜单打开 **Luma Player**。安装程序同时安装主版、兼容版、运行库、诊断工具和 24 秒试播片。安装在当前用户的 `%LOCALAPPDATA%\Programs\LumaPlayer`，无需管理员权限。卸载时在 Windows「设置 → 应用 → 已安装的应用」中选择 Luma Player。
