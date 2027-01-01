@@ -1,5 +1,6 @@
 using Luma.Controls;
 using Microsoft.UI.Xaml.Markup;
+using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using System.Runtime.InteropServices;
@@ -13,17 +14,17 @@ internal sealed partial class PlayerWindow
     private readonly ProgressRing _progressRing = new() { Width = 32, Height = 32, Foreground = Accent };
     private readonly TextBlock _audioTitle = Text("", 28, true);
     private readonly TextBlock _audioDetail = Text("", 14, opacity: .65);
-    private readonly Grid _timeline = Columns(60, 0, 42);
+    private readonly Grid _timeline = Columns(60, 0, 60);
     private readonly TextBlock _position = Text("0:00:00", 12);
     private readonly TextBlock _duration = Text("", 12);
     private readonly TextBlock _nowPlaying = Text("", 18, true);
-    private readonly Slider _seek = new() { StepFrequency = .1, IsThumbToolTipEnabled = false };
+    private readonly Slider _seek = new() { StepFrequency = .1 };
     private readonly Slider _volume = new() { Maximum = 100, Value = 100, Width = 164 };
-    private readonly IconElement _playIcon = TransportIcon(FluentPaths.Play, "\uF5B0", 18, 19.5);
-    private readonly IconElement _pauseIcon = TransportIcon(FluentPaths.Pause, "\uF8AE", 19, 19.5);
+    private readonly FrameworkElement _playIcon = TransportIcon(FluentPaths.Play, "\uF5B0", 18, 19.5);
+    private readonly FrameworkElement _pauseIcon = TransportIcon(FluentPaths.Pause, "\uF8AE", 19, 19.5);
     private readonly FontIcon _muteIcon = Icon("\uE767");
     private readonly FontIcon _fullIcon = Icon("\uE740");
-    private readonly FontIcon _miniIcon = Icon("\uE93A");
+    private readonly FontIcon _miniIcon = Icon("\uEE49");
     private readonly FontIcon _repeatIcon = Icon("\uF5E7");
     private readonly FontIcon _shuffleIcon = Icon("\uE8B1");
     private readonly Border _playCore = new() { Width = 42, Height = 42, CornerRadius = new(21) };
@@ -47,24 +48,56 @@ internal sealed partial class PlayerWindow
     private Button _backTen = null!, _forwardThirty = null!, _more = null!;
     private bool _updating, _muted, _random, _overControls;
     private int _loop;
+    private string _playAction = "播放";
     private long _seekDue, _holdSeekUntil, _collapseAt;
     private System.Drawing.Point _cursor;
     private StackPanel _center = null!, _right = null!;
 
-    private static IconElement TransportIcon(string source, string fallback, double width = 14, double height = 14)
+    private sealed partial class SeekTime : Microsoft.UI.Xaml.Data.IValueConverter
+    {
+        public object Convert(object value, Type targetType, object parameter, string language) =>
+            Clock(value is double seconds ? seconds : 0);
+
+        public object ConvertBack(object value, Type targetType, object parameter, string language) =>
+            throw new NotSupportedException();
+    }
+
+    private static FrameworkElement TransportIcon(string source, string fallback, double width = 14, double height = 14)
     {
         try
         {
             if (XamlBindingHelper.ConvertValue(typeof(Geometry), source) is Geometry data)
-                return new PathIcon { Data = data, Width = width, Height = height, HorizontalAlignment = H.Center, VerticalAlignment = V.Center };
+                // The SVGs have 20, 24 and 32 unit view boxes with different
+                // insets. PathIcon clips their original coordinates at small sizes.
+                return new Microsoft.UI.Xaml.Shapes.Path
+                {
+                    Data = data, Width = width, Height = height, Stretch = Stretch.Fill,
+                    HorizontalAlignment = H.Center, VerticalAlignment = V.Center,
+                    IsHitTestVisible = false, Fill = White
+                };
         }
         catch (Exception) { /* Fall back to a system glyph if the XAML runtime cannot convert a path. */ }
         return Icon(fallback, height);
     }
 
+    private void UpdateTransportInk()
+    {
+        bool dark = _playingView || _root.ActualTheme == ElementTheme.Dark;
+        void Paint(object element, bool enabled)
+        {
+            if (element is Microsoft.UI.Xaml.Shapes.Path shape)
+                shape.Fill = Brush(dark ? (enabled ? 0xFFFFFFFF : 0x5DFFFFFF) : (enabled ? 0xE4000000 : 0x5C000000));
+        }
+        Paint(_playIcon, _play.IsEnabled);
+        Paint(_pauseIcon, _play.IsEnabled);
+        foreach (var button in new[] { _previous, _next, _backTen, _forwardThirty, _caption })
+            Paint(button.Content, button.IsEnabled);
+    }
+
     private void SetupTransport()
     {
-        _playIcon.RenderTransform = new TranslateTransform { X = 1 };
+        // WinUI forbids OpacityTransition and RenderTransform on the same icon.
+        _playIcon.Margin = new(2, 0, 0, 0);
         _stage.Place(_audio);
         _audioTitle.HorizontalAlignment = _audioDetail.HorizontalAlignment = H.Center;
         _audio.Place(new StackPanel
@@ -76,7 +109,7 @@ internal sealed partial class PlayerWindow
         _transport.RowDefinitions.Add(new() { Height = new GridLength(32) });
         _transport.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
         _transport.Place(_timeline);
-        _timeline.Margin = new(14, 0, 14, 0);
+        _timeline.Margin = new(16, 0, 16, 0);
         _duration.HorizontalAlignment = H.Right;
         _timeline.Place(_position);
         _timeline.Place(_seek, 1);
@@ -89,7 +122,7 @@ internal sealed partial class PlayerWindow
             }
 
         var actions = _transport.Place(Columns(0, -1, 0), row: 1);
-        actions.Margin = new(14, 0, 4, 4);
+        actions.Margin = new(14, 0, 4, 0);
         _nowButton = ButtonOf(_nowPlaying, "正在播放", () => ShowVideo(true), double.NaN, 44);
         _nowButton.HorizontalContentAlignment = _nowButton.HorizontalAlignment = H.Left;
         _nowButton.Margin = new(0, 0, 16, 0);
@@ -103,20 +136,26 @@ internal sealed partial class PlayerWindow
         _repeat = ButtonOf(_repeatIcon, "重复播放已关闭", CycleRepeat);
         _playCore.Child = _playIcon;
         _ring.Child = _playCore;
-        _play = ButtonOf(_ring, "播放  空格", PlayPause, 54, 54);
-        _play.CornerRadius = new(27);
-        _play.Resources["ButtonBackgroundDisabled"] = Clear;
-        _play.Margin = new(2, 0, 2, 0);
-        _center = Row(4, _shuffle, _previous, _backTen, _play, _forwardThirty, _next, _repeat);
+        _play = ButtonOf(_ring, "播放  空格", PlayPause, 50, 50);
+        _play.CornerRadius = new(25);
+        _center = Row(8, _shuffle, _previous, _backTen, _play, _forwardThirty, _next, _repeat);
         _center.Margin = new(-10, 0, 0, 0);
         actions.Place(_center, 1);
 
-        _caption = Tool("\uED1F", "字幕和音轨", () => { });
+        const string captions = "M2 0H14Q16 0 16 2V10Q16 12 14 12H2Q0 12 0 10V2Q0 0 2 0Z " +
+            "M2 1Q1 1 1 2V10Q1 11 2 11H14Q15 11 15 10V2Q15 1 14 1Z " +
+            "M2 7H9V8H2Z M10 7H14V8H10Z M2 9H6V10H2Z M7 9H14V10H7Z";
+        _caption = ButtonOf(TransportIcon(captions, "\uED1F", 16, 12), "字幕和音轨", () => { });
         _volumeButton = ButtonOf(_muteIcon, "音量", () => { });
         _screen = ButtonOf(_fullIcon, "全屏  F11", ToggleFullScreen);
         _compact = ButtonOf(_miniIcon, "迷你播放器", MiniMode);
         _more = Tool("\uE712", "更多选项", () => { });
-        _right = Row(4, _caption, _volumeButton, _screen, _compact, _more);
+        _right = Row(8, _caption, _volumeButton, _screen, _compact, _more);
+        foreach (var control in _right.Children.Concat(_center.Children).OfType<Button>())
+        {
+            if (control != _play) control.Width = control.Height = 36;
+            control.IsEnabledChanged += (_, _) => UpdateTransportInk();
+        }
         _right.HorizontalAlignment = H.Right;
         actions.Place(_right, 2);
         InstallFlyout(_volumeButton, new Flyout
@@ -136,7 +175,9 @@ internal sealed partial class PlayerWindow
             }
         });
 
-        Label(_seek, "播放进度");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_seek, "定位");
+        _seek.ThumbToolTipValueConverter = new SeekTime();
+        _seek.IsThumbToolTipEnabled = true;
         Label(_volume, "音量");
         _seek.ValueChanged += (_, _) =>
         {
@@ -211,20 +252,20 @@ internal sealed partial class PlayerWindow
         var width = _root.ActualWidth;
         bool active = CurrentFile != null;
         static Visibility VisibleIf(bool value) => value ? Visibility.Visible : Collapsed;
-        _timeline.ColumnDefinitions[2].Width = new GridLength(active ? 60 : 42);
-        _transport.Height = _mini ? 90 : _playingView ? 114 : 117;
+        _timeline.Margin = active ? new(14, 0, 14, 0) : new(16, 0, 16, 0);
+        _transport.Height = _mini ? 90 : _playingView ? 113 : 117;
         _nowButton.Visibility = VisibleIf(active && width >= 680 && !_mini);
         _shuffle.Visibility = _repeat.Visibility = VisibleIf(width >= 620);
         _previous.Visibility = _next.Visibility = VisibleIf(width >= 390);
         _backTen.Visibility = _forwardThirty.Visibility = VisibleIf(active && width >= 740);
         var tight = _playingView && width < 1000;
-        _play.Margin = new(tight ? -2 : 2, 0, tight ? -2 : 2, 0);
+        _play.Margin = new(tight ? -3 : 0, 0, tight ? -3 : 0, 0);
         _backTen.Margin = _forwardThirty.Margin = new(tight ? -4 : 0, 0, tight ? -4 : 0, 0);
         _caption.Visibility = VisibleIf(active && width >= 830);
         _volumeButton.Visibility = VisibleIf(width >= 490);
         _screen.Visibility = VisibleIf(width >= 580);
         _compact.Visibility = VisibleIf(_mini || width >= 680);
-        _right.Spacing = _center.Spacing = width < 740 ? 0 : 4;
+        _right.Spacing = _center.Spacing = width < 740 ? 2 : 8;
         _compact.IsEnabled = _screen.IsEnabled = active;
         _play.IsEnabled = active ? _player?.Loaded == true : _files.Length > 0;
         _shuffle.IsEnabled = _files.Length > 1;
@@ -236,11 +277,12 @@ internal sealed partial class PlayerWindow
         _updating = true;
         _nowPlaying.Text = _duration.Text = "";
         _playCore.Child = _playIcon;
+        _playAction = "播放";
         Label(_play, "播放  空格");
         _seek.Value = 0;
         _seekDue = _holdSeekUntil = 0;
         _position.Text = Clock(0);
-        _ring.Background = Brush(0x20AAAAAA);
+        _ring.Background = Brush(0x31AAAAAA);
         _seek.IsEnabled = _next.IsEnabled = _previous.IsEnabled = _nowButton.IsEnabled = false;
         _updating = false;
         FitTransport();
@@ -252,7 +294,8 @@ internal sealed partial class PlayerWindow
         _updating = true;
         try
         {
-            _previous.IsEnabled = _random ? _played.Count > 0 : _index > 0 || _loop == 1 && _files.Length > 1;
+            _previous.IsEnabled = p.Loaded && p.Duration > 0 && p.Position >= 3 ||
+                (_random ? _played.Count > 0 : _index > 0 || _loop == 1 && _files.Length > 1);
             _next.IsEnabled = _random && _shuffled.Count > 0 || !_random && _index + 1 < _files.Length ||
                 _loop == 1 && _files.Length > 1;
             _play.IsEnabled = p.Loaded;
@@ -275,7 +318,30 @@ internal sealed partial class PlayerWindow
             if (glyph != _playCore.Child)
             {
                 _playCore.Child = glyph;
-                Label(_play, (p.Ended ? "重新播放" : p.Paused ? "播放" : "暂停") + "  空格");
+                if (_accessibility.AnimationsEnabled)
+                {
+                    // Keep animation optional: a rejected visual transition must
+                    // never interrupt the timer that drives playback and seeking.
+                    try
+                    {
+                        var fade = new DoubleAnimation
+                        {
+                            From = .25, To = 1, Duration = TimeSpan.FromMilliseconds(100),
+                            FillBehavior = FillBehavior.Stop
+                        };
+                        Storyboard.SetTarget(fade, glyph);
+                        Storyboard.SetTargetProperty(fade, "Opacity");
+                        new Storyboard { Children = { fade } }.Begin();
+                    }
+                    catch (System.Runtime.InteropServices.COMException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
+            }
+            var action = p.Ended ? "重新播放" : p.Paused ? "播放" : "暂停";
+            if (_playAction != action)
+            {
+                _playAction = action;
+                Label(_play, action + "  空格");
             }
             _muted = p.Muted;
             _muteIcon.Glyph = p.Muted || p.Volume <= 0 ? "\uE74F" : "\uE767";
@@ -312,6 +378,14 @@ internal sealed partial class PlayerWindow
     private bool Advance(int direction)
     {
         if (_files.Length == 0 || CurrentFile == null) return false;
+        // Both the system media key and the transport button return to
+        // the start first. A second press selects the previous item.
+        if (direction < 0 && _player is { Loaded: true, Duration: > 0, Position: >= 3 } && _seek.Value >= 3)
+        {
+            _seek.Value = 0;
+            RevealControls();
+            return true;
+        }
         var next = _index + direction;
         if (_random && _files.Length > 1)
         {
@@ -394,7 +468,7 @@ internal sealed partial class PlayerWindow
         {
             AppWindow.SetPresenter(_mini ? AppWindowPresenterKind.Default : AppWindowPresenterKind.CompactOverlay);
             _mini = !_mini;
-            _miniIcon.Glyph = _mini ? "\uE944" : "\uE93A";
+            _miniIcon.Glyph = _mini ? "\uEE47" : "\uEE49";
             Label(_compact, _mini ? "退出迷你播放器" : "迷你播放器");
         }
         catch (Exception) { Notify("此设备不支持迷你播放器。", true); }

@@ -40,6 +40,8 @@ internal static class View
             Content = content, Padding = new(0), CornerRadius = new(6), Width = width, Height = height,
             VerticalAlignment = V.Center
         };
+        button.Resources["ButtonBackgroundDisabled"] = Clear;
+        button.Resources["ButtonBorderBrushDisabled"] = Clear;
         if (label.Length > 0) Label(button, label);
         button.Click += (_, _) => onClick();
         return button;

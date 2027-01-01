@@ -18,24 +18,48 @@ internal sealed partial class PlayerWindow
                 song.Artist.Contains(q, StringComparison.CurrentCultureIgnoreCase) ||
                 song.Genre.Contains(q, StringComparison.CurrentCultureIgnoreCase))));
 
-    private static Button CommandButton(string text, Action click, string? icon = null)
+    private static Button CommandButton(string text, Action? click, string? icon = null)
     {
         var button = new Button { Content = icon == null ? Text(text) : Row(7, Icon(icon, 14), Text(text)) };
-        button.Click += (_, _) => click();
+        if (click != null) button.Click += (_, _) => click();
         return button;
     }
 
-    private ScrollViewer LibraryPage()
+    private FrameworkElement LibraryPage()
     {
-        var page = new StackPanel { Spacing = 6, Margin = new(40, 0, 40, 28) };
+        var page = new StackPanel { Spacing = 6, Margin = new(56, 0, 56, 28) };
         var heading = _page switch
         {
+            Location.Music => "音乐", Location.Videos => "视频",
             Location.Playlist => _detail!, Location.Results => $"“{_detail}”的搜索结果",
             Location.History => "最近播放", _ => _destinations[_page].Content.ToString()!
         };
+        if (_page == Location.Music && _library.Music.Count == 0 ||
+            _page == Location.Videos && _library.Videos.Count == 0 ||
+            _page == Location.Playlists && _library.Playlists.Count == 0)
+            return EmptyLibraryPage(heading);
         var header = Columns(0, -1);
         header.Margin = new(0, 0, 0, 18);
-        header.Place(Text(heading, 36));
+        header.Place(Text(heading, 40));
+        if (_page == Location.Queue)
+        {
+            var add = new SplitButton
+            {
+                Content = Row(8, Icon("\uE838", 12), Text("添加文件")),
+                Width = 134, Height = 30, Padding = new(9, 3, 9, 4),
+                Flyout = new MenuFlyout
+                {
+                    Items =
+                    {
+                        Menu("添加文件夹", () => PickFolder(append: true), "\uE8B7"),
+                        Menu("最近播放", () => Navigate(Location.History), "\uE81C")
+                    }
+                }
+            };
+            add.Click += (_, _) => Pick(append: true);
+            Label(add, "添加文件");
+            header.Place(add, 1);
+        }
         if (_page is Location.Music or Location.Videos) header.Place(SortSelector(), 1);
         page.Children.Add(header);
         var scroll = new ScrollViewer { Content = page };
@@ -73,16 +97,33 @@ internal sealed partial class PlayerWindow
                 if (files.Length != 0) commands.Children.Add(CommandButton("全部播放", () => Accept(files), "\uE768"));
                 if (_page is Location.Music or Location.Videos)
                 {
-                    commands.Children.Add(CommandButton("添加文件夹", () => PickFolder(), "\uE710"));
+                    commands.Children.Add(CommandButton("添加文件夹", () => PickFolder(music: _page == Location.Music), "\uE710"));
                     commands.Children.Add(Tool("\uE72C", "刷新媒体库", () => RefreshLibrary()));
                 }
-                if (_page is Location.Queue or Location.Playlist)
+                if (_page == Location.Playlist)
                     commands.Children.Add(CommandButton("添加文件", () => Pick(append: true), "\uE710"));
                 if (_page == Location.Queue)
                 {
-                    commands.Children.Add(CommandButton("最近播放", () => Navigate(Location.History)));
+                    commands.Spacing = 16;
+                    var clear = CommandButton("清除", StopPlayback, "\uE74D");
+                    var save = CommandButton("添加到", null, "\uE710");
+                    var localFiles = files.Where(f => !MpvPlayer.IsWebMedia(f)).ToArray();
+                    var menu = new MenuFlyout();
+                    menu.Items.Add(Menu("新建播放列表", () => NewPlaylist(localFiles), "\uE710"));
+                    foreach (var name in _library.Playlists.Keys)
+                        menu.Items.Add(Menu(name, () =>
+                        {
+                            _library.AddToPlaylist(name, localFiles);
+                            Notify($"已添加到“{name}”");
+                        }));
+                    save.Flyout = menu;
+                    clear.IsEnabled = files.Length > 0;
+                    save.IsEnabled = localFiles.Length > 0;
+                    clear.Height = save.Height = 36;
+                    commands.Children.Add(clear);
+                    commands.Children.Add(save);
                     if (files.Length > 0)
-                        commands.Children.Add(Tool("\uE74D", "清空播放队列", StopPlayback));
+                        commands.Children.Add(CommandButton("最近播放", () => Navigate(Location.History)));
                 }
                 if (_page == Location.History && files.Length > 0)
                     commands.Children.Add(CommandButton("清空记录", ClearHistory, "\uE74D"));
@@ -91,11 +132,10 @@ internal sealed partial class PlayerWindow
                     commands.Margin = new(0, 0, 0, 10);
                     page.Children.Add(commands);
                 }
-                if (files.Length == 0)
+                if (files.Length == 0 && _page != Location.Queue)
                     page.Children.Add(Text(_page switch
                     {
                         Location.Results => "找不到匹配的媒体。",
-                        Location.Queue => "播放队列为空。",
                         Location.Music => "将包含音乐的文件夹添加到音乐库。",
                         Location.Videos => "将包含视频的文件夹添加到视频库。",
                         _ => "此处还没有内容。"
@@ -235,48 +275,6 @@ internal sealed partial class PlayerWindow
         return saved;
     }
 
-    private void SettingsPage(StackPanel page)
-    {
-        page.Children.Add(Text("媒体库位置", 18, true));
-        foreach (var folder in _library.Folders)
-        {
-            var line = Columns(0, -1);
-            var path = line.Place(Text(folder));
-            ToolTipService.SetToolTip(path, folder);
-            line.Place(Tool("\uE711", "移除文件夹", () => { _library.RemoveFolder(folder); RenderPage(false); }), 1);
-            page.Children.Add(line);
-        }
-        page.Children.Add(Row(8, CommandButton("添加文件夹", () => PickFolder(), "\uE710"),
-            CommandButton("刷新媒体库", () => RefreshLibrary(), "\uE72C")));
-        var personalization = Text("个性化", 18, true);
-        personalization.Margin = new(0, 20, 0, 6);
-        page.Children.Add(personalization);
-        var theme = new ComboBox
-        {
-            Items = { "浅色", "深色", "使用系统设置" },
-            SelectedIndex = _library.Theme switch { "Light" => 0, "System" => 2, _ => 1 }
-        };
-        theme.SelectionChanged += (_, _) =>
-        {
-            _library.Theme = theme.SelectedIndex switch { 0 => "Light", 2 => "System", _ => "Dark" };
-            ApplyTheme();
-            TintChrome();
-        };
-        page.Children.Add(Row(24, Text("应用主题"), theme));
-        var accent = new ComboBox { Items = { "默认橙色", "Windows 强调色" }, SelectedIndex = _library.UseSystemAccent ? 1 : 0 };
-        accent.SelectionChanged += (_, _) =>
-        {
-            _library.UseSystemAccent = accent.SelectedIndex == 1;
-            ApplyAccent();
-        };
-        page.Children.Add(Row(24, Text("强调色"), accent));
-        var about = Text("关于", 18, true);
-        about.Margin = new(0, 20, 0, 6);
-        page.Children.Add(about);
-        page.Children.Add(Row(8, CommandButton("快捷键", () => Toggle(PanelKind.Keys)),
-            CommandButton("版本与更新", () => Toggle(PanelKind.Info))));
-    }
-
     private async Task<bool> Confirm(string title, object content, string primary)
     {
         if (_picking || _closing) return false;
@@ -329,22 +327,23 @@ internal sealed partial class PlayerWindow
         RenderPage(false);
     }
 
-    private async void PickFolder(bool play = false)
+    private async void PickFolder(bool play = false, bool music = false, bool append = false)
     {
         if (_picking || _closing || _refreshing) return;
         _picking = true;
         try
         {
-            var picker = new FolderPicker { SuggestedStartLocation = PickerLocationId.VideosLibrary };
+            var picker = new FolderPicker { SuggestedStartLocation = music ? PickerLocationId.MusicLibrary : PickerLocationId.VideosLibrary };
             picker.FileTypeFilter.Add("*");
             InitializeWithWindow.Initialize(picker, _hwnd);
             var folder = await picker.PickSingleFolderAsync();
             if (folder == null || _closing) return;
-            if (play)
+            if (play || append)
             {
                 var paths = await Task.Run(() => Directory.EnumerateFiles(folder.Path)
                     .Where(MediaLibrary.IsMedia).Order(StringComparer.CurrentCultureIgnoreCase).ToArray());
                 if (paths.Length == 0) Notify("此文件夹中没有可播放的文件。");
+                else if (append) Append(paths);
                 else Accept(paths);
             }
             else RefreshLibrary(folder.Path);

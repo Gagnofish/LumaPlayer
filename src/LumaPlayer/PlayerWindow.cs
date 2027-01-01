@@ -10,12 +10,12 @@ internal sealed partial class PlayerWindow : Window
     private readonly nint _hwnd;
     private readonly Grid _root = new() { Background = Clear };
     private readonly Grid _main = Columns(0, -1);
-    private readonly Grid _titleBar = Columns(46, -1, 0, 138);
+    private readonly Grid _titleBar = Columns(48, -1, 0, 138);
     private readonly TextBlock _title = Text(AppName, 12);
     private readonly Grid _stage = new() { Background = Brush(0xFF000000), Visibility = Collapsed };
     private readonly Grid _transport = new();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(80) };
-    private readonly InfoBar _notice = new() { Margin = new(12, 0, 12, 6) };
+    private readonly InfoBar _notice = new() { Margin = new(12, 0, 12, 0) };
     private readonly PlaybackHistory _history = new();
     private readonly Image _brand = new() { Height = 18, Width = 18, Margin = new(11, 0, 11, 0) };
     private Button _back = null!;
@@ -43,8 +43,10 @@ internal sealed partial class PlayerWindow : Window
         catch (Exception) { StartupLog.Mark("保留默认窗口图标"); }
         var bounds = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
         double scale = GetDpiForWindow(_hwnd) / 96.0;
-        var width = Math.Min((int)(1184 * scale), bounds.Width - 36);
-        var height = Math.Min((int)(920 * scale), bounds.Height - 36);
+        var frame = AppWindow.Size;
+        var client = AppWindow.ClientSize;
+        var width = Math.Min((int)(1200 * scale) + frame.Width - client.Width, bounds.Width - 36);
+        var height = Math.Min((int)(932 * scale) + frame.Height - client.Height, bounds.Height - 36);
         AppWindow.MoveAndResize(new RectInt32(bounds.X + (bounds.Width - width) / 2,
             bounds.Y + (bounds.Height - height) / 2, width, height));
         if (AppWindow.Presenter is OverlappedPresenter normal)
@@ -88,7 +90,7 @@ internal sealed partial class PlayerWindow : Window
 
     private void SetupTitle()
     {
-        _back = ButtonOf(Icon("\uE72B", 12), "返回", Back, 40, 30);
+        _back = ButtonOf(Icon("\uE72B", 12), "返回", Back, 40, 36);
         _back.IsEnabled = false;
         _titleBar.Place(_back);
         _titleBar.Place(_brand, 1);
@@ -122,15 +124,22 @@ internal sealed partial class PlayerWindow : Window
         bool dark = _root.ActualTheme == ElementTheme.Dark;
         var foreground = _playingView ? ElementTheme.Dark : ElementTheme.Default;
         _titleBar.RequestedTheme = _transport.RequestedTheme = _panel.RequestedTheme = foreground;
-        _titleBar.Height = _playingView ? 30 : 36;
-        _root.Background = dark ? Gradient(0xF01A2320, 0xF0271D18) : Gradient(0xEFF3F6F4, 0xEFF4EFED);
+        _titleBar.Height = _playingView ? 30 : 34;
+        var top = _playingView ? 0 : 14;
+        _back.Height = _playingView ? 28 : 26;
+        _title.Margin = new(0, top, 0, 0);
+        _back.Margin = new(0, _playingView ? 0 : 8, 0, 0);
+        _brand.Margin = new(11, top, 11, 0);
+        // Let the system tint the surface and supply the inactive-window fallback.
+        _root.Background = SystemBackdrop != null ? Clear : Brush(dark ? 0xFF202020 : 0xFFF3F3F3);
+        var layer = Brush(dark ? 0x07FFFFFFu : 0x80FFFFFFu);
         _titleBar.Background = _playingView ? Brush(0xFF141414) : Clear;
-        _transport.Background = _playingView ? Brush(0xFF141414) : dark ? Brush(0xF02B2522) : Brush(0xF0F8F7F6);
+        _transport.Background = _playingView ? Brush(0xFF141414) : layer;
         _transport.BorderBrush = _playingView ? Clear : Brush(0x32000000);
         _panel.Background = _playingView ? Brush(0xFF141414) : Clear;
-        _playCore.Background = _playingView ? Brush(0xFF222222) : dark ? Brush(0xFF342F2C) : Brush(0xFFFAFAFA);
-        _body.Background = dark ? Gradient(0xFF222927, 0xFF2B2521) : Gradient(0xFFFCFDFD, 0xFFFAF8F6);
-        _titleBody.Background = dark ? Brush(0xFF222927) : Brush(0xFFFCFDFD);
+        _playCore.Background = _playingView ? Brush(0xFF222222) : dark ? Brush(0xFF303030) : Brush(0xFFFAFAFA);
+        _body.Background = _titleBody.Background = layer;
+        if (_play != null) UpdateTransportInk();
         var bar = AppWindow.TitleBar;
         bar.ButtonBackgroundColor = Microsoft.UI.Colors.Transparent;
         bar.ButtonInactiveBackgroundColor = Microsoft.UI.Colors.Transparent;
@@ -154,7 +163,12 @@ internal sealed partial class PlayerWindow : Window
         _timer.Start();
         StartupLog.Mark("WinUI 窗口已加载");
         var paths = Environment.GetCommandLineArgs().Skip(1).ToArray();
-        if (!StartupLog.Diagnostic && paths.Length > 0)
+        // UI checks play only the bundled synthetic clip, with no sound,
+        // library import, playback history or system media key registration.
+        bool testVideo = StartupLog.Diagnostic &&
+            Environment.GetEnvironmentVariable("LUMAPLAYER_CHECK_PLAYBACK") == "1";
+        if (testVideo) paths = [Path.Combine(AppContext.BaseDirectory, "Luma-test.mkv")];
+        if (testVideo || !StartupLog.Diagnostic && paths.Length > 0)
         {
             // Explorer "Open with" starts the video surface without displaying
             // a second home page or indexing the user's folders in the background.
@@ -164,7 +178,11 @@ internal sealed partial class PlayerWindow : Window
             if (_closing) return;
             if (CurrentFile == null) ShowVideo(false);
         }
-        else EnsureLibrary();
+        else
+        {
+            _openFile.Focus(FocusState.Keyboard);
+            EnsureLibrary();
+        }
         try
         {
             var mark = await LoadAsset("Mark.png");
@@ -189,7 +207,8 @@ internal sealed partial class PlayerWindow : Window
     {
         if (_closing) return;
         if (_playingView && !_modal && _player is { Loaded: true, Width: > 0, Height: > 0 } && CurrentFile != null)
-            _surface?.Position(_stage, _root);
+            _surface?.Position(_stage, _root, _player.Width, _player.Height,
+                _rotation == 0 && _zoom == 100 && _selected == PanelKind.None);
         else _surface?.Hide();
     }
 
@@ -207,7 +226,7 @@ internal sealed partial class PlayerWindow : Window
         {
             if (_player != null) return true;
             _surface ??= new VideoSurface(_hwnd);
-            _player = new MpvPlayer(_surface.Handle);
+            _player = new MpvPlayer(_surface.Handle, silent: StartupLog.Diagnostic);
             _player.FileLoaded += Started;
             _player.PlaybackEnded += Ended;
             _player.Error += problem =>
@@ -339,7 +358,7 @@ internal sealed partial class PlayerWindow : Window
         }
         _progressRing.Visibility = Collapsed;
         _progressRing.IsActive = false;
-        var seconds = _history.ResumePosition(CurrentFile);
+        var seconds = StartupLog.Diagnostic ? 0 : _history.ResumePosition(CurrentFile);
         if (seconds > 0)
         {
             _player.Seek(seconds);
@@ -352,7 +371,7 @@ internal sealed partial class PlayerWindow : Window
 
     private void SavePosition()
     {
-        if (_player is not { Loaded: true } p || CurrentFile == null || _loading) return;
+        if (StartupLog.Diagnostic || _player is not { Loaded: true } p || CurrentFile == null || _loading) return;
         _history.Record(CurrentFile, p.Ended ? p.Duration : p.Position, p.Duration);
         _saveAt = Environment.TickCount64 + 10000;
     }
@@ -366,7 +385,7 @@ internal sealed partial class PlayerWindow : Window
         if (_player == null || CurrentFile == null) return;
         if (_player.Loaded)
         {
-            if (now >= _saveAt)
+            if (!StartupLog.Diagnostic && now >= _saveAt)
             {
                 var last = _history.Entries.FirstOrDefault();
                 if (last?.Path != CurrentFile || Math.Abs(last.Position - _player.Position) > .1)
@@ -379,7 +398,7 @@ internal sealed partial class PlayerWindow : Window
                 ? Join(track.Artist, track.Album) : AudioDetails();
         }
         UpdateControls(now);
-        SyncSystemControls(now);
+        if (!StartupLog.Diagnostic) SyncSystemControls(now);
         UpdateChrome(now);
         MoveVideo();
         if (_selected != PanelKind.None) RefreshPanel();
@@ -399,6 +418,7 @@ internal sealed partial class PlayerWindow : Window
         if (visible && !opening && CurrentFile == null) return;
         if (!visible && _full) SetFullScreen(false);
         if (!visible && _mini) MiniMode();
+        bool returning = _playingView && !visible;
         _playingView = visible;
         _stage.Visibility = visible ? Visibility.Visible : Collapsed;
         _navigation.Visibility = _titleBody.Visibility = visible ? Collapsed : Visibility.Visible;
@@ -406,7 +426,12 @@ internal sealed partial class PlayerWindow : Window
         {
             _surface?.Hide();
             EnsureLibrary();
-            RenderPage(true);
+            RenderPage(false);
+            if (returning && _accessibility.AnimationsEnabled && _content.Content is FrameworkElement page)
+            {
+                _pageMotion = Motion(entering: true, back: true);
+                BeginMotion(_pageMotion, page);
+            }
         }
         OpenPanel(PanelKind.None);
         RevealControls();

@@ -59,6 +59,12 @@ internal sealed partial class PlayerWindow
             finally { deferral.Complete(); }
         };
 
+        _stage.Tapped += (_, args) =>
+        {
+            if (args.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Touch || !_playingView) return;
+            if (_transport.Visibility == Collapsed || _collapseAt != 0) RevealControls();
+            else if (_player is { Paused: false, Width: > 0 }) _hideControlsAt = 0;
+        };
         _stage.DoubleTapped += (_, args) =>
         {
             args.Handled = true;

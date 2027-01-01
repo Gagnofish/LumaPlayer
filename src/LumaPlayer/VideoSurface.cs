@@ -20,7 +20,7 @@ internal sealed class VideoSurface : IDisposable
         if (Handle == 0) throw new Win32Exception(Marshal.GetLastWin32Error());
     }
 
-    public void Position(FrameworkElement target, UIElement root)
+    public void Position(FrameworkElement target, FrameworkElement root, int videoWidth, int videoHeight, bool centerVideo)
     {
         if (Handle == 0 || target.XamlRoot == null) return;
         var scale = target.XamlRoot.RasterizationScale;
@@ -31,6 +31,8 @@ internal sealed class VideoSurface : IDisposable
         var w = Pixel(origin.X + target.ActualWidth) - x;
         var h = Pixel(origin.Y + target.ActualHeight) - y;
         if (w < 1 || h < 1) { Hide(); return; }
+        if (centerVideo && x == 0 && w == Pixel(root.ActualWidth))
+            (y, h) = VideoLayout.CenterWideFrame(Pixel(root.ActualHeight), y, w, h, videoWidth, videoHeight);
         if (_last == (x, y, w, h)) return;
         if (SetWindowPos(Handle, 0, x, y, w, h, NoActivate | Show)) _last = (x, y, w, h);
     }

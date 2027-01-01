@@ -44,6 +44,8 @@ jobs:
       - name: Check history and updates
         shell: pwsh
         run: |
+          dotnet run --no-build -c Release --project tests/Luma.VideoLayoutTests
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           dotnet run --no-build -c Release --project tests/Luma.HistoryTests
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           dotnet run --no-build -c Release --project tests/Luma.LibraryTests

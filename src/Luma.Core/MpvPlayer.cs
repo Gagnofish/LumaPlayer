@@ -51,7 +51,7 @@ public sealed class MpvPlayer : IDisposable, IAsyncDisposable
     public event Action? PlaybackEnded;
     public event Action<string>? Error;
 
-    public MpvPlayer(nint windowHandle, bool headless = false)
+    public MpvPlayer(nint windowHandle, bool headless = false, bool silent = false)
     {
         if (!headless && windowHandle == 0)
             throw new ArgumentException("需要有效的视频窗口句柄。", nameof(windowHandle));
@@ -75,11 +75,8 @@ public sealed class MpvPlayer : IDisposable, IAsyncDisposable
             Option("sub-auto", "exact");
             // Let the audio view display the Shell thumbnail and track information.
             Option("audio-display", "no");
-            if (headless)
-            {
-                Option("vo", "null");
-                Option("ao", "null");
-            }
+            if (headless || silent) Option("ao", "null");
+            if (headless) Option("vo", "null");
             else
             {
                 // Win32 HWNDs are 32-bit values, even in 64-bit applications.

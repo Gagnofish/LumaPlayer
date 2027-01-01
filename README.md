@@ -2,7 +2,7 @@
 
 Windows 11 x64 影音播放器。WinUI 3 主版本和独立 WPF 兼容版共用 libmpv 播放内核、媒体库、播放列表、主题和播放记录。LumaPlayer 是独立项目，不会替换系统自带的媒体播放器。
 
-0.2.2 修复了主程序在窗口出现前退出的问题。WinUI 现在等应用初始化完成后才加载控件资源。更新时请解压到新文件夹，避免旧版本和新版本文件混用。
+0.2.3 调整了 WinUI 主程序的标题栏、搜索框、云母背景、欢迎页和播放栏。修复了播放与跳转图标的裁切，新增媒体库和播放列表的空页面，并将设置分组折叠。播放宽银幕视频时，如果上下黑边容得下控制栏，显隐控制栏会保持画面居中。更新时请解压到新文件夹，避免旧版本和新版本文件混用。
 
 两张图是布局设计稿，使用自绘插画和示例影片。实际效果受显示缩放、Windows 主题、显卡及系统动画设置影响。
 
@@ -58,7 +58,7 @@ Windows 11 x64 影音播放器。WinUI 3 主版本和独立 WPF 兼容版共用 
 - 按 **A** 在 FLAC 立体声和 AC-3 5.1 之间切换，或选择音频输出设备。第一条音轨每两秒在左右声道间轮换，第二条音轨依次测试左前、右前、中置、低频、左环绕、右环绕。普通双声道设备可能会把多声道信号混合输出，低频声道可能听不到。
 - 按 **S** 切换中文和英文声道提示，可关闭字幕、添加本地字幕，或以 0.1 秒为步长调整字幕延迟。提示同时列出两条音轨各自的当前声道。
 - 点击底部“…”的“媒体信息”或“属性”查看视频尺寸、编码、当前解码方式、音频采样率和片源色彩信息。PQ 或 HLG 描述片源，实际 HDR 输出还取决于 Windows 设置、显卡和显示器。
-- 播放到第 10 秒时从“…”选择“停止”。从“播放队列”里的“最近播放”重新打开试播片，可以试用断点续播。
+- 播放到第 10 秒时从“…”选择“停止”。从“播放队列”右上角“添加文件”下拉菜单中的“最近播放”重新打开试播片，可以试用断点续播。
 
 ## 操作
 
@@ -114,6 +114,7 @@ dotnet publish src/Luma.Compat -c Release --no-build -o artifacts/compat
 历史记录测试只需 .NET 10。内核测试还需要 PATH 中有带 libx265 的 FFmpeg，以及 Linux 的 `libmpv.so.2` 或已通过脚本准备好的 Windows x64 播放内核。测试生成临时媒体，不读取用户的媒体库。Python 脚本可以使用带 libx264 的 FFmpeg 重建试播片。
 
 ```shell
+dotnet run -c Release --project tests/Luma.VideoLayoutTests
 dotnet run -c Release --project tests/Luma.HistoryTests
 dotnet run -c Release --project tests/Luma.LibraryTests
 dotnet run -c Release --project tests/Luma.UpdateTests
@@ -122,8 +123,10 @@ python tools/make-sample.py
 dotnet run -c Release --project tests/Luma.EngineTests -- --require-sample
 ```
 
+在已配置 libmpv 的 Windows 11 桌面中，可用 Windows PowerShell 运行 `.\tools\check-playback.ps1 -Folder .\解压目录`。脚本使用随包附带的测试片，静音验证暂停、恢复、片尾重播按钮及退出。此模式不向媒体库和最近播放中写入测试片。
+
 ## 发布维护
 
-每次推送到 `main` 或提出合并请求，工作流都会在 Windows 上构建，检查程序包，并实际启动两个入口。主分支成功时会保留可下载的测试包。正式发布时，先修改 `Directory.Build.props` 中的版本号并合入主分支。再为测试通过的提交创建同版本的轻量标签，如 `v0.2.2`，将标签推送到远端。工作流只在版本号匹配、全部测试及启动检查通过时创建 GitHub Release。
+每次推送到 `main` 或提出合并请求，工作流都会在 Windows 上构建，检查程序包，并实际启动两个入口。主分支成功时会保留可下载的测试包。正式发布时，先修改 `Directory.Build.props` 中的版本号并合入主分支。再为测试通过的提交创建同版本的轻量标签，如 `v0.2.3`，将标签推送到远端。工作流只在版本号匹配、全部测试及启动检查通过时创建 GitHub Release。
 
 本地打包使用 Python 3.11 或更新版本，先按上面的步骤发布两个程序并生成测试片，再运行 `python tools/package.py`。源码压缩包取自 Git 的 HEAD 提交。输出位于 `artifacts/release`。在 Windows 上可用 `pwsh -File tools/check-startup.ps1 -Archive artifacts/release/LumaPlayer-win-x64.zip` 检查刚解压的包。
