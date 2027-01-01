@@ -53,7 +53,7 @@ public sealed class PlaybackHistory
 
     private static string? FullPath(string? path)
     {
-        if (string.IsNullOrWhiteSpace(path)) return null;
+        if (string.IsNullOrWhiteSpace(path) || MpvPlayer.IsWebMedia(path)) return null;
         string name = Path.GetFileName(path);
         if (string.IsNullOrWhiteSpace(name) || name is "." or ".." || name.IndexOfAny(['*', '?', '\0']) >= 0)
             return null;

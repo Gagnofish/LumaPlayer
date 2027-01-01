@@ -1,5 +1,5 @@
 using System.ComponentModel;
-using System.Diagnostics;
+using System.Windows.Media;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -16,6 +16,7 @@ namespace Luma.Compat;
 public partial class PlayerShell : Window
 {
     private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromMilliseconds(100) };
+    private readonly MediaLibrary _library = new();
     private readonly PlaybackHistory _history = new();
     private readonly ReleaseCheck _updates = new(typeof(PlayerShell).Assembly.GetName().Version!);
     private readonly CancellationTokenSource _close = new();
@@ -23,7 +24,12 @@ public partial class PlayerShell : Window
     private string[] _files = [], _subs = [];
     private int _index = -1;
     private MpvPlayer? _mpv;
-    private bool _busy, _updating, _done, _full;
+    private bool _busy, _updating, _done, _full, _mini, _playing, _shuffle, _muted;
+    private int _repeat;
+    private readonly List<int> _randomOrder = [];
+    private readonly Stack<int> _played = new();
+    private double _loudness = 100;
+    private Rect _bounds;
     private long _saveAt, _seekAt, _holdUntil, _hideAt, _messageUntil;
     private WindowState _state;
 
@@ -32,18 +38,25 @@ public partial class PlayerShell : Window
         InitializeComponent();
         Width = Math.Min(Width, SystemParameters.WorkArea.Width - 24);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height - 24);
-        SourceInitialized += (_, _) =>
+        BuildNavigation();
+        ApplyTheme();
+        SizeChanged += (_, _) => Adapt();
+        StateChanged += (_, _) =>
         {
-            int useDark = 1;
-            DwmSetWindowAttribute(new WindowInteropHelper(this).Handle, 20, ref useDark, sizeof(int));
+            bool max = WindowState == WindowState.Maximized;
+            MaxButton.Content = max ? "\uE923" : "\uE922";
+            MaxButton.ToolTip = max ? "向下还原" : "最大化";
+            var inset = max && !_full ? SystemParameters.WindowResizeBorderThickness : new Thickness();
+            FrameRoot.Margin = inset;
         };
+        SourceInitialized += (_, _) => ApplyTheme();
         _clock.Tick += (_, _) => Tick();
         Closing += OnClosing;
         Loaded += OnReady;
-        MouseMove += (_, _) => { if (_full) Reveal(); };
+        MouseMove += (_, _) => { if (_playing) Reveal(); };
         MouseWheel += (_, e) =>
         {
-            if (_mpv?.Loaded == true && !Rows.IsMouseOver)
+            if (_mpv?.Loaded == true && (_playing || Controls.IsMouseOver))
                 Volume.Value += 5 * Math.Sign(e.Delta);
         };
     }
@@ -55,34 +68,26 @@ public partial class PlayerShell : Window
     {
         Loaded -= OnReady;
         StartupLog.Mark("兼容版窗口已加载");
-        HistoryRows();
+        Navigate("主页");
+        Adapt();
         _clock.Start();
         if (StartupLog.Diagnostic) return;
         var paths = Environment.GetCommandLineArgs().Skip(1).ToArray();
         if (paths.Length > 0) Accept(paths);
+        _ = DiscoverLibrary();
         await Task.Delay(3000);
         if (!_close.IsCancellationRequested) CheckUpdates(true);
     }
 
-    private void HistoryRows()
+    private async Task DiscoverLibrary()
     {
-        Rows.Children.Clear();
-        Recent.Visibility = _history.Entries.Count == 0 ? Collapsed : Visible;
-        foreach (var entry in _history.Entries)
+        try
         {
-            var remove = new Button { Content = "×", ToolTip = "移除记录" };
-            remove.Click += (_, _) => { _history.Remove(entry.Path); HistoryRows(); };
-            var name = new TextBlock { Text = Path.GetFileName(entry.Path), TextTrimming = TextTrimming.CharacterEllipsis };
-            var time = new TextBlock { Text = $"{Time(entry.Position)}  /  {Time(entry.Duration)}", Opacity = .68, FontSize = 12 };
-            var play = new Button
-            {
-                HorizontalContentAlignment = HorizontalAlignment.Stretch, ToolTip = entry.Path,
-                Content = new StackPanel { Children = { name, time } }
-            };
-            play.Click += (_, _) => Accept([entry.Path]);
-            DockPanel.SetDock(remove, Dock.Right);
-            Rows.Children.Add(new DockPanel { Children = { remove, play } });
+            await _library.DiscoverAsync();
+            _metadata = await MusicCatalog.ReadAsync(_library.Music);
+            if (!_close.IsCancellationRequested && _page is "音乐库" or "视频库" or "设置") RenderPage();
         }
+        catch (Exception) { StartupLog.Mark("无法索引系统媒体目录"); }
     }
 
     private void ClearHistory(object sender, RoutedEventArgs args)
@@ -90,7 +95,7 @@ public partial class PlayerShell : Window
         if (MessageBox.Show(this, "清空播放记录和续播位置？本地媒体文件会保留。", "最近播放",
             MessageBoxButton.OKCancel) != MessageBoxResult.OK) return;
         _history.Clear();
-        HistoryRows();
+        RenderPage();
     }
 
     private void ShowMessage(string value, bool hold = false)
@@ -114,14 +119,20 @@ public partial class PlayerShell : Window
         if (e.Data.GetData(DataFormats.FileDrop) is string[] files) Accept(files);
     }
 
-    private async void Accept(string[] paths)
+    private async void Accept(string[] paths, int initial = 0)
     {
         if (_busy || _close.IsCancellationRequested) return;
         _busy = true;
         try
         {
-            var valid = paths.Where(File.Exists).ToArray();
-            var subs = valid.Where(p => Subtypes.Contains(Path.GetExtension(p), StringComparer.OrdinalIgnoreCase)).ToArray();
+            var valid = await Task.Run(() => paths.Where(p => File.Exists(p) || MpvPlayer.IsWebMedia(p)).ToArray());
+            if (_close.IsCancellationRequested) return;
+            if (paths.Length > 1 && !valid.Contains(paths[initial], StringComparer.OrdinalIgnoreCase))
+            {
+                ShowMessage("找不到所选的媒体文件，请检查路径。");
+                return;
+            }
+            var subs = valid.Where(p => !MpvPlayer.IsWebMedia(p) && Subtypes.Contains(Path.GetExtension(p), StringComparer.OrdinalIgnoreCase)).ToArray();
             var media = valid.Except(subs, StringComparer.OrdinalIgnoreCase).ToArray();
             if (media.Length == 0)
             {
@@ -149,7 +160,11 @@ public partial class PlayerShell : Window
             _index = -1;
             _files = media;
             _subs = subs;
-            Start(0);
+
+            _played.Clear();
+            _randomOrder.Clear();
+            var selected = initial < paths.Length ? Array.IndexOf(media, paths[initial]) : 0;
+            Start(Math.Max(0, selected), open: true);
         }
         catch (OperationCanceledException) when (_close.IsCancellationRequested) { }
         catch (Exception ex) { ShowMessage("打开失败。"+ ex.GetBaseException().Message); }
@@ -163,10 +178,14 @@ public partial class PlayerShell : Window
         var host = (Surface)Video.Children[0];
         if (host.Handle == 0) throw new InvalidOperationException("未能创建视频区域。");
         _mpv = new MpvPlayer(host.Handle);
+        _mpv.SetVolume(_loudness);
+        _mpv.SetMuted(_muted);
         _mpv.FileLoaded += () =>
         {
             if (_index < 0) return;
-            var resume = _history.ResumePosition(_files[_index]);
+            var path = _files[_index];
+            if (!MpvPlayer.IsWebMedia(path)) _library.Remember([path]);
+            var resume = _history.ResumePosition(path);
             if (resume > 0)
             {
                 _mpv.Seek(resume);
@@ -179,31 +198,96 @@ public partial class PlayerShell : Window
         _mpv.Error += error =>
         {
             if (_mpv.IsDisposed) _mpv = null;
-            if (_index >= 0 && _mpv?.Loaded != true) Home();
+            if (_index >= 0 && _mpv?.Loaded != true) StopPlayback(false);
             ShowMessage(error);
         };
         _mpv.PlaybackEnded += () =>
         {
-            if (_index + 1 < _files.Length) Start(_index + 1);
-            else { Save(); Reveal(); }
+            if (_repeat == 2) { _mpv.SetPaused(false); return; }
+            if (!Advance()) { Save(); Reveal(); }
         };
     }
 
-    private void Start(int index)
+    private static string TitleOf(string path) => MpvPlayer.IsWebMedia(path)
+        ? new Uri(path).Host : Path.GetFileNameWithoutExtension(path);
+
+    private void Start(int index, bool open = false)
     {
-        if (index < 0 || index >= _files.Length || _mpv == null) return;
+        if (index < 0 || index >= _files.Length) return;
+        if (_mpv == null) { Accept(_files, index); return; }
         Save();
         _index = index;
         _seekAt = _holdUntil = 0;
-        Welcome.Visibility = Recent.Visibility = Status.Visibility = Collapsed;
+        Status.Visibility = Collapsed;
         Video.Visibility = Hidden;
-        AudioArt.Visibility = Controls.Visibility = Back.Visibility = Visible;
-        Song.Text = Caption.Text = Path.GetFileName(_files[index]);
+        Song.Text = NowTitle.Text = _metadata.FirstOrDefault(s => s.Path == _files[index])?.Title ?? TitleOf(_files[index]);
         Track.Text = "正在打开…";
-        Prev.IsEnabled = index > 0;
-        Next.IsEnabled = index + 1 < _files.Length;
+        CoverFor(_files[index]);
+        Seek.IsEnabled = false;
+        Seek.Value = 0;
+        Duration.Text = "";
+        Position.Text = Time(0);
         _mpv.Load(_files[index]);
+        if (_index < 0 || _mpv == null) return;
+        if (open || _playing) SetView(true);
+        else
+        {
+            UpdateKeys();
+            if (_page == "播放队列") RenderPage();
+        }
         Reveal();
+    }
+
+    private void UpdateKeys()
+    {
+        var active = _index >= 0;
+        Now.Visibility = active ? Visible : Collapsed;
+        Play.IsEnabled = active || _files.Length > 0;
+        Shuffle.IsEnabled = _files.Length > 0;
+        Prev.IsEnabled = active && (_shuffle ? _played.Count > 0 : _index > 0 || _repeat == 1);
+        Next.IsEnabled = active && (_shuffle ? _randomOrder.Count > 0 || _played.Count == 0 && _files.Length > 1 || _repeat == 1
+                                            : _index + 1 < _files.Length || _repeat == 1);
+        if (active) PlayRing.SetResourceReference(BackgroundProperty, "Ring");
+        else PlayRing.Background = new SolidColorBrush(Color.FromArgb(82, 160, 160, 160));
+        Full.IsEnabled = Mini.IsEnabled = active;
+        Adapt();
+    }
+
+    private void SetView(bool playing)
+    {
+        _playing = playing;
+        Browser.Visibility = playing ? Collapsed : Visible;
+        Stage.Visibility = playing ? Visible : Hidden;
+        Video.Visibility = playing && _mpv is { Width: > 0, Height: > 0 } ? Visible : Hidden;
+        HeaderPanel.Height = playing ? 30 : 36;
+        HeaderPanel.Background = playing ? (Brush)Resources["Player"] : Brushes.Transparent;
+        Controls.SetResourceReference(BackgroundProperty, playing ? "Player" : "Rest");
+        PlayDisc.SetResourceReference(BackgroundProperty, playing ? "Player" : "Rest");
+        Back.IsEnabled = playing || _page != "主页";
+        ApplyTheme();
+        UpdateKeys();
+        if (!playing) RenderPage();
+        Reveal();
+        Enter(playing ? Lower : Page);
+        Keyboard.ClearFocus();
+    }
+
+    private void StopPlayback(bool stop = true)
+    {
+        Save();
+        if (_full) ToggleFull();
+        if (_mini) ToggleMini();
+        _index = -1;
+        _files = _subs = [];
+        _randomOrder.Clear();
+        _played.Clear();
+        if (stop) _mpv?.Stop();
+        if (_paused == false) SetPlayIcon(true);
+        Position.Text = Time(0);
+        Duration.Text = "";
+        Seek.Value = 0;
+        Seek.IsEnabled = false;
+        SetView(false);
     }
 
     private void Save()
@@ -213,34 +297,52 @@ public partial class PlayerShell : Window
         _saveAt = Environment.TickCount64 + 10000;
     }
 
-    private void GoHome(object sender, RoutedEventArgs e) => Home();
-    private void Home()
+    private void ShowNow(object sender, RoutedEventArgs e)
     {
-        Save();
-        if (_full) ToggleFull();
-        _index = -1;
-        _files = _subs = [];
-        _mpv?.Stop();
-        Video.Visibility = Hidden;
-        AudioArt.Visibility = Controls.Visibility = Status.Visibility = Back.Visibility = Collapsed;
-        Welcome.Visibility = Visible;
-        Caption.Text = "Luma 播放器";
-        HistoryRows();
+        if (_index >= 0) SetView(true);
     }
 
-    private static string Time(double seconds) => seconds >= 3600
-        ? $"{(long)seconds/3600}:{(long)seconds/60%60:00}:{(long)seconds%60:00}"
-        : $"{(long)seconds/60:00}:{(long)seconds%60:00}";
+    private void GoBack(object sender, RoutedEventArgs e)
+    {
+        if (_full) ToggleFull();
+        else if (_mini) ToggleMini();
+        else if (_playing) { Save(); SetView(false); }
+        else if (_playlist != null) Navigate("播放列表");
+        else Navigate("主页");
+    }
+
+    private static string Time(double seconds) =>
+        $"{(long)seconds/3600}:{(long)seconds/60%60:00}:{(long)seconds%60:00}";
+
+    private bool _paused = true;
+    private void SetPlayIcon(bool paused)
+    {
+        if (paused == _paused) return;
+        _paused = paused;
+        PlayIcon.Data = Geometry.Parse(paused
+            ? "M2,2 Q2,0 4,1 L19,9 Q21,10 19,11 L4,19 Q2,20 2,18 Z"
+            : "M2,2 Q2,0 4,0 H7 Q9,0 9,2 V18 Q9,20 7,20 H4 Q2,20 2,18 Z M14,2 Q14,0 16,0 H19 Q21,0 21,2 V18 Q21,20 19,20 H16 Q14,20 14,18 Z");
+        Play.ToolTip = paused ? "播放 (空格)" : "暂停 (空格)";
+        Fade(PlayIcon, 0, 1, 100);
+    }
 
     private void Tick()
     {
         var now = Environment.TickCount64;
+        if (_library.Theme == "System" && now >= _themeAt)
+        {
+            _themeAt = now + 2000;
+            if (SystemLight() != _systemLight) ApplyTheme();
+        }
         if (now >= _messageUntil) Status.Visibility = Collapsed;
+        if (_playing && _hidden && IsActive && GetCursorPos(out var point) && point != _hidePoint)
+            Reveal();
         _mpv?.Poll();
         if (_index < 0 || _mpv is not { Loaded: true } p) return;
         if (now >= _saveAt && !p.Paused) Save();
         bool video = p.Width > 0 && p.Height > 0;
-        Video.Visibility = video ? Visible : Hidden;
+        Video.Visibility = video && _playing ? Visible : Hidden;
+        Seek.IsEnabled = p.Duration > 0;
         if (!video) Track.Text = AudioInfo(p);
         if (_seekAt > 0 && now >= _seekAt)
         {
@@ -250,26 +352,28 @@ public partial class PlayerShell : Window
         _updating = true;
         try
         {
-            if (now > _holdUntil)
+            if (now > _holdUntil && !Seek.IsMouseCaptureWithin)
             {
                 Seek.Maximum = Math.Max(1, p.Duration);
                 Seek.Value = p.Position;
                 Position.Text = Time(p.Position);
             }
             Duration.Text = Time(p.Duration);
-            Volume.Value = p.Volume;
-            Mute.Content = p.Muted ? "\uE74F" : "\uE767";
-            Play.Content = p.Ended ? "\uEF3B" : p.Paused ? "\uE768" : "\uE769";
-            Speed.Content = $"{p.Speed:0.##}×";
+            _loudness = Volume.Value = p.Volume;
+            _muted = p.Muted;
+            UpdateVolume();
+            SetPlayIcon(p.Paused || p.Ended);
         }
         finally { _updating = false; }
-        if (_full && video && !p.Paused && now >= _hideAt && !Controls.IsMouseOver && !HeaderPanel.IsMouseOver)
-            HeaderPanel.Visibility = Controls.Visibility = Collapsed;
+        if (_playing && video && !p.Paused && now >= _hideAt && !Controls.IsMouseOver &&
+            !HeaderPanel.IsMouseOver && !Sound.IsOpen && !Seek.IsMouseCaptureWithin && !IsKeyboardFocusWithinMenu())
+            HideChrome();
+        if (p.Paused && _hidden) Reveal();
     }
 
     private void SeekChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        if (_updating || _mpv?.Loaded != true) return;
+        if (_updating || !Seek.IsEnabled || _mpv?.Loaded != true) return;
         _seekAt = Environment.TickCount64 + 90;
         _holdUntil = _seekAt + 480;
         Position.Text = Time(e.NewValue);
@@ -277,9 +381,12 @@ public partial class PlayerShell : Window
 
     private void VolumeChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        if (_updating || _mpv?.Loaded != true) return;
-        if (_mpv.Muted) _mpv.SetMuted(false);
-        _mpv.SetVolume(e.NewValue);
+        if (_updating || !IsLoaded) return;
+        _loudness = e.NewValue;
+        if (_muted) _mpv?.SetMuted(false);
+        _muted = false;
+        _mpv?.SetVolume(_loudness);
+        UpdateVolume();
     }
 
     private async void OnClosing(object? sender, CancelEventArgs e)
@@ -288,6 +395,7 @@ public partial class PlayerShell : Window
         e.Cancel = true;
         if (_close.IsCancellationRequested) return;
         _close.Cancel();
+        _thumbnails.Cancel();
         _clock.Stop();
         IsEnabled = false;
         Save();

@@ -35,7 +35,7 @@ for library in graph.values():
     for key in ["native", "runtime"]:
         for name in library.get(key, {}):
             assert Path(name).name.casefold() in files, name
-for name in ["Assets/Lake.png", "Assets/Mark.png", "Assets/Luma.ico", "Microsoft.UI.Xaml.Controls.pri",
+for name in ["Assets/Welcome.png", "Assets/Mark.png", "Assets/Luma.ico", "Microsoft.UI.Xaml.Controls.pri",
              "Microsoft.UI.pri", "Microsoft.WindowsAppRuntime.pri", "licenses/libmpv/COPYING.LGPLv3"]:
     assert (root / name).stat().st_size > 0
 assert any((root / f).is_file() for f in ("resources.pri", "LumaPlayer.pri"))

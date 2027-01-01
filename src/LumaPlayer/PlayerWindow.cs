@@ -6,20 +6,22 @@ namespace LumaPlayer;
 
 internal sealed partial class PlayerWindow : Window
 {
-    private const string AppName = "Luma 播放器";
+    private const string AppName = "媒体播放器";
     private readonly nint _hwnd;
     private readonly Grid _root = new() { Background = Clear };
     private readonly Grid _main = Columns(0, -1);
-    private readonly Grid _titleBar = Columns(-1, 0, -1, 148);
-    private readonly TextBlock _title = Text(AppName, 13, true);
-    private readonly Grid _stage = new() { Background = Brush(0xFF08080B), Visibility = Collapsed };
-    private readonly Grid _transport = new() { Visibility = Collapsed };
+    private readonly Grid _titleBar = Columns(46, -1, 0, 138);
+    private readonly TextBlock _title = Text(AppName, 12);
+    private readonly Grid _stage = new() { Background = Brush(0xFF000000), Visibility = Collapsed };
+    private readonly Grid _transport = new();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(80) };
     private readonly InfoBar _notice = new() { Margin = new(12, 0, 12, 6) };
     private readonly PlaybackHistory _history = new();
-    private readonly Image _brand = new() { Height = 21, Width = 21, Margin = new(16, 0, 10, 0) };
+    private readonly Image _brand = new() { Height = 18, Width = 18, Margin = new(11, 0, 11, 0) };
     private Button _back = null!;
-    private Button _open = null!;
+    private readonly MediaLibrary _library = new();
+    private readonly Windows.UI.ViewManagement.UISettings _accessibility = new();
+    private bool _playingView, _mini, _modal;
     private VideoSurface? _surface;
     private MpvPlayer? _player;
     private string[] _files = [];
@@ -34,29 +36,31 @@ internal sealed partial class PlayerWindow : Window
         Title = AppName;
         _hwnd = WindowNative.GetWindowHandle(this);
         ExtendsContentIntoTitleBar = true;
+        ApplyTheme();
         try { SystemBackdrop = new MicaBackdrop(); }
-        catch (Exception) { _root.Background = Brush(0xFF232331); _root.RequestedTheme = ElementTheme.Dark; }
+        catch (Exception) { StartupLog.Mark("系统不支持云母效果"); }
         try { AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Luma.ico")); }
         catch (Exception) { StartupLog.Mark("保留默认窗口图标"); }
         var bounds = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
         double scale = GetDpiForWindow(_hwnd) / 96.0;
-        var width = Math.Min((int)(1080 * scale), bounds.Width - 36);
-        var height = Math.Min((int)(710 * scale), bounds.Height - 36);
+        var width = Math.Min((int)(1184 * scale), bounds.Width - 36);
+        var height = Math.Min((int)(920 * scale), bounds.Height - 36);
         AppWindow.MoveAndResize(new RectInt32(bounds.X + (bounds.Width - width) / 2,
             bounds.Y + (bounds.Height - height) / 2, width, height));
         if (AppWindow.Presenter is OverlappedPresenter normal)
         {
-            normal.PreferredMinimumWidth = Math.Min(width, (int)(690 * scale));
-            normal.PreferredMinimumHeight = Math.Min(height, (int)(450 * scale));
+            normal.PreferredMinimumWidth = Math.Min(width, (int)(540 * scale));
+            normal.PreferredMinimumHeight = Math.Min(height, (int)(380 * scale));
         }
 
         foreach (var h in new[] { GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto })
             _root.RowDefinitions.Add(new() { Height = h });
+        _root.Place(_titleBody);
         _root.Place(_titleBar);
         _root.Place(_notice, row: 1);
         _root.Place(_main, row: 2);
         _root.Place(_transport, row: 3);
-        _main.Place(_home);
+        _main.Place(_navigation);
         _main.Place(_stage);
         _main.Place(_panel, 1);
         Content = _root;
@@ -64,12 +68,18 @@ internal sealed partial class PlayerWindow : Window
         SetupHome();
         SetupTransport();
         SetupInput();
+        TintChrome();
 
         _root.Loaded += Ready;
         _root.SizeChanged += (_, _) => UpdateLayout();
-        _root.ActualThemeChanged += (_, _) => TintCaption();
+        _root.ActualThemeChanged += (_, _) => TintChrome();
         _stage.SizeChanged += (_, _) => MoveVideo();
         _timer.Tick += (_, _) => Poll();
+        Activated += (_, args) =>
+        {
+            _activeWindow = args.WindowActivationState != WindowActivationState.Deactivated;
+            if (_playingView && !_closing) RevealControls();
+        };
         AppWindow.Closing += Closing;
     }
 
@@ -78,28 +88,53 @@ internal sealed partial class PlayerWindow : Window
 
     private void SetupTitle()
     {
-        _titleBar.Height = 48;
-        _back = Tool("\uE72B", "返回首页并停止播放", Home);
-        _back.Margin = new(6, 0, 4, 0);
-        _back.Visibility = Collapsed;
-        _titleBar.Place(Row(0, _brand, _back));
-        var drag = _titleBar.Place(new Grid { Background = Clear, Margin = new(0, 0, 10, 0) }, 1);
+        _back = ButtonOf(Icon("\uE72B", 12), "返回", Back, 40, 30);
+        _back.IsEnabled = false;
+        _titleBar.Place(_back);
+        _titleBar.Place(_brand, 1);
+        var drag = _titleBar.Place(new Grid { Background = Clear }, 2);
         drag.Place(_title);
-        _open = Tool("\uE8E5", "打开文件  Ctrl+O", () => Pick());
-        _open.Visibility = Collapsed;
-        _titleBar.Place(Row(4, _open, Tool("\uE765", "快捷键", () => Toggle(PanelKind.Keys)),
-            Tool("\uE946", "媒体信息与关于", () => Toggle(PanelKind.Info))), 2);
         SetTitleBar(drag);
-        TintCaption();
     }
 
-    private void TintCaption()
+    private void ApplyTheme() => _root.RequestedTheme = _library.Theme switch
     {
+        "Light" => ElementTheme.Light,
+        "System" => ElementTheme.Default,
+        _ => ElementTheme.Dark
+    };
+
+    private void ApplyAccent()
+    {
+        var color = Brush(0xFFFF8533).Color;
+        if (_library.UseSystemAccent)
+        {
+            try { color = _accessibility.GetColorValue(Windows.UI.ViewManagement.UIColorType.AccentLight2); }
+            catch (Exception) { /* Keep the default media color if the OS theme is unavailable. */ }
+        }
+        Accent.Color = color;
+        AccentHover.Color = _library.UseSystemAccent ? color : Brush(0xFFFF964B).Color;
+    }
+
+    private void TintChrome()
+    {
+        ApplyAccent();
+        bool dark = _root.ActualTheme == ElementTheme.Dark;
+        var foreground = _playingView ? ElementTheme.Dark : ElementTheme.Default;
+        _titleBar.RequestedTheme = _transport.RequestedTheme = _panel.RequestedTheme = foreground;
+        _titleBar.Height = _playingView ? 30 : 36;
+        _root.Background = dark ? Gradient(0xF01A2320, 0xF0271D18) : Gradient(0xEFF3F6F4, 0xEFF4EFED);
+        _titleBar.Background = _playingView ? Brush(0xFF141414) : Clear;
+        _transport.Background = _playingView ? Brush(0xFF141414) : dark ? Brush(0xF02B2522) : Brush(0xF0F8F7F6);
+        _transport.BorderBrush = _playingView ? Clear : Brush(0x32000000);
+        _panel.Background = _playingView ? Brush(0xFF141414) : Clear;
+        _playCore.Background = _playingView ? Brush(0xFF222222) : dark ? Brush(0xFF342F2C) : Brush(0xFFFAFAFA);
+        _body.Background = dark ? Gradient(0xFF222927, 0xFF2B2521) : Gradient(0xFFFCFDFD, 0xFFFAF8F6);
+        _titleBody.Background = dark ? Brush(0xFF222927) : Brush(0xFFFCFDFD);
         var bar = AppWindow.TitleBar;
         bar.ButtonBackgroundColor = Microsoft.UI.Colors.Transparent;
         bar.ButtonInactiveBackgroundColor = Microsoft.UI.Colors.Transparent;
-        bar.ButtonForegroundColor = _root.ActualTheme == ElementTheme.Dark
-            ? Microsoft.UI.Colors.White : Microsoft.UI.Colors.Black;
+        bar.ButtonForegroundColor = dark || _playingView ? Microsoft.UI.Colors.White : Microsoft.UI.Colors.Black;
     }
 
     private async void Ready(object sender, RoutedEventArgs args)
@@ -107,16 +142,18 @@ internal sealed partial class PlayerWindow : Window
         _root.Loaded -= Ready;
         StartupLog.Mark("WinUI 窗口已加载");
         _root.XamlRoot.Changed += (_, _) => MoveVideo();
+        TintChrome();
         UpdateLayout();
         _timer.Start();
+        if (!StartupLog.Diagnostic) LoadLibrary(discover: true);
         var paths = Environment.GetCommandLineArgs().Skip(1).ToArray();
         if (paths.Length > 0) Accept(paths);
         try
         {
             var mark = await LoadAsset("Mark.png");
-            _brand.Source = _heroIcon.Source = mark;
-            var art = await LoadAsset("Lake.png");
-            _heroImage.Source = _audioImage.Source = art;
+            _brand.Source = _fallbackImage = mark;
+            _audioImage.Source ??= mark;
+            _heroImage.Source = await LoadAsset("Welcome.png");
         }
         catch (Exception) { Notify("未能读取背景图片。请完整解压程序文件夹。", true); }
         StartUpdateCheck();
@@ -125,17 +162,16 @@ internal sealed partial class PlayerWindow : Window
     private void UpdateLayout()
     {
         if (_root.ActualWidth <= 0) return;
-        AdjustHome();
-        _volume.Visibility = _root.ActualWidth < 850 ? Collapsed : Visibility.Visible;
-        _previous.Visibility = _next.Visibility = _root.ActualWidth < 750 ? Collapsed : Visibility.Visible;
+        _titleBody.Margin = new(_navigation.DisplayMode == NavigationViewDisplayMode.Expanded ? 320 : 48, 0, 0, 0);
         _panel.Width = Math.Clamp(_root.ActualWidth * .32, 268, 348);
+        FitTransport();
         MoveVideo();
     }
 
     private void MoveVideo()
     {
         if (_closing) return;
-        if (_player is { Loaded: true, Width: > 0, Height: > 0 } && CurrentFile != null)
+        if (_playingView && !_modal && _player is { Loaded: true, Width: > 0, Height: > 0 } && CurrentFile != null)
             _surface?.Position(_stage, _root);
         else _surface?.Hide();
     }
@@ -156,19 +192,11 @@ internal sealed partial class PlayerWindow : Window
             _surface ??= new VideoSurface(_hwnd);
             _player = new MpvPlayer(_surface.Handle);
             _player.FileLoaded += Started;
-            _player.PlaybackEnded += () =>
-            {
-                if (_index + 1 < _files.Length) StartAt(_index + 1);
-                else
-                {
-                    SavePosition();
-                    RevealControls();
-                }
-            };
+            _player.PlaybackEnded += Ended;
             _player.Error += problem =>
             {
-                if (_player.IsDisposed) _player = null;
-                if (_player?.Loaded != true && CurrentFile != null) Home();
+                if (_player?.IsDisposed == true) _player = null;
+                if (_player?.Loaded != true && CurrentFile != null) StopPlayback();
                 Notify(problem, true);
             };
             return true;
@@ -216,10 +244,19 @@ internal sealed partial class PlayerWindow : Window
         finally { _installing = false; }
     }
 
-    private async void Accept(IEnumerable<string> paths)
+    private async void Accept(IEnumerable<string> paths, string? first = null)
     {
         if (_closing || _installing) return;
-        var files = paths.Where(File.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var candidates = paths.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var files = candidates.Length > 1
+            ? await Task.Run(() => candidates.Where(f => MpvPlayer.IsWebMedia(f) || File.Exists(f)).ToArray())
+            : candidates.Where(f => MpvPlayer.IsWebMedia(f) || File.Exists(f)).ToArray();
+        if (_closing || _installing) return;
+        if (first != null && !files.Contains(first, StringComparer.OrdinalIgnoreCase))
+        {
+            Notify("找不到该文件。请检查路径或磁盘连接。", true);
+            return;
+        }
         var media = files.Where(p => !IsSubtitle(p)).ToArray();
         var subs = files.Where(IsSubtitle).ToArray();
         if (media.Length == 0)
@@ -239,27 +276,34 @@ internal sealed partial class PlayerWindow : Window
         _files = media;
         _additionalSubs = subs;
         OpenPanel(PanelKind.None);
-        StartAt(0);
+        StartAt(Math.Max(0, Array.IndexOf(media, first)));
     }
 
-    private void StartAt(int index)
+    private void StartAt(int index, bool show = true, bool advance = false)
     {
         if (index < 0 || index >= _files.Length || _player == null || _closing) return;
         SavePosition();
         _index = index;
+        if (!advance) ShuffleRemaining();
         _loading = true;
         _surface!.Hide();
         _notice.IsOpen = false;
-        _home.Visibility = _brand.Visibility = Collapsed;
-        _stage.Visibility = _back.Visibility = _open.Visibility = _transport.Visibility = Visibility.Visible;
+        if (show && !_playingView) ShowVideo(true);
+        else FitTransport();
+        if (!_playingView && _page == Location.Queue) RenderPage(false);
         _audio.Visibility = _progressRing.Visibility = Visibility.Visible;
         _progressRing.IsActive = true;
-        _audioTitle.Text = _title.Text = Path.GetFileName(CurrentFile);
-        Title = $"{_title.Text} – {AppName}";
+        _audioTitle.Text = _nowPlaying.Text = _songs.GetValueOrDefault(CurrentFile!)?.Title ?? FileLabel(CurrentFile!);
+        LoadArtwork(CurrentFile!);
+        _nowButton.IsEnabled = true;
+        Title = $"{_nowPlaying.Text} – {AppName}";
         _audioDetail.Text = "正在打开…";
         _seekDue = _holdSeekUntil = 0;
         _play.IsEnabled = _seek.IsEnabled = false;
         _player.Load(CurrentFile!);
+        if (_index < 0 || _player == null) return;
+        _player.SetVolume(_volume.Value);
+        _player.SetMuted(_muted);
         _player.SetSpeed(1);
         RefreshPanel();
         RevealControls();
@@ -269,6 +313,11 @@ internal sealed partial class PlayerWindow : Window
     {
         if (CurrentFile == null || _player == null) return;
         _loading = false;
+        if (!MpvPlayer.IsWebMedia(CurrentFile))
+        {
+            _library.Remember([CurrentFile]);
+            if (MediaLibrary.IsAudio(CurrentFile) && !_songs.ContainsKey(CurrentFile)) LoadLibrary();
+        }
         _progressRing.Visibility = Collapsed;
         _progressRing.IsActive = false;
         var seconds = _history.ResumePosition(CurrentFile);
@@ -307,30 +356,58 @@ internal sealed partial class PlayerWindow : Window
             }
             bool video = _player.Width > 0 && _player.Height > 0;
             _audio.Visibility = video ? Collapsed : Visibility.Visible;
-            if (!video) _audioDetail.Text = AudioDetails();
+            if (!video) _audioDetail.Text = _songs.TryGetValue(CurrentFile, out var track)
+                ? Join(track.Artist, track.Album) : AudioDetails();
         }
         UpdateControls(now);
-        UpdateFullScreen(now);
+        SyncSystemControls(now);
+        UpdateChrome(now);
         MoveVideo();
         if (_selected != PanelKind.None) RefreshPanel();
     }
 
-    private void Home()
+    private void Back()
+    {
+        if (_selected != PanelKind.None) OpenPanel(PanelKind.None);
+        else if (_mini) MiniMode();
+        else if (_full) SetFullScreen(false);
+        else if (_playingView) ShowVideo(false);
+        else if (_trail.TryPop(out var route)) Navigate(route.Page, route.Detail, remember: false);
+    }
+
+    private void ShowVideo(bool visible)
+    {
+        if (visible && CurrentFile == null) return;
+        if (!visible && _full) SetFullScreen(false);
+        if (!visible && _mini) MiniMode();
+        _playingView = visible;
+        _stage.Visibility = visible ? Visibility.Visible : Collapsed;
+        _navigation.Visibility = _titleBody.Visibility = visible ? Collapsed : Visibility.Visible;
+        if (!visible)
+        {
+            _surface?.Hide();
+            RenderPage(true);
+        }
+        OpenPanel(PanelKind.None);
+        RevealControls();
+        TintChrome();
+        UpdateLayout();
+    }
+
+    private void StopPlayback()
     {
         SavePosition();
-        if (_full) SetFullScreen(false);
         _index = -1;
         _loading = false;
         _additionalSubs = _files = [];
+        ShuffleRemaining();
         _player?.Stop();
-        _surface?.Hide();
-        _stage.Visibility = _back.Visibility = _open.Visibility = _transport.Visibility = Collapsed;
-        _home.Visibility = _brand.Visibility = Visibility.Visible;
+        ReleaseSystemControls();
         _progressRing.IsActive = false;
-        _title.Text = Title = AppName;
-        OpenPanel(PanelKind.None);
         _notice.IsOpen = false;
-        ShowHistory();
+        Title = AppName;
+        IdleTransport();
+        ShowVideo(false);
     }
 
     private async void Closing(AppWindow sender, AppWindowClosingEventArgs args)
@@ -340,8 +417,10 @@ internal sealed partial class PlayerWindow : Window
         if (_closing) return;
         _closing = true;
         _shutdownToken.Cancel();
+        _pageMotion?.Stop();
         _root.IsHitTestVisible = false;
         _timer.Stop();
+        ReleaseSystemControls();
         SavePosition();
         _surface?.Hide();
         // Keep pumping Win32 messages while libmpv tears down its child HWND.

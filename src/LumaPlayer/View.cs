@@ -9,8 +9,9 @@ internal static class View
 {
     public static SolidColorBrush Brush(uint color) => new(Color.FromArgb(
         (byte)(color >> 24), (byte)(color >> 16), (byte)(color >> 8), (byte)color));
-    public static SolidColorBrush Lavender => Brush(0xFFD1B9FF);
-    public static SolidColorBrush Ink => Brush(0xFF211333);
+    public static SolidColorBrush Accent { get; } = Brush(0xFFFF8533);
+    public static SolidColorBrush AccentHover { get; } = Brush(0xFFFF964B);
+    public static SolidColorBrush Ink => Brush(0xFF111111);
     public static SolidColorBrush Clear => Brush(0);
     public static SolidColorBrush White => Brush(0xFFFFFFFF);
 
@@ -22,7 +23,7 @@ internal static class View
             VerticalAlignment = V.Center, TextTrimming = TextTrimming.CharacterEllipsis
         };
 
-    public static FontIcon Icon(string glyph, double size = 17) =>
+    public static FontIcon Icon(string glyph, double size = 16) =>
         new() { Glyph = glyph, FontSize = size, FontFamily = new FontFamily("Segoe Fluent Icons") };
 
     public static void Label(FrameworkElement element, string text)
@@ -31,7 +32,7 @@ internal static class View
         ToolTipService.SetToolTip(element, text);
     }
 
-    public static Button ButtonOf(object content, string label, Action onClick, double width = 38, double height = 36)
+    public static Button ButtonOf(object content, string label, Action onClick, double width = 40, double height = 40)
     {
         var button = new Button
         {
@@ -49,10 +50,10 @@ internal static class View
     public static Button ActionButton(object content, string label, Action onClick, double width, double height)
     {
         var b = ButtonOf(content, label, onClick, width, height);
-        b.Background = Lavender;
+        b.Background = Accent;
         b.Foreground = Ink;
-        b.Resources["ButtonBackgroundPointerOver"] = Brush(0xFFE1D1FF);
-        b.Resources["ButtonBackgroundPressed"] = Brush(0xFFC7A4FF);
+        b.Resources["ButtonBackgroundPointerOver"] = Brush(0xFFFF984A);
+        b.Resources["ButtonBackgroundPressed"] = Brush(0xFFF47B25);
         b.Resources["ButtonForegroundPointerOver"] = Ink;
         b.Resources["ButtonForegroundPressed"] = Ink;
         return b;
@@ -84,13 +85,36 @@ internal static class View
 
     public static string Clock(double seconds)
     {
-        if (!double.IsFinite(seconds) || seconds <= 0) return "00:00";
-        var n = (long)seconds;
-        return n >= 3600 ? $"{n / 3600}:{n / 60 % 60:00}:{n % 60:00}" : $"{n / 60:00}:{n % 60:00}";
+        var n = double.IsFinite(seconds) && seconds > 0 ? (long)seconds : 0;
+        return $"{n / 3600}:{n / 60 % 60:00}:{n % 60:00}";
     }
 
-    public static string FileLabel(string path) => Path.GetFileNameWithoutExtension(path);
-    public static string Extension(string path) => Path.GetExtension(path).TrimStart('.').ToUpperInvariant();
+    public static LinearGradientBrush Gradient(uint a, uint b, bool diagonal = false) => new()
+    {
+        StartPoint = new(0, 0), EndPoint = new(diagonal ? 1 : 0, 1),
+        GradientStops =
+        {
+            new GradientStop { Color = Brush(a).Color, Offset = 0 },
+            new GradientStop { Color = Brush(b).Color, Offset = 1 }
+        }
+    };
+
+    public static MenuFlyoutItem Menu(string text, Action action, string? glyph = null)
+    {
+        var item = new MenuFlyoutItem { Text = text };
+        if (glyph != null) item.Icon = Icon(glyph);
+        item.Click += (_, _) => action();
+        return item;
+    }
+
+    public static string FileLabel(string path)
+    {
+        if (!MpvPlayer.IsWebMedia(path)) return Path.GetFileNameWithoutExtension(path);
+        var url = new Uri(path);
+        string title = Path.GetFileNameWithoutExtension(url.LocalPath);
+        return title.Length > 0 ? title : url.Host;
+    }
+    public static string Extension(string path) => Path.GetExtension(MpvPlayer.IsWebMedia(path) ? new Uri(path).LocalPath : path).TrimStart('.').ToUpperInvariant();
 
     public static async Task<BitmapImage> LoadAsset(string file)
     {

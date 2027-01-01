@@ -11,17 +11,115 @@ namespace Luma.Compat;
 
 public partial class PlayerShell
 {
-    private void Previous(object s, RoutedEventArgs e) => Start(_index - 1);
-    private void Following(object s, RoutedEventArgs e) => Start(_index + 1);
+    private void Previous(object s, RoutedEventArgs e)
+    {
+        if (_shuffle)
+        {
+            if (_played.TryPop(out var previous)) { _randomOrder.Add(_index); Start(previous); }
+        }
+        else Start(_index > 0 ? _index - 1 : _repeat == 1 ? _files.Length - 1 : -1);
+    }
+
+    private void ShuffleClick(object s, RoutedEventArgs e)
+    {
+        _shuffle = !_shuffle;
+        _played.Clear();
+        _randomOrder.Clear();
+        OffSlash.Visibility = _shuffle ? Collapsed : Visible;
+        Shuffle.SetResourceReference(ForegroundProperty, _shuffle ? "Accent" : "Ink");
+        UpdateKeys();
+    }
+
+    private void RepeatClick(object s, RoutedEventArgs e)
+    {
+        _repeat = (_repeat + 1) % 3;
+        Repeat.Content = _repeat switch { 0 => "\uF5E7", 1 => "\uE8EE", _ => "\uE8ED" };
+        Repeat.ToolTip = _repeat switch { 0 => "循环播放已关闭", 1 => "全部循环", _ => "单曲循环" };
+        Repeat.SetResourceReference(ForegroundProperty, _repeat > 0 ? "Accent" : "Ink");
+        UpdateKeys();
+    }
+
+    private bool Advance()
+    {
+        int index = _index + 1;
+        if (_shuffle)
+        {
+            if (_randomOrder.Count == 0)
+            {
+                if (_played.Count > 0 && _repeat != 1) return false;
+                _randomOrder.AddRange(Enumerable.Range(0, _files.Length).Where(i => i != _index).Shuffle());
+            }
+            if (_randomOrder.Count == 0) { if (_repeat != 1) return false; index = _index; }
+            else
+            {
+                _played.Push(_index);
+                index = _randomOrder[^1];
+                _randomOrder.RemoveAt(_randomOrder.Count - 1);
+            }
+        }
+        if (index >= _files.Length)
+        {
+            if (_repeat != 1) return false;
+            index = 0;
+        }
+        Start(index);
+        return true;
+    }
+
+    private void Following(object s, RoutedEventArgs e) => Advance();
     private void Backward(object s, RoutedEventArgs e) => Seek.Value -= 10;
-    private void Forward(object s, RoutedEventArgs e) => Seek.Value += 10;
-    private void PlayClick(object s, RoutedEventArgs e) { _mpv?.TogglePause(); Reveal(); }
-    private void MuteClick(object s, RoutedEventArgs e) { if (_mpv != null) _mpv.SetMuted(!_mpv.Muted); }
+    private void Forward(object s, RoutedEventArgs e) => Seek.Value += 30;
+    private void PlayClick(object s, RoutedEventArgs e)
+    {
+        if (_index < 0 && _files.Length > 0) Accept(_files);
+        else _mpv?.TogglePause();
+        Reveal();
+    }
+
+    private void VolumeClick(object s, RoutedEventArgs e) => Sound.IsOpen = !Sound.IsOpen;
+    private void MuteClick(object s, RoutedEventArgs e)
+    {
+        _muted = !_muted;
+        _mpv?.SetMuted(_muted);
+        UpdateVolume();
+    }
+
+    private void UpdateVolume()
+    {
+        Level.Text = $"{_loudness:0}";
+        Mute.Content = MuteToggle.Content = _muted || _loudness == 0 ? "\uE74F" :
+            _loudness < 33 ? "\uE993" : _loudness < 66 ? "\uE994" : "\uE767";
+    }
+
     private void FullClick(object s, RoutedEventArgs e) => ToggleFull();
+    private void MiniClick(object s, RoutedEventArgs e) => ToggleMini();
+
+    private void ToggleMini()
+    {
+        if (_index < 0) return;
+        if (_full) ToggleFull();
+        if (!_playing) SetView(true);
+        if (!_mini) { _state = WindowState; _bounds = RestoreBounds; }
+        _mini = !_mini;
+        Topmost = _mini;
+        WindowState = WindowState.Normal;
+        MinWidth = _mini ? 320 : 490;
+        MinHeight = _mini ? 180 : 380;
+        var work = SystemParameters.WorkArea;
+        var dest = _mini ? new Rect(work.Right - 436, work.Bottom - 292, 416, 272) : _bounds;
+        if (!dest.IsEmpty) { Width = dest.Width; Height = dest.Height; Left = dest.Left; Top = dest.Top; }
+        if (!_mini) WindowState = _state;
+        Mini.ToolTip = _mini ? "退出迷你播放器" : "迷你播放器";
+        Mini.Content = _mini ? "\uEE49" : "\uEE47";
+        Adapt();
+        Reveal();
+    }
 
     private void ToggleFull()
     {
         if (_index < 0) return;
+        if (_mini) ToggleMini();
+        if (!_playing) SetView(true);
         if (!_full) _state = WindowState;
         _full = !_full;
         WindowState = WindowState.Normal;
@@ -29,39 +127,52 @@ public partial class PlayerShell
         ResizeMode = _full ? ResizeMode.NoResize : ResizeMode.CanResize;
         WindowState = _full ? WindowState.Maximized : _state;
         Full.Content = _full ? "\uE73F" : "\uE740";
+        Full.ToolTip = _full ? "退出全屏" : "全屏 (F11)";
         Reveal();
     }
 
-    private void Reveal()
+    private void StageClick(object sender, MouseButtonEventArgs e)
     {
-        HeaderPanel.Visibility = Visible;
-        Controls.Visibility = _index >= 0 ? Visible : Collapsed;
-        _hideAt = Environment.TickCount64 + 2700;
+        if (e.ClickCount == 2) ToggleFull();
+        else Reveal();
     }
 
     private void Keys(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && (Back.IsEnabled || _full || _mini))
+        {
+            GoBack(sender, e);
+            e.Handled = true;
+            return;
+        }
         if (e.Key == Key.O && Keyboard.Modifiers == ModifierKeys.Control)
         {
             e.Handled = true;
             Pick(false);
             return;
         }
-        if (_index < 0) return;
+        if (e.Key == Key.L && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            e.Handled = true;
+            Navigate("播放队列");
+            return;
+        }
+        if (Keyboard.FocusedElement is TextBox || _index < 0) return;
         Reveal();
         switch (e.Key)
         {
-            case Key.Space: _mpv?.TogglePause(); break;
+            case Key.Space or Key.MediaPlayPause: _mpv?.TogglePause(); break;
+            case Key.MediaPreviousTrack: Previous(this, e); break;
+            case Key.MediaNextTrack: Advance(); break;
+            case Key.MediaStop: StopPlayback(); break;
             case Key.Left: Seek.Value -= 10; break;
             case Key.Right: Seek.Value += 10; break;
             case Key.Up: Volume.Value += 5; break;
             case Key.Down: Volume.Value -= 5; break;
             case Key.F11 or Key.F: ToggleFull(); break;
-            case Key.Escape when _full: ToggleFull(); break;
             case Key.M: MuteClick(this, e); break;
-            case Key.S: Captions(Controls, e); break;
-            case Key.A: Audio(Controls, e); break;
-            case Key.L when Keyboard.Modifiers == ModifierKeys.Control: Queue(Controls, e); break;
+            case Key.S: Captions(Options, e); break;
+            case Key.A: Audio(Options, e); break;
             default: return;
         }
         e.Handled = true;
@@ -79,17 +190,6 @@ public partial class PlayerShell
         menu.PlacementTarget = (UIElement)sender;
         menu.Placement = PlacementMode.Top;
         menu.IsOpen = true;
-    }
-
-    private void Queue(object sender, RoutedEventArgs e)
-    {
-        var menu = new ContextMenu();
-        for (int i = 0; i < _files.Length; i++)
-        {
-            int index = i;
-            Add(menu, Path.GetFileName(_files[index]), () => Start(index), i == _index);
-        }
-        Popup(sender, menu);
     }
 
     private static string TrackName(MediaTrack t) => string.Join("  ·  ",
@@ -139,22 +239,24 @@ public partial class PlayerShell
     private void More(object sender, RoutedEventArgs e)
     {
         var menu = new ContextMenu();
+        Add(menu, "打开文件…", () => Pick(false));
+        Add(menu, "打开 URL…", OpenUrl);
+        Add(menu, "播放队列", () => Navigate("播放队列"));
         if (_mpv is { Loaded: true } p)
         {
-            Add(menu, "媒体信息", () => MessageBox.Show(this,
+            menu.Items.Add(new Separator());
+            Add(menu, "播放速度", () => ChooseSpeed(sender, e));
+            Add(menu, "音轨和音频设备", () => Audio(sender, e));
+            Add(menu, "字幕", () => Captions(sender, e));
+            Add(menu, "均衡器", Equalizer);
+            if (p.Width > 0) Add(menu, "视频设置", VideoSettings);
+            Add(menu, "属性", () => MessageBox.Show(this,
                 (p.Width == 0 ? "" : $"{p.Width} × {p.Height}   {p.VideoCodec}   {p.VideoTransfer}   硬解 {p.HardwareDecoder}\n")
                 + AudioInfo(p), "媒体信息"));
-            menu.Items.Add(new Separator());
+            Add(menu, "停止", () => StopPlayback());
         }
-        Add(menu, "检查更新", () => CheckUpdates(false));
-        Add(menu, "每天自动检查更新", () =>
-        {
-            if (!_updates.SetAutomatic(!_updates.Automatic)) ShowMessage("无法保存设置。");
-        }, _updates.Automatic);
-        Add(menu, "第三方许可", ShowLicenses);
-        Add(menu, "关于 Luma 播放器", () => MessageBox.Show(this,
-            $"兼容版 {_updates.Installed}  ·  WPF  ·  Windows x64\n推荐使用 libmpv 0.42.0（LGPLv3）和 FFmpeg。\n\n" +
-            "Ctrl + O  打开文件      空格  播放或暂停\n← →  跳转 10 秒      ↑ ↓  音量      M  静音\nA  音轨     S  字幕     Ctrl + L  播放队列\nF11  全屏     Esc  退出全屏\n\n通过 GitHub 获取版本信息，更新由你决定是否安装。", "Luma 播放器"));
+        menu.Items.Add(new Separator());
+        Add(menu, "设置", () => Navigate("设置"));
         Popup(sender, menu);
     }
 

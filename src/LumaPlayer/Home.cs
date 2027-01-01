@@ -1,123 +1,201 @@
+using Microsoft.UI.Xaml.Media.Animation;
+
 namespace LumaPlayer;
 
 internal sealed partial class PlayerWindow
 {
-    private readonly Grid _home = new() { Padding = new(22, 4, 22, 22) };
-    private readonly Grid _hero = new() { CornerRadius = new(14), Background = Brush(0xFF14142B) };
-    private readonly Image _heroImage = new() { Stretch = Stretch.UniformToFill };
-    private readonly Image _heroIcon = new() { Width = 50, Height = 50 };
-    private readonly TextBlock _wordmark = Text("Luma", 44, true);
-    private readonly StackPanel _intro = new() { Spacing = 10, VerticalAlignment = V.Center };
-    private readonly Grid _recent = new() { Margin = new(0, 16, 0, 0) };
-    private readonly StackPanel _historyRows = new() { Spacing = 5 };
-    private readonly ScrollViewer _scroller = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    private enum Location { Home, Music, Videos, Queue, Playlists, Settings, Results, Playlist, History }
+    private readonly NavigationView _navigation = new()
+    {
+        IsBackButtonVisible = NavigationViewBackButtonVisible.Collapsed, IsSettingsVisible = false,
+        IsPaneToggleButtonVisible = false, IsTitleBarAutoPaddingEnabled = false,
+        IsPaneOpen = true, OpenPaneLength = 320, CompactPaneLength = 48,
+        ExpandedModeThresholdWidth = 940, CompactModeThresholdWidth = 0,
+        PaneDisplayMode = NavigationViewPaneDisplayMode.Auto, AlwaysShowHeader = false
+    };
+    private readonly Dictionary<Location, NavigationViewItem> _destinations = new();
+    private readonly Stack<(Location Page, string? Detail)> _trail = new();
+    private readonly AutoSuggestBox _search = new() { PlaceholderText = "搜索", QueryIcon = Icon("\uE721", 12) };
+    private readonly Border _titleBody = new();
+    private readonly Grid _body = new();
+    private readonly Grid _home = new();
+    private readonly Image _heroImage = new() { Width = 264, Height = 264, Stretch = Stretch.Uniform };
+    private readonly ContentControl _content = new()
+    {
+        HorizontalContentAlignment = H.Stretch, VerticalContentAlignment = V.Stretch, IsTabStop = false
+    };
+    private Location _page;
+    private string? _detail;
 
     private void SetupHome()
     {
-        _home.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        _navigation.Resources["NavigationViewSelectionIndicatorForeground"] = Accent;
+        _navigation.Resources["NavigationViewContentGridBorderThickness"] = new Thickness(0);
+        _navigation.Resources["NavigationViewContentGridCornerRadius"] = new CornerRadius(0);
+        _navigation.Resources["NavigationViewContentBackground"] = Clear;
+        _navigation.AutoSuggestBox = _search;
+        _search.QuerySubmitted += (_, args) =>
+        {
+            var query = args.QueryText.Trim();
+            if (query.Length > 0) Navigate(Location.Results, query);
+        };
+        _search.TextChanged += (_, args) =>
+        {
+            if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
+            var q = _search.Text.Trim();
+            _search.ItemsSource = q.Length == 0 ? Array.Empty<string>() :
+                SearchFiles(q).Select(FileLabel).Distinct().Take(6).ToArray();
+        };
+
+        void Add(Location page, string name, string glyph, bool footer = false)
+        {
+            var item = new NavigationViewItem { Content = name, Icon = Icon(glyph) };
+            _destinations[page] = item;
+            if (footer) _navigation.FooterMenuItems.Add(item);
+            else _navigation.MenuItems.Add(item);
+        }
+        Add(Location.Home, "主页", "\uE80F");
+        Add(Location.Music, "音乐库", "\uE8D6");
+        Add(Location.Videos, "视频库", "\uE8B2");
+        _navigation.MenuItems.Add(new NavigationViewItemSeparator());
+        Add(Location.Queue, "播放队列", "\uEA37");
+        Add(Location.Playlists, "播放列表", "\uE93C");
+        Add(Location.Settings, "设置", "\uE713", true);
+
+        _navigation.Content = _body;
+        _body.Place(_content);
+        _navigation.DisplayModeChanged += (_, _) => UpdateLayout();
+        _navigation.ItemInvoked += (_, args) =>
+        {
+            foreach (var pair in _destinations)
+                if (pair.Value == args.InvokedItemContainer) { Navigate(pair.Key); break; }
+        };
+        _home.RowDefinitions.Add(new() { Height = new GridLength(54) });
         _home.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
-        _home.Place(_hero);
-        _hero.Place(_heroImage);
-        _hero.Place(_intro);
-        _hero.RequestedTheme = ElementTheme.Dark;
-        _wordmark.Foreground = White;
-        _wordmark.CharacterSpacing = -35;
-        _intro.Children.Add(Row(12, _heroIcon, _wordmark));
-        var lead = Text("将视频或音乐拖到这里", 16, opacity: .85);
-        lead.Margin = new(4, 0, 0, 12);
-        _intro.Children.Add(lead);
-        var open = ActionButton(Row(10, Icon("\uE8E5", 17), Text("打开文件", 15, true),
-            Text("Ctrl + O", 12, opacity: .68)), "打开文件  Ctrl+O", () => Pick(), 190, 43);
-        open.CornerRadius = new(8);
-        open.Margin = new(4, 0, 0, 0);
-        _intro.Children.Add(open);
-        _home.Place(_recent, row: 1);
-        _recent.RowDefinitions.Add(new() { Height = GridLength.Auto });
-        _recent.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
-        var heading = _recent.Place(Columns(0, -1));
-        heading.Margin = new(0, 0, 0, 9);
-        heading.Place(Text("最近播放", 20, true));
-        heading.Place(ButtonOf(Row(7, Icon("\uE74D", 14), Text("清空记录", 13)), "清空记录",
-            ClearHistory, 100), 1);
-        _scroller.Content = _historyRows;
-        _recent.Place(_scroller, row: 1);
-        _home.SizeChanged += (_, _) => AdjustHome();
-        ShowHistory();
-    }
-
-    private void AdjustHome()
-    {
-        var small = _home.ActualWidth < 640;
-        var recent = _history.Entries.Count > 0;
-        _home.RowDefinitions[0].Height = recent
-            ? new GridLength(Math.Clamp(_home.ActualHeight * .44, 186, 330))
-            : new GridLength(1, GridUnitType.Star);
-        _home.RowDefinitions[1].Height = recent ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
-        _intro.Margin = new(small ? 20 : Math.Clamp(_home.ActualWidth * .059, 34, 86), 0, 0, 0);
-        _heroIcon.Width = _heroIcon.Height = small || recent ? 39 : 52;
-        _wordmark.FontSize = small || recent ? 35 : 48;
-        _heroImage.Opacity = small ? .55 : 1;
-    }
-
-    private void ShowHistory()
-    {
-        _historyRows.Children.Clear();
-        _recent.Visibility = _history.Entries.Count == 0 ? Collapsed : Visibility.Visible;
-        AdjustHome();
-        foreach (var entry in _history.Entries)
+        var pageTitle = _home.Place(Text("主页", 40));
+        pageTitle.Margin = new(56, -12, 0, 0);
+        var welcome = new StackPanel { VerticalAlignment = V.Center, Spacing = 7 };
+        welcome.Children.Add(Text("欢迎使用新媒体播放器", 28));
+        welcome.Children.Add(Text("使用此应用播放音频和视频文件并浏览个人库。", 14, opacity: .65));
+        var split = new SplitButton
         {
-            var path = entry.Path;
-            var row = Columns(0, 46);
-            row.Background = Brush(0x0D888899);
-            row.CornerRadius = new(8);
-            var grid = Columns(52, 0, -1);
-            var sign = Icon("\uE768", 17);
-            sign.HorizontalAlignment = H.Center;
-            grid.Place(sign);
-            var tags = new StackPanel { Spacing = 3, VerticalAlignment = V.Center };
-            tags.Children.Add(Text(FileLabel(path), 15, true));
-            var ext = Extension(path);
-            tags.Children.Add(Text((ext.Length > 0 ? ext + "   ·   " : "") +
-                entry.LastPlayed.ToLocalTime().ToString("yyyy/MM/dd  HH:mm"), 12, opacity: .65));
-            grid.Place(tags, 1);
-            if (entry.Duration > 0)
+            Content = Row(8, Icon("\uE838", 12), Text("打开文件")), HorizontalAlignment = H.Left,
+            Background = Accent, Foreground = Ink, Width = 134, Height = 30,
+            Flyout = new MenuFlyout
             {
-                var progress = new StackPanel { Spacing = 5, Margin = new(12, 0, 10, 0), VerticalAlignment = V.Center };
-                progress.Children.Add(Text($"{Clock(entry.Position)}  /  {Clock(entry.Duration)}", 12, opacity: .8));
-                progress.Children.Add(new ProgressBar { Value = entry.Position / entry.Duration * 100, Height = 4 });
-                grid.Place(progress, 2);
+                Items =
+                {
+                    Menu("打开文件夹", () => PickFolder(play: true), "\uE8B7"),
+                    Menu("打开 URL", OpenUrl, "\uE71B")
+                }
             }
-            var play = ButtonOf(grid, path, () => Accept([path]), double.NaN, 65);
-            play.HorizontalAlignment = play.HorizontalContentAlignment = H.Stretch;
-            row.Place(play);
-            row.Place(Tool("\uE711", "移除这条记录", () =>
-            {
-                _history.Remove(path);
-                ShowHistory();
-            }), 1);
-            _historyRows.Children.Add(row);
+        };
+        foreach (var state in new[] { "", "PointerOver", "Pressed" })
+        {
+            split.Resources["SplitButtonForeground" + state] = Ink;
+            split.Resources["SplitButtonBackground" + state] = state == "" ? Accent : AccentHover;
         }
-        _scroller.ChangeView(null, 0, null);
+        split.Resources["SplitButtonForegroundSecondary"] = Ink;
+        split.Click += (_, _) => Pick();
+        Label(split, "打开文件  Ctrl+O");
+        welcome.Children.Add(split);
+        _home.Place(new Viewbox
+        {
+            Child = Row(32, _heroImage, welcome),
+            Margin = new(36, 0, 12, 0), Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly
+        }, row: 1);
+        Navigate(Location.Home);
     }
 
-    private async void ClearHistory()
+    private void Navigate(Location target, string? detail = null, bool remember = true)
     {
-        if (_picking) return;
-        _picking = true;
-        try
+        if (target == Location.Playlist && (detail == null || !_library.Playlists.ContainsKey(detail)))
         {
-            var dialog = new ContentDialog
-            {
-                Title = "清空最近播放？", Content = "所有续播位置会一并清除。本地视频和音乐文件会保留。",
-                PrimaryButtonText = "清空", CloseButtonText = "取消", DefaultButton = ContentDialogButton.Close,
-                XamlRoot = _root.XamlRoot
-            };
-            if (await dialog.ShowAsync() == ContentDialogResult.Primary)
-            {
-                _history.Clear();
-                ShowHistory();
-            }
+            target = Location.Playlists;
+            detail = null;
         }
-        finally { _picking = false; }
+        var changed = _page != target || _detail != detail;
+        if (remember && changed) _trail.Push((_page, _detail));
+        if (changed) { _pageStart = 0; _group = null; }
+        _page = target;
+        _detail = detail;
+        if (target != Location.Results) _search.Text = "";
+        if (_playingView) ShowVideo(false);
+        else
+        {
+            OpenPanel(PanelKind.None);
+            RenderPage(changed, back: !remember);
+        }
+    }
+
+    private Storyboard? _pageMotion;
+
+    private void RenderPage(bool animate, bool back = false)
+    {
+        _thumbnailGeneration++;
+        var current = _page switch
+        {
+            Location.Playlist => Location.Playlists, Location.History => Location.Queue, _ => _page
+        };
+        _navigation.SelectedItem = _destinations.GetValueOrDefault(current);
+        _back.IsEnabled = _trail.Count > 0 || _selected != PanelKind.None;
+        _pageMotion?.Stop();
+        _pageMotion = null;
+        var next = _page == Location.Home ? (FrameworkElement)_home : LibraryPage();
+        if (!animate || !_accessibility.AnimationsEnabled || !_content.IsLoaded || ReferenceEquals(_content.Content, next))
+        {
+            _content.Content = next;
+            return;
+        }
+
+        // Mirror WinUI's EntranceNavigationTransitionInfo for code-created page content.
+        // The selection indicator and pane use NavigationView's own animation.
+        var leaving = _pageMotion = Motion(entering: false, back);
+        leaving.Completed += (_, _) =>
+        {
+            if (_pageMotion != leaving || _closing) return;
+            leaving.Stop();
+            _content.Content = next;
+            _pageMotion = Motion(entering: true, back);
+            BeginMotion(_pageMotion, next);
+        };
+        BeginMotion(leaving, next);
+    }
+
+    private void BeginMotion(Storyboard storyboard, FrameworkElement next)
+    {
+        try { storyboard.Begin(); }
+        catch (Exception)
+        {
+            _pageMotion = null;
+            _content.RenderTransform = null;
+            _content.Opacity = 1;
+            _content.Content = next;
+        }
+    }
+
+    private Storyboard Motion(bool entering, bool back)
+    {
+        var slide = entering != back;
+        var translate = new TranslateTransform();
+        _content.RenderTransform = translate;
+        var timeline = new DoubleAnimationUsingKeyFrames { FillBehavior = FillBehavior.HoldEnd };
+        var end = new SplineDoubleKeyFrame
+        {
+            Value = slide ? (entering ? 0 : 140) : (entering ? 1 : 0),
+            KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(slide ? 300 : 150)),
+            KeySpline = slide
+                ? new KeySpline { ControlPoint1 = new(.1, .9), ControlPoint2 = new(.2, 1) }
+                : new KeySpline { ControlPoint1 = new(.7, 0), ControlPoint2 = new(1, .5) }
+        };
+        timeline.KeyFrames.Add(new DiscreteDoubleKeyFrame
+        {
+            Value = slide ? (entering ? 140 : 0) : (entering ? 0 : 1),
+            KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero)
+        });
+        timeline.KeyFrames.Add(end);
+        Storyboard.SetTarget(timeline, slide ? translate : _content);
+        Storyboard.SetTargetProperty(timeline, slide ? "Y" : "Opacity");
+        return new Storyboard { Children = { timeline } };
     }
 }

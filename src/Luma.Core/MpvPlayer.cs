@@ -73,6 +73,8 @@ public sealed class MpvPlayer : IDisposable, IAsyncDisposable
             Option("keep-open", "yes");
             Option("reset-on-next-file", "aid,sid,sub-delay");
             Option("sub-auto", "exact");
+            // Let the audio view display the Shell thumbnail and track information.
+            Option("audio-display", "no");
             if (headless)
             {
                 Option("vo", "null");
@@ -110,9 +112,16 @@ public sealed class MpvPlayer : IDisposable, IAsyncDisposable
             throw new InvalidOperationException($"libmpv（{context}）{ErrorText(status)}");
     }
 
+    // Restrict the URL dialog to direct web media. Never pass an arbitrary
+    // protocol or user-supplied command line to the playback engine.
+    public static bool IsWebMedia(string? path) =>
+        Uri.TryCreate(path, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http"
+        && !string.IsNullOrWhiteSpace(uri.Host) && uri.UserInfo.Length == 0
+        && !path.Any(char.IsControl);
+
     public void Load(string path)
     {
-        var file = Path.GetFullPath(path);
+        var file = IsWebMedia(path) ? new Uri(path).AbsoluteUri : Path.GetFullPath(path);
         ResetFile();
         Send(Request.Load, "loadfile", file, "replace");
         SetPaused(false);
@@ -165,6 +174,28 @@ public sealed class MpvPlayer : IDisposable, IAsyncDisposable
     public void SetAudioTrack(int id) => Send(Request.AudioTrack, "set", "aid", Number(id));
     public void SetSubtitleTrack(int? id) => Send(Request.SubtitleTrack, "set", "sid", id.HasValue ? Number(id.Value) : "no");
     public void SetAudioDevice(string name) => Send(Request.Device, "set", "audio-device", name);
+
+    public static IReadOnlyList<int> EqualizerBands { get; } = Array.AsReadOnly<int>([32, 64, 125, 250, 500, 1000, 2000, 4000, 8000]);
+
+    public void SetEqualizer(IReadOnlyList<int> gains)
+    {
+        if (gains.Count != EqualizerBands.Count || gains.Any(g => g is < -12 or > 12))
+            throw new ArgumentOutOfRangeException(nameof(gains));
+        var filters = gains.Select((g, i) => g == 0 ? null :
+            $"equalizer=f={EqualizerBands[i]}:t=o:w=1:g={Number(g)}").Where(f => f != null);
+        Send(Request.Control, "set", "af", string.Join(",", filters));
+    }
+
+    public void SetVideo(int rotation, double zoom, int brightness, int contrast, int saturation)
+    {
+        if (rotation is not (0 or 90 or 180 or 270)) throw new ArgumentOutOfRangeException(nameof(rotation));
+        if (!double.IsFinite(zoom) || zoom is < 0.25 or > 4) throw new ArgumentOutOfRangeException(nameof(zoom));
+        Send(Request.Control, "set", "video-rotate", Number(rotation));
+        Send(Request.Control, "set", "video-zoom", Number(Math.Log2(zoom)));
+        Send(Request.Control, "set", "brightness", Number(Math.Clamp(brightness, -100, 100)));
+        Send(Request.Control, "set", "contrast", Number(Math.Clamp(contrast, -100, 100)));
+        Send(Request.Control, "set", "saturation", Number(Math.Clamp(saturation, -100, 100)));
+    }
 
     public void AddSubtitle(string path)
     {

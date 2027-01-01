@@ -1,30 +1,100 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1080 710" width="1080" height="710">
- <title>Luma 播放器 · 首页设计稿</title>
- <defs>
-   <clipPath id="art"><rect x="22" y="52" width="1036" height="636" rx="14"/></clipPath>
-   <linearGradient id="mica" x2="1" y2="1"><stop stop-color="#232332"/><stop offset="1" stop-color="#23212b"/></linearGradient>
- </defs>
- <rect x=".5" y=".5" width="1079" height="709" fill="url(#mica)" stroke="#686578" rx="10"/>
- <image xlink:href="../src/LumaPlayer/Assets/Lake.png" x="22" y="52" width="1036" height="636" preserveAspectRatio="xMidYMid slice" clip-path="url(#art)"/>
- <g font-family="Segoe UI, Noto Sans CJK SC, sans-serif" fill="white">
-  <image xlink:href="../src/LumaPlayer/Assets/Mark.png" x="16" y="13" width="21" height="21"/>
-  <text x="47" y="29" font-size="13" font-weight="500">Luma 播放器</text>
-  <g fill="none" stroke="#e6e5ef" stroke-linecap="round">
-   <path d="M1049 14l10 10m-10 0 10-10M952 19h10"/>
-   <rect x="1000" y="14" height="10" width="10" rx="1"/>
-   <circle cx="910" cy="24" r="8"/>
-   <path d="M910 19.5v.6m0 3v5"/>
-   <rect x="859" y="18" width="18" height="12" rx="2"/>
-   <path d="M862 21h.2m2.8 0h.2m2.8 0h.2m2.8 0h.2m2.8 0h.2M862 24h.2m2.8 0h.2m2.8 0h.2m2.8 0h.2m2.8 0h.2M865 27h6"/>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1796" height="1390" viewBox="0 0 1796 1390" font-family="Segoe UI Variable Text, Microsoft YaHei UI, Noto Sans CJK SC, sans-serif" fill="white">
+  <title>LumaPlayer · 主页设计稿</title>
+  <defs>
+    <linearGradient id="main" x1=".67" y1=".15" x2=".48" y2=".82">
+      <stop stop-color="#222927"/><stop offset=".44" stop-color="#242925"/>
+      <stop offset="1" stop-color="#2c2521"/>
+    </linearGradient>
+    <linearGradient id="pane" x1=".62" y1=".125" x2=".52" y2=".53">
+      <stop stop-color="#1a2320"/><stop offset=".36" stop-color="#1c221b"/>
+      <stop offset="1" stop-color="#271e1a"/>
+    </linearGradient>
+    <filter id="shadow" x="-.2" y="-.2" width="1.4" height="1.4">
+      <feGaussianBlur stdDeviation="5"/>
+    </filter>
+  </defs>
+  <rect width="1796" height="1390" fill="url(#main)"/>
+  <rect width="478" height="1214" fill="url(#pane)"/>
+  <g stroke="white" stroke-width="1.5" stroke-linecap="round" fill="none" stroke-linejoin="round">
+    <path opacity=".32" d="M42 27H26L33 20M26 27L33 34"/>
+    <path d="M1618 14.5H1631M1755 8L1768 21M1755 21L1768 8"/>
+    <rect x="1687" y="7.6" width="13.5" height="13.5" rx="2"/>
   </g>
-  <image xlink:href="../src/LumaPlayer/Assets/Mark.png" x="86" y="292" height="52" width="52"/>
-  <text x="150" y="335" font-family="Segoe UI, DejaVu Sans, sans-serif" font-weight="600" font-size="48" letter-spacing="-2.5">Luma</text>
-  <text x="90" y="377" fill="#e1dfea" font-size="16">将视频或音乐拖到这里</text>
-  <rect x="90" y="406" width="190" height="43" rx="8" fill="#d1b9ff"/>
-  <g fill="#211333">
-   <path d="M111 433v-11h5l2 2h8v3m-15 6 3-6h14l-3 6z" fill="none" stroke="#211333" stroke-linejoin="round" stroke-width="1.4"/>
-   <text x="140" y="433" font-size="15" font-weight="600">打开文件</text>
-   <text x="212" y="432" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="12" opacity=".68">Ctrl + O</text>
+  <image xlink:href="../src/LumaPlayer/Assets/Mark.png" x="87" y="14" width="26" height="26"/>
+  <text x="129" y="34" font-size="18">媒体播放器</text>
+  <rect x="23" y="63" width="431" height="49" rx="7" fill="#27302d"/>
+  <path d="M24.2 108.8Q25 112 30 112H447Q452 112 453 108.8Q451 110 447 110H30Q26 110 24.2 108.8Z" fill="#979b9a"/>
+  <text x="40" y="96" font-size="21" fill="#c9cdcc">搜索</text>
+  <g stroke="white" stroke-width="1.5" fill="none">
+    <circle cx="424.4" cy="87.4" r="5.6"/><path d="M428.5 91.5L433.5 96.5"/>
   </g>
- </g>
+  <rect x="5" y="133" width="467" height="54" rx="6" fill="#28302d"/>
+  <rect x="5" y="148" width="5" height="24" rx="2.5" fill="#ff852e"/>
+  <path d="M0 316H478" stroke="#32332f" stroke-width="2"/>
+  <g font-size="21" letter-spacing=".4">
+    <text x="70.5" y="169">主页</text>
+    <text x="70.5" y="229">音乐库</text>
+    <text x="70.5" y="289">视频库</text>
+    <text x="70.5" y="362">播放队列</text>
+    <text x="70.5" y="422">播放列表</text>
+    <text x="70.5" y="1187">设置</text>
+  </g>
+  <g stroke="white" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M25 158L33.6 149.7Q35 148.3 36.5 149.7L45 158V167Q45 170 42 170H38V164Q38 162 36 162H34Q32 162 32 164V170H28Q25 170 25 167Z"/>
+    <path d="M31.3 228.5V213.2L43 209V227M31.3 218.3L43 214"/>
+    <circle cx="28.4" cy="228.3" r="2.9"/><circle cx="40.2" cy="227" r="2.9"/>
+    <rect x="25" y="270" width="20" height="20" rx="4"/>
+    <path d="M28 273V275M28 279V281M28 285V287M42 273V275M42 279V281M42 285V287" stroke-width="1.3"/>
+    <path d="M32 346H46M24 352H46M24 358H46"/>
+    <path fill="white" stroke-width="1" d="M23.6 341.8L30 345.5L23.6 349.3Z"/>
+    <path d="M28 402H42M26 405H44" stroke-width="1.35"/>
+    <rect x="25" y="406" width="20" height="18" rx="3"/><circle cx="35" cy="415" r="6"/>
+    <circle cx="35" cy="415" r=".5"/>
+    <g transform="translate(35 1177)" stroke-width="1.35">
+      <circle r="3.3"/>
+      <path d="M-2-10H2L2.7-7.2L5.2-5.9L8-6.8L10-3.5L7.8-1.4V1.4L10 3.5L8 6.8L5.2 5.9L2.7 7.2L2 10H-2L-2.7 7.2L-5.2 5.9L-8 6.8L-10 3.5L-7.8 1.4V-1.4L-10-3.5L-8-6.8L-5.2-5.9L-2.7-7.2Z"/>
+    </g>
+  </g>
+  <text x="560" y="112" font-size="62" letter-spacing="1">主页</text>
+  <circle cx="901" cy="682" r="197" filter="url(#shadow)" fill="black" opacity=".21"/>
+  <image xlink:href="../src/LumaPlayer/Assets/Welcome.png" x="703" y="477" width="396" height="396"/>
+  <text x="1146" y="650" font-size="42" letter-spacing=".6">欢迎使用新媒体播放器</text>
+  <text x="1146" y="695" font-size="21" letter-spacing=".15" fill="#a6aba9">使用此应用播放音频和视频文件并浏览个人库。</text>
+  <rect x="1147" y="714" width="202" height="44" rx="7.5" fill="none" stroke="white" stroke-width="2.6"/>
+  <rect x="1150.6" y="717.6" width="194.8" height="36.8" rx="4.5" fill="#ff852e"/>
+  <path d="M1295 718V754" stroke="white" opacity=".25"/>
+  <text x="1194" y="744" font-size="21" fill="black">打开文件</text>
+  <g fill="none" stroke="black" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M1165 741V730Q1165 728 1167 728H1172L1175 730H1179Q1180 730 1180 732V733M1165 741L1167 734Q1167 733 1169 733H1181Q1182 733 1181.7 734.5L1180 741Q1180 742 1178.5 742H1166Q1165 742 1165 741Z" stroke-width="1.15"/>
+    <path d="M1317 733.5L1322 738.5L1327 733.5" stroke-width="1.6"/>
+  </g>
+  <!-- Persistent transport -->
+  <rect y="1214" width="1796" height="176" fill="#2c2521"/>
+  <path d="M0 1214H1796" stroke="#1c1815" stroke-width="2"/>
+  <text x="22" y="1246" font-size="18" font-family="Segoe UI, OpenAI Sans, sans-serif">0:00:00</text>
+  <rect x="112" y="1236" width="1571" height="6" rx="3" fill="#655f5b"/>
+  <circle cx="126.5" cy="1239.5" r="15" fill="#474341" stroke="#383533" stroke-width="2"/>
+  <circle cx="126.5" cy="1239.5" r="10.5" fill="#626262"/>
+  <g fill="#7d7977">
+    <circle cx="898.5" cy="1326.5" r="34.5" fill="#342f2b" stroke="#433e3b" stroke-width="6"/>
+    <path d="M886 1315Q886 1310.5 891 1312.6L911.4 1323.8Q915 1326.5 911.4 1329L891 1340.6Q886 1343 886 1338Z"/>
+    <path d="M812 1317V1337M985 1317V1337" stroke="#7d7977" stroke-width="1.6" stroke-linecap="round"/>
+    <path d="M833 1319Q833 1315 829 1317L817 1325Q814 1327 817 1329L829 1337Q833 1339 833 1335ZM965 1319Q965 1315 969 1317L981 1325Q984 1327 981 1329L969 1337Q965 1339 965 1335Z"/>
+  </g>
+  <g stroke="white" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(756 1327)" opacity=".37">
+      <path d="M-11-11L11 11M-11-5Q-6-5-5-3M-11 5Q-7 5-4 2M1-2Q5-5 11-5L8-8M11-5L8-2M9 2L11 5H8"/>
+    </g>
+    <g transform="translate(1041 1327)">
+      <path d="M-11-11L11 11M-4-8H8L5-11M8-8L5-5M10-5Q14 0 9 5M4 8H-8L-5 11M-8 8L-5 5M-10 5Q-14 0-9-5"/>
+    </g>
+    <g transform="translate(1567 1326)">
+      <path d="M-11-4H-7L-3-8Q-2-9-2-7V7Q-2 9-3 8L-7 4H-11ZM1-4Q4 0 1 4M4-6.5Q10 0 4 6.5M7-9Q16 0 7 9"/>
+    </g>
+    <g opacity=".37">
+      <path d="M1623 1336L1643 1316M1623 1327V1336H1632M1634 1316H1643V1325"/>
+      <path d="M1689 1324V1320Q1689 1316 1693 1316H1705Q1709 1316 1709 1320V1332Q1709 1336 1705 1336H1701M1700 1316V1322Q1700 1325 1703 1325H1709M1689 1336L1697 1328H1690M1697 1328V1335"/>
+    </g>
+  </g>
+  <g><circle cx="1757" cy="1326" r="2"/><circle cx="1764" cy="1326" r="2"/><circle cx="1771" cy="1326" r="2"/></g>
 </svg>

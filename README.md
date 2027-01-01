@@ -1,10 +1,21 @@
 # Luma 播放器
 
-为 Windows 11 x64 设计的本地影音播放器，提供 WinUI 3 原生界面和独立 WPF 兼容版。两个版本共用 libmpv 内核、播放记录和更新设置。
+Windows 11 x64 影音播放器。WinUI 3 主版本和独立 WPF 兼容版共用 libmpv 播放内核、媒体库、播放列表、主题和播放记录。LumaPlayer 是独立项目，不会替换系统自带的媒体播放器。
+
+0.2.0 为界面重做预览版。两张图是布局设计稿，使用自绘插画和示例影片。实际效果受显示缩放、Windows 主题、显卡及系统动画设置影响。
 
 [最新版本](https://github.com/Gagnofish/LumaPlayer/releases/latest) · [查看所有版本](https://github.com/Gagnofish/LumaPlayer/releases) · [播放内核与许可](docs/libmpv.md)
 
-![WinUI 版首页设计稿](docs/home.png)
+![主页设计稿](docs/home.png)
+
+![视频播放页设计稿](docs/playing.png)
+
+## 打开和浏览
+
+- 在主页选择“打开文件”，右侧箭头提供打开文件夹和 HTTP 或 HTTPS 媒体直链。直接在文件管理器中拖入音视频文件也能播放。
+- 第一次正常启动时，程序在后台索引系统“音乐”和“视频”文件夹。音乐库可以按歌曲、专辑、艺术家或流派查看。文件标记和封面取决于 Windows 支持的格式。在“设置”中可以添加或移除文件夹，并选择浅色、深色、跟随系统或 Windows 强调色。
+- “播放队列”显示本次播放的内容，也提供“最近播放”入口。侧栏的“播放列表”保存命名列表。可在媒体行的“…”中添加文件、调整队列顺序或查看本地文件属性。受支持的标签可通过 Windows 属性中的“详细信息”编辑。
+- 播放时点击返回箭头可以继续浏览媒体库，点击底部当前文件名回到播放页。播放栏中间依次为随机、上一项、后退 10 秒、播放或暂停、快进 30 秒、下一项和循环。音量、全屏、迷你播放器和“…”位于右侧。小窗口会精简控件。
 
 ## 选择版本
 
@@ -28,7 +39,7 @@
 
 ## 更新
 
-启动后默认每天最多向 GitHub 查询一次最新正式版。点击右上角 ⓘ 可以关闭自动检查或手动检查。发现新版本会显示下载入口，由你决定何时更新。程序不会静默替换可执行文件。检查请求不包含播放记录或媒体文件。更新时关闭程序并将新包解压至新文件夹，最近播放和缓存的内核会保留。
+启动后默认每天最多向 GitHub 查询一次最新正式版。在“设置”中可以关闭自动检查或手动检查，WinUI 版请进入“版本与更新”。发现新版本会显示下载入口，由你决定何时更新。程序不会静默替换可执行文件。检查请求不包含播放记录或媒体文件。更新时关闭程序并将新包解压至新文件夹，最近播放和缓存的内核会保留。
 
 ## 试一试音轨和字幕
 
@@ -36,8 +47,8 @@
 
 - 按 **A** 在 FLAC 立体声和 AC-3 5.1 之间切换，或选择音频输出设备。第一条音轨每两秒在左右声道间轮换，第二条音轨依次测试左前、右前、中置、低频、左环绕、右环绕。普通双声道设备可能会把多声道信号混合输出，低频声道可能听不到。
 - 按 **S** 切换中文和英文声道提示，可关闭字幕、添加本地字幕，或以 0.1 秒为步长调整字幕延迟。提示同时列出两条音轨各自的当前声道。
-- 点击右上角的 ⓘ 查看视频尺寸、编码、当前解码方式、音频采样率和片源色彩信息。PQ 或 HLG 描述片源，实际 HDR 输出还取决于 Windows 设置、显卡和显示器。
-- 播放到第 10 秒时点击左上角的返回按钮，再从首页打开这条记录，可以试用断点续播。
+- 点击底部“…”的“媒体信息”或“属性”查看视频尺寸、编码、当前解码方式、音频采样率和片源色彩信息。PQ 或 HLG 描述片源，实际 HDR 输出还取决于 Windows 设置、显卡和显示器。
+- 播放到第 10 秒时从“…”选择“停止”。从“播放队列”里的“最近播放”重新打开试播片，可以试用断点续播。
 
 ## 操作
 
@@ -54,20 +65,22 @@
 | 进入或退出全屏 | F11 或 F |
 | 收起侧栏或退出全屏 | Esc |
 
-点击底部的倍速数字，可以选择 0.5 到 3 倍速。全屏播放视频时，移开控制栏并静置鼠标约 3 秒可收起控件。若视频区域无法接收拖放，可拖到标题栏下方的控制区或按 Ctrl + O。
+点击底部“…”可调整播放速度、均衡器和视频画面。播放视频时，移开控制栏并静置鼠标约 3 秒可收起控件。若视频区域无法接收拖放，可拖到标题栏下方的控制区或按 Ctrl + O。
 
 ## 本机数据
 
-最近播放在本机保存最多 40 个文件路径、时间、片长和进度。开头 5 秒内、片长未知或接近片尾的文件会从头播放。可以逐条移除记录，也可在首页清空。清除操作保留原媒体文件。
+最近播放在本机保存最多 40 个文件路径、时间、片长和进度。开头 5 秒内、片长未知或接近片尾的文件会从头播放。可以逐条移除记录，也可清空最近播放。清除操作保留媒体库和原媒体文件。网络媒体直链不会写入播放历史或媒体库。
 
+- 媒体库路径、播放列表和外观偏好存储在 `%LOCALAPPDATA%\LumaPlayer\library.json`。移除库项目不会删除原文件。刷新会重新扫描所选位置，可能重新发现仍在文件夹里的项目。
 - 播放记录位于 `%LOCALAPPDATA%\LumaPlayer\history.json`。
 - 若发生可捕获的未处理异常，程序会尝试写入 `%LOCALAPPDATA%\LumaPlayer\last-error.txt`。分享日志前可检查其中的本机路径。
 
 ## 实现与验证范围
 
 - 视频使用独立子窗口嵌入 D3D11 输出。选项侧栏与控制栏为视频窗口预留空间。硬解使用自动选择，具体格式可回退到软件解码。
-- 当前提供播放队列和本地历史。尚未实现完整媒体库、影院功放源码直通设置或自定义 mpv 脚本加载。
-- 本地可在 Linux 交叉编译和执行无界面测试。GitHub Actions 另在 Windows 运行器上验证解压后两个程序的窗口启动和退出。HDR、硬件解码、实际音响输出及缩放仍需在目标设备上实测。
+- WinUI 版接入系统媒体控制。兼容版使用 WPF 自绘标题栏、导航和置顶小窗，键盘控制、主题、弹出菜单和动画细节与 WinUI 版存在差别。
+- 参照微软发布的[媒体播放器介绍](https://blogs.windows.com/windows-insider/2021/11/16/new-media-player-for-windows-11-begins-rolling-out-to-windows-insiders/)、[页面切换](https://learn.microsoft.com/windows/apps/develop/motion/page-transitions)和[动画时序](https://learn.microsoft.com/windows/apps/design/motion/timing-and-easing)。尚未逐帧比较微软播放器的实际动效，也未完整实现其所有页面与功能。例如 [CD 播放和抓轨](https://blogs.windows.com/windows-insider/2022/07/13/camera-app-refresh-and-media-player-update-for-windows-insiders/)、在线艺术家背景图、应用内完整标签编辑仍未提供。
+- 本地可在 Linux 交叉编译和执行无界面测试。仓库中的 GitHub Actions 工作流配置了 Windows 上的启动与退出检查。在托管运行器支持捕获窗口时，另保存两个首页截图供比较。HDR、硬件解码、实际音响输出及缩放仍需在目标设备上实测。
 - [播放内核来源与许可](docs/libmpv.md)列出了所用二进制的校验值和源码链接。完整包附有同名说明及相应许可文件。对外发布前需核对第三方分发条款。
 
 ## 从源码构建
@@ -89,6 +102,7 @@ dotnet publish src/Luma.Compat -c Release --no-build -o artifacts/compat
 
 ```shell
 dotnet run -c Release --project tests/Luma.HistoryTests
+dotnet run -c Release --project tests/Luma.LibraryTests
 dotnet run -c Release --project tests/Luma.UpdateTests
 dotnet run -c Release --project tests/Luma.DistributionTests
 python tools/make-sample.py
@@ -97,6 +111,6 @@ dotnet run -c Release --project tests/Luma.EngineTests -- --require-sample
 
 ## 发布维护
 
-每次推送到 `main` 或提出合并请求，工作流都会在 Windows 上构建，检查程序包，并实际启动两个入口。主分支成功时会保留可下载的测试包。正式发布时，先修改 `Directory.Build.props` 中的版本号并合入主分支。再为测试通过的提交创建同版本的轻量标签，如 `v0.1.1`，将标签推送到远端。工作流只在版本号匹配、全部测试及启动检查通过时创建 GitHub Release。
+每次推送到 `main` 或提出合并请求，工作流都会在 Windows 上构建，检查程序包，并实际启动两个入口。主分支成功时会保留可下载的测试包。正式发布时，先修改 `Directory.Build.props` 中的版本号并合入主分支。再为测试通过的提交创建同版本的轻量标签，如 `v0.2.0`，将标签推送到远端。工作流只在版本号匹配、全部测试及启动检查通过时创建 GitHub Release。
 
 本地打包使用 Python 3.11 或更新版本，先按上面的步骤发布两个程序并生成测试片，再运行 `python tools/package.py`。源码压缩包取自 Git 的 HEAD 提交。输出位于 `artifacts/release`。在 Windows 上可用 `pwsh -File tools/check-startup.ps1 -Archive artifacts/release/LumaPlayer-win-x64.zip` 检查刚解压的包。

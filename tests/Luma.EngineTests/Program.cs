@@ -64,6 +64,11 @@ try
             $"tracks=[{string.Join(", ", player.Tracks)}])");
     }
 
+    Expect("accept HTTP(S) media only without embedded credentials", () =>
+        MpvPlayer.IsWebMedia("https://example.org/test%20file.mp4?loc=1") &&
+        MpvPlayer.IsWebMedia("http://localhost/test.mp4") &&
+        !MpvPlayer.IsWebMedia("https://user:password@example.org/test.mp4") &&
+        !MpvPlayer.IsWebMedia("file:///tmp/video.mkv") && !MpvPlayer.IsWebMedia(video));
     player.Load(video);
     Expect("decode MKV, UTF-8 path, FFV1 + FLAC", () =>
         loaded == 1 && player.Loaded && player.Duration > 5.9 && player.Position > 0 &&
@@ -78,6 +83,12 @@ try
     Expect("pause", () => player.Paused);
     player.Seek(2.5);
     Expect("absolute seek in a decimal-comma locale", () => Math.Abs(player.Position - 2.5) < 0.2);
+    player.SetEqualizer([2, 3, -4, 0, 1, 5, 2, 1, -1]);
+    player.SetVideo(90, 1.25, -1, 15, 2);
+    player.SetVolume(31);
+    Expect("apply equalizer and video adjustments before volume change", () => player.Volume == 31);
+    player.SetEqualizer(new int[9]);
+    player.SetVideo(0, 1, 0, 0, 0);
     player.SetVolume(30);
     player.SetMuted(true);
     player.SetSpeed(1.5);

@@ -5,6 +5,33 @@ $target = Join-Path ([IO.Path]::GetTempPath()) ("Luma test " + [guid]::NewGuid()
 Expand-Archive -LiteralPath $Archive -DestinationPath $target
 $log = Join-Path $env:LOCALAPPDATA 'LumaPlayer/startup.txt'
 $previous = $env:LUMAPLAYER_DIAGNOSTICS
+
+function Save-HomePreview([int]$ProcessId) {
+    if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows' -or
+        $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { return }
+
+    # Use Windows PowerShell for the full-framework UI Automation assemblies.
+    # Bound the lifetime of PrintWindow and UIA if a desktop provider hangs.
+    $helper = $null
+    try {
+        $shell = Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe'
+        $script = Join-Path $PSScriptRoot 'check-ui.ps1'
+        $helper = Start-Process -PassThru -NoNewWindow -FilePath $shell -ArgumentList @(
+            '-NoProfile', '-NonInteractive', '-File', ('"{0}"' -f $script), '-ProcessId', $ProcessId
+        )
+        if (!$helper.WaitForExit(20000)) {
+            $helper.Kill()
+            Write-Warning 'Timed out waiting for the hosted desktop to return a home preview.'
+        } elseif ($helper.ExitCode -ne 0) {
+            Write-Warning 'The hosted desktop could not provide a complete UI preview.'
+        }
+    } catch {
+        Write-Warning "Home preview unavailable. $_"
+    } finally {
+        if ($null -ne $helper) { $helper.Dispose() }
+    }
+}
+
 try {
     $env:LUMAPLAYER_DIAGNOSTICS = '1'
     foreach ($app in 'LumaPlayer-Compat.exe','LumaPlayer.exe') {
@@ -25,6 +52,7 @@ try {
             }
             if (!$loaded) { throw "$app did not show a responsive main window" }
             Start-Sleep 2
+            Save-HomePreview -ProcessId $proc.Id
             if (!$proc.CloseMainWindow() -or !$proc.WaitForExit(10000) -or $proc.ExitCode -ne 0) {
                 throw "$app failed clean shutdown"
             }

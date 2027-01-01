@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="703 477 396 396" width="792" height="792">
+  <title>戴耳机的听众</title>
+  <defs>
+    <clipPath id="portrait">
+      <circle cx="901" cy="675" r="195"/>
+    </clipPath>
+    <linearGradient id="disc" gradientUnits="userSpaceOnUse" x1="717" y1="625" x2="1064" y2="737">
+      <stop stop-color="#7a2b82"/>
+      <stop offset=".29" stop-color="#a92e88"/>
+      <stop offset=".55" stop-color="#c8387a"/>
+      <stop offset=".71" stop-color="#dd5666"/>
+      <stop offset=".9" stop-color="#eb7623"/>
+    </linearGradient>
+    <linearGradient id="neck" gradientUnits="userSpaceOnUse" x1="871" y1="704" x2="934" y2="703">
+      <stop stop-color="#8d5b3a"/>
+      <stop offset="1" stop-color="#a57753"/>
+    </linearGradient>
+    <linearGradient id="nose" gradientUnits="userSpaceOnUse" x1="916" y1="661" x2="923" y2="648">
+      <stop stop-color="#885738"/>
+      <stop offset="1" stop-color="#885738" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="leftSleeve" gradientUnits="userSpaceOnUse" x1="843" y1="854" x2="885" y2="837">
+      <stop stop-color="#50c1f6"/><stop offset="1" stop-color="#50c1f6" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="rightSleeve" gradientUnits="userSpaceOnUse" x1="988" y1="796" x2="976" y2="805">
+      <stop stop-color="#50c1f6" stop-opacity="0"/><stop offset="1" stop-color="#50c1f6" stop-opacity=".26"/>
+    </linearGradient>
+    <filter id="soft" x="-.5" y="-.6" width="2" height="2.2">
+      <feGaussianBlur stdDeviation="2.1"/>
+    </filter>
+  </defs>
+  <circle cx="901" cy="675" r="198" fill="#343835"/>
+  <g clip-path="url(#portrait)">
+    <circle cx="901" cy="675" r="195" fill="url(#disc)"/>
+    <!-- Hair and far headphone -->
+    <path fill="#202020" d="M829 743C778 715 792 670 809 618C818 568 846 522 891 522C943 522 975 572 975 625C990 693 993 721 980 744L931 765H864Z"/>
+    <ellipse cx="953" cy="633.4" rx="15.8" ry="24.5" fill="#9c9c9c"/>
+    <ellipse cx="949" cy="633.4" rx="15.8" ry="24.5" fill="#d1d1d1"/>
+    <!-- Shoulders -->
+    <path fill="url(#neck)" d="M879.8 683L924.6 686L925.9 703L948 710L939 729L890 733L852 711L879.8 699Z"/>
+    <path fill="#62ccff" d="M796.8 852C793.3 777 817.6 721 865.5 706.1C880.8 717.8 906.3 719.7 941.6 708.9C982 720.4 1011 766 1011 846L1005 881H798Z"/>
+    <path fill="url(#leftSleeve)" d="M848 875C844.1 843 845 814 858 773L899 875Z"/>
+    <path fill="url(#rightSleeve)" d="M974.2 780C978.5 810 980.2 845 979.2 866L1003 855Z"/>
+    <!-- Face and expression -->
+    <path fill="#a57653" d="M847.2 623C903 621 910 613 924 585C930 573 938 568 957 574C960 585 961 594 961 613C962 665 941 695 908 695C872 695 847 663 847.2 623Z"/>
+    <g fill="#202020">
+      <ellipse cx="888" cy="635.1" rx="5" ry="7.5" transform="rotate(-7 888 635)"/>
+      <ellipse cx="931.4" cy="633.6" rx="5" ry="7.5"/>
+    </g>
+    <path d="M917 642Q923 647 929 653Q930 662 910 661Z" fill="#71472f" opacity=".27" filter="url(#soft)"/>
+    <path d="M916 643Q921 651 926.5 654Q926 660 909 661Z" fill="url(#nose)" opacity=".69"/>
+    <path fill="#202020" d="M897 666.7Q896 663 900.6 664.4Q916 670 925.7 669.5C929 669.7 926.2 676.3 919.8 679.5C910.9 684 899 679.6 897 666.7Z"/>
+    <path fill="#f5edea" d="M901 664.5Q912.9 667.4 924.8 669.5C914.6 673.5 902.2 672.8 901 664.5Z"/>
+    <!-- Headband and near headphone -->
+    <path fill="#9f9f9f" d="M839 608C848 565 871 526 923.8 532.6C877 529.7 859 571 847.6 610Z"/>
+    <ellipse cx="847" cy="633.3" rx="21.5" ry="31.1" fill="#d4d4d4" transform="rotate(-6 847 633)"/>
+    <ellipse cx="841" cy="633.5" rx="21.2" ry="31.1" fill="#9e9e9e" transform="rotate(-6 841 633)"/>
+  </g>
+</svg>

@@ -10,9 +10,9 @@ namespace LumaPlayer;
 internal sealed partial class PlayerWindow
 {
     private static readonly string[] SubtitleTypes = [".srt", ".ass", ".ssa", ".vtt", ".sub", ".sup", ".idx", ".smi", ".lrc"];
-    private static bool IsSubtitle(string path) => SubtitleTypes.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
+    private static bool IsSubtitle(string path) => !MpvPlayer.IsWebMedia(path) && SubtitleTypes.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
 
-    private async void Pick(bool subtitles = false)
+    private async void Pick(bool subtitles = false, bool append = false)
     {
         if (_picking || _closing) return;
         _picking = true;
@@ -28,7 +28,9 @@ internal sealed partial class PlayerWindow
                 foreach (var extension in SubtitleTypes) picker.FileTypeFilter.Add(extension);
             else picker.FileTypeFilter.Add("*");
             var files = await picker.PickMultipleFilesAsync();
-            if (files.Count > 0) Accept(files.Select(f => f.Path));
+            if (files.Count == 0) return;
+            if (append) Append(files.Select(f => f.Path), playlist: _page == Location.Playlist);
+            else Accept(files.Select(f => f.Path));
         }
         catch (Exception e) { Notify($"无法选择文件。{e.Message}", true); }
         finally { _picking = false; }
@@ -69,13 +71,15 @@ internal sealed partial class PlayerWindow
             args.Handled = true;
         };
 
+        AddKey(VirtualKey.B, Back, ctrl: true);
         AddKey(VirtualKey.O, () => Pick(), ctrl: true);
         AddKey(VirtualKey.Escape, () =>
         {
             if (_selected != PanelKind.None) OpenPanel(PanelKind.None);
             else if (_full) SetFullScreen(false);
+            else if (_mini) MiniMode();
         });
-        AddKey(VirtualKey.L, () => Toggle(PanelKind.Queue), ctrl: true, inPlayback: true);
+        AddKey(VirtualKey.L, () => Navigate(Location.Queue), ctrl: true);
         AddKey(VirtualKey.Space, PlayPause, inPlayback: true);
         AddKey(VirtualKey.F11, ToggleFullScreen, inPlayback: true);
         AddKey(VirtualKey.F, ToggleFullScreen, inPlayback: true);
@@ -96,7 +100,8 @@ internal sealed partial class PlayerWindow
         };
         accelerator.Invoked += (_, args) =>
         {
-            if (_closing || _picking || (inPlayback && CurrentFile == null)) return;
+            if (_closing || _picking || _installing || (inPlayback && CurrentFile == null)) return;
+            if (!ctrl && FocusManager.GetFocusedElement(_root.XamlRoot) is TextBox or AutoSuggestBox) return;
             args.Handled = true;
             action();
         };

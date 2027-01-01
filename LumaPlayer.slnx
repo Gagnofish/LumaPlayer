@@ -8,6 +8,7 @@
     <Project Path="tests/Luma.DistributionTests/Luma.DistributionTests.csproj" />
     <Project Path="tests/Luma.EngineTests/Luma.EngineTests.csproj" />
     <Project Path="tests/Luma.HistoryTests/Luma.HistoryTests.csproj" />
+    <Project Path="tests/Luma.LibraryTests/Luma.LibraryTests.csproj" />
     <Project Path="tests/Luma.UpdateTests/Luma.UpdateTests.csproj" />
   </Folder>
 </Solution>

@@ -22,7 +22,7 @@ internal sealed partial class PlayerWindow
         Heading($"Luma 播放器   {_updates.Installed}");
         var check = ButtonOf(Text(_checking ? "正在检查…" : "检查更新"), "检查更新",
             () => CheckUpdates(automatic: false), 100);
-        check.Background = Brush(0x208F80BC);
+        check.Background = Brush(0x17FFFFFF);
         check.IsEnabled = !_checking;
         _options.Children.Add(_hasUpdate ? Row(8, check, ReleaseButton()) : check);
         if (_updateStatus.Length > 0) Detail(_updateStatus);

@@ -2,8 +2,8 @@ namespace LumaPlayer;
 
 internal sealed partial class PlayerWindow
 {
-    private enum PanelKind { None, Audio, Subs, Queue, Speed, Info, Keys }
-    private readonly Grid _panel = new() { Padding = new(16, 4, 16, 16), Visibility = Collapsed };
+    private enum PanelKind { None, Audio, Subs, Speed, Info, Keys, Equalizer, Video }
+    private readonly Grid _panel = new() { Padding = new(16, 12, 16, 16), Visibility = Collapsed };
     private readonly StackPanel _options = new() { Spacing = 5 };
     private readonly ScrollViewer _scroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     private readonly TextBlock _panelTitle = Text("", 19, true);
@@ -14,6 +14,7 @@ internal sealed partial class PlayerWindow
 
     private void OpenPanel(PanelKind kind)
     {
+        if (kind == PanelKind.None && _selected == PanelKind.None) return;
         if (_panel.Children.Count == 0)
         {
             _panel.RowDefinitions.Add(new() { Height = GridLength.Auto });
@@ -25,18 +26,29 @@ internal sealed partial class PlayerWindow
             _scroll.Content = _options;
             _panel.Place(_scroll, row: 1);
         }
+        if (_mini && kind != PanelKind.None) MiniMode();
+        if (_player == null && kind is not (PanelKind.None or PanelKind.Info or PanelKind.Keys)) return;
         _selected = kind;
+        _back.IsEnabled = _playingView || _trail.Count > 0 || kind != PanelKind.None;
         _panelState = null;
         _panel.Visibility = kind == PanelKind.None ? Collapsed : Visibility.Visible;
+        if (kind != PanelKind.None && _accessibility.AnimationsEnabled)
+        {
+            _panel.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(167) };
+            _panel.Opacity = 1;
+        }
+        else if (kind == PanelKind.None) _panel.Opacity = 0;
+        else _panel.Opacity = 1;
         _panelTitle.Text = kind switch
         {
+            PanelKind.Equalizer => "均衡器", PanelKind.Video => "视频设置",
             PanelKind.Audio => "音频", PanelKind.Subs => "字幕", PanelKind.Speed => "播放速度",
-            PanelKind.Queue => "播放队列", PanelKind.Keys => "快捷键",
+            PanelKind.Keys => "快捷键",
             PanelKind.Info => CurrentFile != null ? "媒体信息" : "关于", _ => ""
         };
         RevealControls();
         RefreshPanel();
-        _scroll.ChangeView(null, 0, null);
+        if (_scroll.IsLoaded) _scroll.ChangeView(null, 0, null);
     }
 
     private void RefreshPanel()
@@ -49,7 +61,6 @@ internal sealed partial class PlayerWindow
             PanelKind.Audio => (p!.Tracks, p.AudioTrackId, p.AudioDevice, p.AudioDevices),
             PanelKind.Subs => (p!.Tracks, p.SubtitleTrackId, p.SubtitleDelay, p.Loaded),
             PanelKind.Speed => p!.Speed,
-            PanelKind.Queue => (_files, _index),
             PanelKind.Info when CurrentFile != null =>
                 (CurrentFile, p!.Width, p.Height, p.VideoCodec, p.VideoTransfer, p.HardwareDecoder, AudioDetails(), p.Duration),
             _ => _selected
@@ -66,17 +77,12 @@ internal sealed partial class PlayerWindow
                     Choice(speed == 1 ? "1×    正常" : $"{speed:0.##}×",
                         Math.Abs(p!.Speed - speed) < .001, () => p.SetSpeed(speed));
                 break;
-            case PanelKind.Queue:
-                Heading($"{_index + 1} / {_files.Length}");
-                for (int i = 0; i < _files.Length; i++)
-                {
-                    int index = i;
-                    Choice(Path.GetFileName(_files[i]), _index == i, () => StartAt(index));
-                }
-                break;
+            case PanelKind.Equalizer: EqualizerPanel(); break;
+            case PanelKind.Video: VideoPanel(); break;
             case PanelKind.Info: InfoPanel(); break;
             case PanelKind.Keys:
                 Shortcut("打开文件", "Ctrl + O");
+                Shortcut("返回", "Ctrl + B");
                 Shortcut("播放或暂停", "空格");
                 Shortcut("后退或前进 10 秒", "←  /  →");
                 Shortcut("调节音量", "↑  /  ↓");
@@ -109,7 +115,7 @@ internal sealed partial class PlayerWindow
         var add = ButtonOf(Row(8, Icon("\uE710", 15), Text("添加字幕文件")), "添加字幕文件",
             () => Pick(true), 165, 38);
         add.IsEnabled = p.Loaded;
-        add.Background = Brush(0x208F80BC);
+        add.Background = Brush(0x17FFFFFF);
         _options.Children.Add(add);
         Heading("字幕轨道");
         Choice("关闭字幕", p.SubtitleTrackId == null, () => p.SetSubtitleTrack(null));
@@ -137,7 +143,7 @@ internal sealed partial class PlayerWindow
         if (CurrentFile != null && _player is { } p)
         {
             Heading("文件");
-            Detail(CurrentFile);
+            Detail(MpvPlayer.IsWebMedia(CurrentFile) ? new Uri(CurrentFile).GetLeftPart(UriPartial.Path) : CurrentFile);
             Detail(Join(Extension(CurrentFile), Clock(p.Duration)));
             if (p.Width > 0)
             {
@@ -156,10 +162,11 @@ internal sealed partial class PlayerWindow
                 Detail(AudioDetails());
             }
         }
+        if (CurrentFile != null && _playingView) return;
         UpdateSection();
         Detail("WinUI 3   ·   x64   ·   libmpv + FFmpeg");
         Detail("推荐内核为 libmpv 0.42.0（LGPLv3）。许可与源码见 docs/libmpv.md。");
-        Detail("最近播放记录只保存在本机。可在首页移除记录。");
+        Detail("最近播放记录只保存在本机。可在播放队列中移除最近播放记录。");
     }
 
     private static string TrackName(MediaTrack t) =>
@@ -205,7 +212,79 @@ internal sealed partial class PlayerWindow
         var button = ButtonOf(line, label, click, double.NaN, double.NaN);
         button.MinHeight = 40;
         button.HorizontalAlignment = button.HorizontalContentAlignment = H.Stretch;
-        if (selected) button.Background = Brush(0x338F7DEA);
+        if (selected) button.Background = Brush(0x30FF8533);
         _options.Children.Add(button);
+    }
+
+    private readonly int[] _bands = new int[MpvPlayer.EqualizerBands.Count];
+    private int _rotation, _zoom = 100, _brightness, _contrast, _saturation;
+
+    private void Adjuster(string label, int minimum, int maximum, int value, int step, Action<int> changed)
+    {
+        var row = Columns(58, 0, 40);
+        row.Place(Text(label, 13));
+        var slider = row.Place(new Slider { Minimum = minimum, Maximum = maximum, Value = value,
+            StepFrequency = step, IsThumbToolTipEnabled = false }, 1);
+        Label(slider, label);
+        var readout = row.Place(Text(value.ToString(), 12), 2);
+        readout.HorizontalAlignment = H.Right;
+        slider.ValueChanged += (_, _) =>
+        {
+            int newValue = (int)Math.Round(slider.Value);
+            readout.Text = newValue.ToString();
+            changed(newValue);
+        };
+        _options.Children.Add(row);
+    }
+
+    private void EqualizerPanel()
+    {
+        var legend = Columns(0, -1);
+        legend.Place(Text("频率 (Hz)", 13));
+        legend.Place(Text("增益 (dB)", 13), 1);
+        _options.Children.Add(legend);
+        for (var i = 0; i < _bands.Length; i++)
+        {
+            var band = i;
+            Adjuster(MpvPlayer.EqualizerBands[i].ToString(), -12, 12, _bands[i], 1, value =>
+            {
+                _bands[band] = value;
+                _player?.SetEqualizer(_bands);
+            });
+        }
+        _options.Children.Add(CommandButton("重置", () =>
+        {
+            Array.Clear(_bands);
+            _player?.SetEqualizer(_bands);
+            _panelState = null;
+            RefreshPanel();
+        }));
+    }
+
+    private void ApplyVideo() => _player?.SetVideo(_rotation, _zoom / 100d, _brightness, _contrast, _saturation);
+
+    private void VideoPanel()
+    {
+        void Rotate(int step)
+        {
+            _rotation = (_rotation + step + 360) % 360;
+            ApplyVideo();
+            _panelState = null;
+            RefreshPanel();
+        }
+        Heading($"旋转    {_rotation}°");
+        _options.Children.Add(Row(6, CommandButton("向左旋转", () => Rotate(-90)),
+            CommandButton("向右旋转", () => Rotate(90))));
+        Heading("画面");
+        Adjuster("缩放 %", 25, 400, _zoom, 5, value => { _zoom = value; ApplyVideo(); });
+        Adjuster("亮度", -100, 100, _brightness, 1, value => { _brightness = value; ApplyVideo(); });
+        Adjuster("对比度", -100, 100, _contrast, 1, value => { _contrast = value; ApplyVideo(); });
+        Adjuster("饱和度", -100, 100, _saturation, 1, value => { _saturation = value; ApplyVideo(); });
+        _options.Children.Add(CommandButton("重置", () =>
+        {
+            _zoom = 100;
+            _brightness = _contrast = _saturation = 0;
+            Rotate(-_rotation);
+        }));
     }
 }
