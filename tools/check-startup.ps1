@@ -1,8 +1,7 @@
-# Smoke-test both application entry points in a clean, extracted release.
-param([Parameter(Mandatory)][string]$Archive)
+# Smoke-test the two installed entry points without relying on an extracted ZIP.
+param([Parameter(Mandatory)][string]$Folder)
 $ErrorActionPreference = 'Stop'
-$target = Join-Path ([IO.Path]::GetTempPath()) ("Luma test " + [guid]::NewGuid().ToString('N'))
-Expand-Archive -LiteralPath $Archive -DestinationPath $target
+$target = (Get-Item -LiteralPath $Folder).FullName
 $log = Join-Path $env:LOCALAPPDATA 'LumaPlayer/startup.txt'
 $previous = $env:LUMAPLAYER_DIAGNOSTICS
 $previousMenuCheck = $env:LUMAPLAYER_CHECK_MENUS
@@ -80,5 +79,4 @@ try {
 } finally {
     $env:LUMAPLAYER_DIAGNOSTICS = $previous
     $env:LUMAPLAYER_CHECK_MENUS = $previousMenuCheck
-    Remove-Item -LiteralPath $target -Recurse -Force
 }

@@ -63,16 +63,18 @@ jobs:
         run: dotnet publish src/LumaPlayer --no-build -c Release -o artifacts/winui
       - name: Publish standalone WPF player
         run: dotnet publish src/Luma.Compat --no-build -c Release -o artifacts/compat
-      - name: Check native manifests and package the tagged source
+      - name: Verify publish output and build the per-user installer
         run: python tools/package.py
-      - name: Launch both players from the extracted ZIP and verify their main windows
+      - name: Check install, both installed players, upgrade and uninstall
         shell: pwsh
-        run: ./tools/check-startup.ps1 -Archive artifacts/release/LumaPlayer-win-x64.zip
+        run: ./tools/check-installer.ps1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name != 'pull_request'
         with:
           name: windows-verified
-          path: artifacts/release/
+          path: |
+            artifacts/installer/LumaPlayer-Setup-x64.exe
+            artifacts/installer/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 5
 
@@ -113,5 +115,5 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Luma Player ${TAG#v}" --generate-notes \
-            --notes 'Windows 11 x64。请完整解压 LumaPlayer-win-x64.zip，运行 LumaPlayer.exe。若原生界面无法启动，请运行 LumaPlayer-Compat.exe。首次播放时可从 mpv 官方下载内核，也可沿用本地 libmpv-2.dll。' \
-            LumaPlayer-win-x64.zip LumaPlayer-Compat.exe LumaPlayer-Source.zip SHA256SUMS.txt
+            --notes "**[下载 Windows 11 x64 安装程序](https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/LumaPlayer-Setup-x64.exe)**。运行安装程序后，从桌面或开始菜单打开 Luma Player。兼容版在开始菜单的 Luma Player 文件夹中。首次播放可从 mpv 官方下载内核，也可沿用已有缓存。" \
+            LumaPlayer-Setup-x64.exe SHA256SUMS.txt

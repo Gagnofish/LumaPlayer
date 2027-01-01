@@ -11,8 +11,8 @@
     <!-- Call the SDK initializer under the startup error handler instead of before Main. -->
     <WindowsAppSdkAutoInitialize>false</WindowsAppSdkAutoInitialize>
     <ManifestTool Condition="'$(OS)' != 'Windows_NT'">$(MSBuildThisFileDirectory)../../tools/merge-manifests.py</ManifestTool>
-    <EnablePriGenTooling Condition="'$(OS)' != 'Windows_NT'">false</EnablePriGenTooling>
-    <AppxGeneratePriEnabled Condition="'$(OS)' != 'Windows_NT'">false</AppxGeneratePriEnabled>
+    <EnablePriGenTooling>false</EnablePriGenTooling>
+    <AppxGeneratePriEnabled>false</AppxGeneratePriEnabled>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <PlatformTarget>x64</PlatformTarget>
     <SelfContained>true</SelfContained>
@@ -42,14 +42,14 @@
     <Content Include="$(PkgMicrosoft_WindowsAppSDK_WinUI)/NOTICE.txt" Link="licenses/WindowsAppSDK.NOTICE.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
-  <!-- The UI contains no app-specific XAML or PRI resources. On non-Windows hosts,
-       stage the matching framework's pre-merged XBF dictionary instead of running MakePri.exe. -->
-  <ItemGroup Condition="'$(OS)' != 'Windows_NT'">
+  <!-- No application XAML means MakePri may omit the root resource index even on
+       Windows. Publish the matching runtime's merged XBF dictionary on both hosts. -->
+  <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" Version="1.8.260804001" ExcludeAssets="all"
                       GeneratePathProperty="true" PrivateAssets="all" />
     <Content Include="$(IntermediateOutputPath)framework/resources.pri" Link="resources.pri" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
-  <Target Name="ExtractFrameworkPri" BeforeTargets="PrepareForBuild" Condition="'$(OS)' != 'Windows_NT'">
+  <Target Name="ExtractFrameworkPri" BeforeTargets="PrepareForBuild">
     <Unzip SourceFiles="$(PkgMicrosoft_WindowsAppSDK_Runtime)/tools/MSIX/win10-x64/Microsoft.WindowsAppRuntime.1.8.msix"
            DestinationFolder="$(IntermediateOutputPath)framework" Include="resources.pri" SkipUnchangedFiles="true" />
   </Target>
