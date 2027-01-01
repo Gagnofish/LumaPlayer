@@ -1,5 +1,10 @@
 ﻿# Run in Windows PowerShell on an interactive desktop with libmpv already installed.
-param([Parameter(Mandatory)][string]$Folder)
+# Optional: run once with -CheckChrome Windowed and once with -CheckChrome FullScreen.
+# Leave the player in front and the pointer still, away from the transport.
+param(
+    [Parameter(Mandatory)][string]$Folder,
+    [ValidateSet('Windowed','FullScreen')][string]$CheckChrome
+)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 $folder = (Resolve-Path -LiteralPath $Folder).Path
@@ -11,32 +16,145 @@ $playback = $env:LUMAPLAYER_CHECK_PLAYBACK
 $player = $null
 function Find-Transport([string]$Label, [int]$TimeoutSeconds) {
     $condition = [Windows.Automation.PropertyCondition]::new(
-        [Windows.Automation.AutomationElement]::NameProperty, "$Label  空格")
+        [Windows.Automation.AutomationElement]::NameProperty, $Label)
     $timer = [Diagnostics.Stopwatch]::StartNew()
     while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
         Start-Sleep -Milliseconds 100
         $player.Refresh()
         if ($player.HasExited) { throw "Player closed with code $($player.ExitCode)" }
         if ($player.MainWindowTitle -eq 'Luma 播放器') { throw 'Player reported an error. See last-error.txt.' }
-        if (!$player.MainWindowHandle) { continue }
-        $root = [Windows.Automation.AutomationElement]::FromHandle($player.MainWindowHandle)
+        $window = $player.MainWindowHandle
+        if ($window -eq [IntPtr]::Zero) { continue }
+        $root = [Windows.Automation.AutomationElement]::FromHandle($window)
         if (!$root -or $root.Current.ProcessId -ne $player.Id) { continue }
         $button = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)
         if ($button -and $button.Current.IsEnabled) { return $button }
     }
     throw "Timed out waiting for $Label"
 }
+
+# Observe the actual mpv host without capturing the screen or injecting input.
+if ($CheckChrome -and !('LumaVideoFrame' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public sealed class LumaVideoFrame {
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Rect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32", CharSet = CharSet.Unicode)]
+    static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string name);
+    [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+    [DllImport("user32")] static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32")] static extern bool GetWindowRect(IntPtr hwnd, out Rect bounds);
+    [DllImport("user32")] static extern int GetWindowRgnBox(IntPtr hwnd, out Rect clip);
+    [DllImport("user32")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+
+    public string Geometry;
+    public int Inset;
+    public static LumaVideoFrame Read(IntPtr parent, uint processId) {
+        if (parent == IntPtr.Zero) throw new InvalidOperationException("Missing test window.");
+        uint owner;
+        var host = FindWindowEx(parent, IntPtr.Zero, "STATIC", null);
+        if (host == IntPtr.Zero || GetWindowThreadProcessId(host, out owner) == 0 ||
+            owner != processId || !IsWindowVisible(host))
+            throw new InvalidOperationException("No visible mpv host in the test window.");
+
+        // The HRGN is in physical pixels. Avoid PowerShell's DPI virtualization.
+        var previous = SetThreadDpiAwarenessContext(new IntPtr(-4));
+        if (previous == IntPtr.Zero) throw new InvalidOperationException("Cannot read physical coordinates.");
+        try {
+            Rect bounds, clip;
+            if (!GetWindowRect(host, out bounds)) throw new InvalidOperationException("Cannot read mpv bounds.");
+            int width = bounds.Right - bounds.Left, height = bounds.Bottom - bounds.Top;
+            int region = GetWindowRgnBox(host, out clip);
+            if (width <= 0 || height <= 0 || region == 1)
+                throw new InvalidOperationException("Empty mpv host or clip.");
+            return new LumaVideoFrame {
+                Geometry = String.Format("HWND {0} ({1},{2}) {3}x{4}", host, bounds.Left, bounds.Top, width, height),
+                // No window region means the entire host is visible.
+                Inset = region == 0 ? 0 : height - clip.Bottom
+            };
+        } finally { SetThreadDpiAwarenessContext(previous); }
+    }
+}
+'@
+}
+
+function Test-Chrome {
+    $window = $player.MainWindowHandle
+    $first = [LumaVideoFrame]::Read($window, $player.Id)
+    if ($first.Inset -le 0) { throw 'Cannot establish a visible transport clip before auto-hide.' }
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $insets = [Collections.Generic.List[int]]::new()
+    $insets.Add($first.Inset)
+    $hiddenAt = $null
+    do {
+        Start-Sleep -Milliseconds 8
+        $frame = [LumaVideoFrame]::Read($window, $player.Id)
+        if ($frame.Geometry -ne $first.Geometry) {
+            throw "mpv host moved, resized or changed during auto-hide. $($first.Geometry) -> $($frame.Geometry)"
+        }
+        if ($frame.Inset -lt 0 -or $frame.Inset -gt $insets[-1]) {
+            throw "Unexpected clip reversal or desktop input. Insets (px): $insets $($frame.Inset)"
+        }
+        if ($frame.Inset -ne $insets[-1]) { $insets.Add($frame.Inset) }
+        if ($frame.Inset -eq 0) {
+            if ($null -eq $hiddenAt) { $hiddenAt = $clock.ElapsedMilliseconds }
+            # Include delayed layout changes after the final animation tick.
+            if ($clock.ElapsedMilliseconds - $hiddenAt -ge 400) { break }
+        }
+        if ($clock.ElapsedMilliseconds -gt 9000) {
+            throw "Auto-hide did not settle. Keep the player active and pointer off the controls. Insets (px): $insets"
+        }
+    } while ($true)
+    Write-Host "PASS $CheckChrome stable $($first.Geometry), bottom clip (px): $insets"
+    if (!$animationsEnabled) { Write-Warning 'SKIP animation check. Windows animations are disabled.' }
+    elseif ($insets.Count -lt 3) { throw 'No intermediate clip observed between visible and hidden controls.' }
+    else { Write-Host "PASS $CheckChrome auto-hide, $($insets.Count - 2) intermediate clip positions" }
+    $pause = Find-Transport '暂停  空格' 5
+    $pause.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $clock.Restart()
+    $last = 0
+    $stages = 0
+    do {
+        Start-Sleep -Milliseconds 8
+        $frame = [LumaVideoFrame]::Read($window, $player.Id)
+        if ($frame.Geometry -ne $first.Geometry -or $frame.Inset -lt $last -or $frame.Inset -gt $first.Inset) {
+            throw 'mpv bounds or clip changed unexpectedly during reveal'
+        }
+        if ($frame.Inset -gt $last) { $stages++ }
+        $last = $frame.Inset
+        if ($clock.ElapsedMilliseconds -gt 3000) { throw 'Controls did not reappear on pause' }
+    } while ($last -lt $first.Inset)
+    if ($animationsEnabled -and $stages -lt 2) { throw 'No intermediate reveal frames' }
+    Write-Host "PASS $CheckChrome stable reveal on pause, $stages positions"
+    $play = Find-Transport '播放  空格' 5
+    $play.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+}
+
 try {
+    if ($CheckChrome) {
+        $settings = [Windows.UI.ViewManagement.UISettings,Windows.UI.ViewManagement,ContentType=WindowsRuntime]::new()
+        $animationsEnabled = $settings.AnimationsEnabled
+        if ($null -eq $animationsEnabled) { throw 'Cannot read the Windows animation preference.' }
+    }
     $env:LUMAPLAYER_DIAGNOSTICS = '1'
     $env:LUMAPLAYER_CHECK_PLAYBACK = '1'
     $player = Start-Process -FilePath (Join-Path $folder 'LumaPlayer.exe') -WorkingDirectory $folder -PassThru
-    $pause = Find-Transport '暂停' 20
+    $pause = Find-Transport '暂停  空格' 20
     $pause.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-    $play = Find-Transport '播放' 5
+    $play = Find-Transport '播放  空格' 5
+    if ($CheckChrome -eq 'FullScreen') {
+        $screen = Find-Transport '全屏  F11' 5
+        $screen.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        $null = Find-Transport '退出全屏  Esc' 5
+        $play = Find-Transport '播放  空格' 5
+    }
     $play.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-    $null = Find-Transport '暂停' 5
+    $null = Find-Transport '暂停  空格' 5
     Write-Host 'PASS mpv sample playback, pause and resume'
-    $null = Find-Transport '重新播放' 35
+    if ($CheckChrome) { Test-Chrome }
+    $null = Find-Transport '重新播放  空格' 35
     Write-Host 'PASS end-of-file icon and command'
     if (!$player.CloseMainWindow() -or !$player.WaitForExit(10000) -or $player.ExitCode -ne 0) {
         throw 'Player did not shut down cleanly.'

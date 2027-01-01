@@ -11,7 +11,8 @@ namespace Luma.Compat;
 public partial class PlayerShell
 {
     private readonly int[] _gains = new int[MpvPlayer.EqualizerBands.Count];
-    private int _rotation, _brightness, _contrast, _saturation;
+    private int _rotation, _brightness, _contrast, _saturation, _hue;
+    private bool _enhance;
     private double _zoom = 1;
 
     private Window Dialog(string title, out StackPanel panel)
@@ -115,24 +116,39 @@ public partial class PlayerShell
         Footer(dialog, panel, () => { foreach (var slider in bands) slider.Value = 0; });
     }
 
+    private void RotateVideo()
+    {
+        _rotation = (_rotation + 90) % 360;
+        ApplyVideo();
+    }
+
+    private void ApplyVideo() => _mpv?.SetVideo(_rotation, _enhance ? _zoom : 1,
+        _enhance ? _brightness : 0, _enhance ? _contrast : 0, _enhance ? _saturation : 0, _enhance ? _hue : 0);
+
     private void VideoSettings()
     {
-        var dialog = Dialog("视频设置", out var panel);
-        void Apply() => _mpv?.SetVideo(_rotation, _zoom, _brightness, _contrast, _saturation);
-        var rotation = new Button { Content = $"向右旋转   {_rotation}°", HorizontalAlignment = HorizontalAlignment.Left };
-        rotation.Click += (_, _) => { _rotation = (_rotation + 90) % 360; rotation.Content = $"向右旋转   {_rotation}°"; Apply(); };
-        panel.Children.Add(rotation);
-        var zoom = Adjust(panel, "缩放 (%)", _zoom * 100, 50, 200, v => { _zoom = v / 100d; Apply(); });
-        var brightness = Adjust(panel, "亮度", _brightness, -100, 100, v => { _brightness = v; Apply(); });
-        var contrast = Adjust(panel, "对比度", _contrast, -100, 100, v => { _contrast = v; Apply(); });
-        var saturation = Adjust(panel, "饱和度", _saturation, -100, 100, v => { _saturation = v; Apply(); });
+        var dialog = Dialog("视频增强功能", out var panel);
+        var enabled = new CheckBox { Content = "启用视频增强", IsChecked = _enhance };
+        panel.Children.Add(enabled);
+        var adjustments = new StackPanel { IsEnabled = _enhance, Margin = new(0, 8, 0, 0) };
+        panel.Children.Add(adjustments);
+        enabled.Click += (_, _) =>
+        {
+            adjustments.IsEnabled = _enhance = enabled.IsChecked == true;
+            ApplyVideo();
+        };
+        var brightness = Adjust(adjustments, "亮度", _brightness, -100, 100, v => { _brightness = v; ApplyVideo(); });
+        var contrast = Adjust(adjustments, "对比度", _contrast, -100, 100, v => { _contrast = v; ApplyVideo(); });
+        var advanced = new StackPanel();
+        adjustments.Children.Add(new Expander { Header = "高级", Content = advanced });
+        var saturation = Adjust(advanced, "饱和度", _saturation, -100, 100, v => { _saturation = v; ApplyVideo(); });
+        var hue = Adjust(advanced, "色调", _hue, -100, 100, v => { _hue = v; ApplyVideo(); });
+        var zoom = Adjust(advanced, "缩放 (%)", _zoom * 100, 50, 200, v => { _zoom = v / 100d; ApplyVideo(); });
         Footer(dialog, panel, () =>
         {
-            _rotation = 0;
-            rotation.Content = "向右旋转   0°";
             zoom.Value = 100;
-            brightness.Value = contrast.Value = saturation.Value = 0;
-            Apply();
+            brightness.Value = contrast.Value = saturation.Value = hue.Value = 0;
+            ApplyVideo();
         });
     }
 

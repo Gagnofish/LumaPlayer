@@ -316,14 +316,16 @@ public partial class PlayerShell
         var more = new Button { Content = "\uE712", Style = (Style)Resources["Glyph"], ToolTip = "更多选项" };
         DockPanel.SetDock(more, Dock.Right);
         var menu = NewMenu();
-        Add(menu, "播放", start);
-        if (_page != "播放队列") Add(menu, "添加到播放队列", () =>
+        Add(menu, "播放", start, icon: "\uE768");
+        MenuItem? targets = null;
+        MenuItem Targets() => targets ??= Add(menu, "添加到", icon: "\uE710");
+        if (_page != "播放队列") Add(Targets(), "播放队列", () =>
         {
             _files = [.._files, path];
             _played.Clear(); _randomOrder.Clear();
             UpdateKeys();
             ShowMessage("已添加到播放队列");
-        });
+        }, icon: "\uEA37");
         else
         {
             if (index > 0) Add(menu, "上移", () => Swap(index, index - 1));
@@ -331,13 +333,14 @@ public partial class PlayerShell
         }
         if (!MpvPlayer.IsWebMedia(path))
         {
-            Add(menu, "新建播放列表…", () => NewPlaylist([path]));
+            if (_page != "播放队列") Targets().Items.Add(new Separator());
+            Add(Targets(), "新建播放列表", () => NewPlaylist([path]), icon: "\uE710");
             foreach (var name in _library.Playlists.Keys)
-                if (name != _playlist) Add(menu, "添加到 " + name, () => { _library.AddToPlaylist(name, [path]); ShowMessage("已添加到 " + name); });
-            Add(menu, "文件属性", () =>
+                if (name != _playlist) Add(Targets(), name, () => { _library.AddToPlaylist(name, [path]); ShowMessage("已添加到 " + name); });
+            Add(menu, "属性", () =>
             {
                 if (!ShellMedia.ShowProperties(new WindowInteropHelper(this).Handle, path)) ShowMessage("无法打开文件属性。");
-            });
+            }, icon: "\uE946");
         }
         Add(menu, "从此处移除", () => { remove(); RenderPage(); });
         more.Click += (_, _) => Popup(more, menu);

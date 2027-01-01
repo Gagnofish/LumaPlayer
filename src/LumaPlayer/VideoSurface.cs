@@ -9,7 +9,7 @@ internal sealed class VideoSurface : IDisposable
 {
     private const uint Child = 0x40000000, ClipChildren = 0x02000000, ClipSiblings = 0x04000000, Disabled = 0x08000000;
     private const uint Show = 0x0040, NoActivate = 0x0010;
-    private (int x, int y, int w, int h)? _last;
+    private VideoLayout? _last;
     public nint Handle { get; private set; }
 
     public VideoSurface(nint parent)
@@ -20,22 +20,41 @@ internal sealed class VideoSurface : IDisposable
         if (Handle == 0) throw new Win32Exception(Marshal.GetLastWin32Error());
     }
 
-    public void Position(FrameworkElement target, FrameworkElement root, int videoWidth, int videoHeight, bool centerVideo)
+    public void Position(FrameworkElement target, FrameworkElement root, double visible)
     {
         if (Handle == 0 || target.XamlRoot == null) return;
-        var scale = target.XamlRoot.RasterizationScale;
         var origin = target.TransformToVisual(root).TransformPoint(new Point());
-        int Pixel(double value) => (int)Math.Round(value * scale);
-        var x = Pixel(origin.X);
-        var y = Pixel(origin.Y);
-        var w = Pixel(origin.X + target.ActualWidth) - x;
-        var h = Pixel(origin.Y + target.ActualHeight) - y;
-        if (w < 1 || h < 1) { Hide(); return; }
-        if (centerVideo && x == 0 && w == Pixel(root.ActualWidth))
-            (y, h) = VideoLayout.CenterWideFrame(Pixel(root.ActualHeight), y, w, h, videoWidth, videoHeight);
-        if (_last == (x, y, w, h)) return;
-        if (SetWindowPos(Handle, 0, x, y, w, h, NoActivate | Show)) _last = (x, y, w, h);
+        var frame = VideoLayout.Measure(origin.X, target.ActualWidth, root.ActualHeight,
+            origin.Y, root.ActualHeight - origin.Y - target.ActualHeight, target.XamlRoot.RasterizationScale, visible);
+        if (frame.Width < 1 || frame.Bottom <= frame.Top) { Hide(); return; }
+        if (_last == frame) return;
+
+        // Clip only the outer STATIC, never resize mpv's D3D swap chain for
+        // chrome. Windows takes ownership of the region on success.
+        var clipped = frame.Top != 0 || frame.Bottom != frame.Height;
+        nint region = clipped ? CreateRectRgn(0, frame.Top, frame.Width, frame.Bottom) : 0;
+        if ((clipped && region == 0) || SetWindowRgn(Handle, region, true) == 0)
+        {
+            if (region != 0) DeleteObject(region);
+            return;
+        }
+        if (_last is not { } old || old.X != frame.X || old.Width != frame.Width || old.Height != frame.Height)
+        {
+            if (!SetWindowPos(Handle, 0, frame.X, 0, frame.Width, frame.Height, NoActivate | Show))
+            {
+                Hide();
+                return;
+            }
+        }
+        _last = frame;
     }
+
+    [DllImport("gdi32")]
+    private static extern nint CreateRectRgn(int left, int top, int right, int bottom);
+    [DllImport("gdi32")]
+    private static extern bool DeleteObject(nint obj);
+    [DllImport("user32")]
+    private static extern int SetWindowRgn(nint window, nint region, bool redraw);
 
     public void Hide()
     {

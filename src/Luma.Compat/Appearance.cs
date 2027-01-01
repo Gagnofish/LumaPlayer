@@ -1,7 +1,7 @@
 using Microsoft.Win32;
+using LumaPlayer;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -13,7 +13,6 @@ public partial class PlayerShell
 {
     private bool _systemLight, _hidden;
     private long _themeAt;
-    private int _transition;
     private bool? _lastLight;
     private static bool SystemLight()
     {
@@ -134,31 +133,59 @@ public partial class PlayerShell
 
     private void Reveal()
     {
-        _hideAt = Environment.TickCount64 + 2700;
-        if (!_hidden && HeaderPanel.Visibility == (_full ? Collapsed : Visible)) return;
+        _hideAt = Environment.TickCount64 + 3000;
+        if (!_hidden && _playing) return;
         _hidden = false;
-        ++_transition;
-        HeaderPanel.Visibility = _full ? Collapsed : Visible;
-        Controls.Visibility = Visible;
-        Fade(Controls, 0, 1, 167);
-        Fade(HeaderPanel, 0, 1, 167);
+        MoveChrome(1);
     }
 
-    private static bool IsKeyboardFocusWithinMenu() => Keyboard.FocusedElement is MenuItem or System.Windows.Controls.ContextMenu;
-
-    private System.Drawing.Point _hidePoint;
+    private System.Drawing.Point _lastCursor;
     [System.Runtime.InteropServices.DllImport("user32")]
     private static extern bool GetCursorPos(out System.Drawing.Point point);
 
-    private async void HideChrome()
+    private void HideChrome()
     {
-        if (_hidden || !IsActive) return;
+        if (_hidden) return;
         _hidden = true;
-        GetCursorPos(out _hidePoint);
-        var id = ++_transition;
-        Fade(Controls, 1, 0, 167);
-        Fade(HeaderPanel, 1, 0, 167);
-        if (SystemParameters.ClientAreaAnimation) await Task.Delay(167);
-        if (_transition == id && _hidden) HeaderPanel.Visibility = Controls.Visibility = Collapsed;
+        MoveChrome(0);
+    }
+
+    // One clock drives both WPF panels and the native clip. Reversing mid-flight
+    // starts at the current position, without a delayed collapse to cancel.
+    private static readonly DependencyProperty ChromeProgressProperty = DependencyProperty.Register(
+        "ChromeProgress", typeof(double), typeof(PlayerShell),
+        new PropertyMetadata(1d, (d, _) => ((PlayerShell)d).ArrangeChrome()));
+
+    private void MoveChrome(double target)
+    {
+        double from = (double)GetValue(ChromeProgressProperty);
+        if (_playing && SystemParameters.ClientAreaAnimation && from != target)
+        {
+            var duration = TimeSpan.FromMilliseconds(
+                (target == 0 ? ChromeMotion.HideMs : ChromeMotion.ShowMs) * Math.Abs(target - from));
+            BeginAnimation(ChromeProgressProperty, new DoubleAnimation(from, target, duration)
+            {
+                EasingFunction = new CubicEase { EasingMode = target == 0 ? EasingMode.EaseIn : EasingMode.EaseOut }
+            });
+        }
+        else
+        {
+            SetValue(ChromeProgressProperty, target);
+            BeginAnimation(ChromeProgressProperty, null);
+        }
+    }
+
+    private void ArrangeChrome()
+    {
+        double progress = (double)GetValue(ChromeProgressProperty);
+        double top = (_full ? 0 : HeaderPanel.ActualHeight) + Messages.ActualHeight;
+        double bottom = Controls.ActualHeight;
+        HeaderShift.Y = MessagesShift.Y = -top * (1 - progress);
+        ControlsShift.Y = bottom * (1 - progress);
+        Controls.Opacity = HeaderPanel.Opacity = Messages.Opacity = progress;
+        Controls.Visibility = Messages.Visibility = progress == 0 ? Hidden : Visible;
+        HeaderPanel.Visibility = _full ? Collapsed : Controls.Visibility;
+        if (Video.Children.Count > 0)
+            ((Surface)Video.Children[0]).SetInsets(top, bottom, progress);
     }
 }

@@ -10,6 +10,30 @@
  </WindowChrome.WindowChrome>
  <Window.Resources>
   <FontFamily x:Key="Icons">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+  <!-- Selected tracks and speeds use the narrow accent bar in Media Player. -->
+  <ControlTemplate x:Key="MenuChoice" TargetType="MenuItem">
+   <Border x:Name="ChoiceRow" CornerRadius="4" MinHeight="34" Background="Transparent" Margin="3,1">
+    <Grid>
+     <Border x:Name="Indicator" Width="3" Height="16" CornerRadius="2" Margin="1,0,0,0"
+             HorizontalAlignment="Left" Background="{DynamicResource Accent}" Visibility="Collapsed"/>
+     <DockPanel Margin="14,0,12,0" VerticalAlignment="Center">
+      <TextBlock x:Name="HintText" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="22,0,0,0"
+                 Text="{TemplateBinding InputGestureText}" FontSize="12" Opacity=".72"/>
+      <TextBlock Text="{TemplateBinding Header}" FontFamily="{TemplateBinding FontFamily}" FontSize="{TemplateBinding FontSize}"
+                 MaxWidth="340" HorizontalAlignment="Left" TextTrimming="CharacterEllipsis"/>
+     </DockPanel>
+    </Grid>
+   </Border>
+   <ControlTemplate.Triggers>
+    <Trigger Property="InputGestureText" Value=""><Setter TargetName="HintText" Property="Visibility" Value="Collapsed"/></Trigger>
+    <Trigger Property="IsChecked" Value="True">
+     <Setter TargetName="Indicator" Property="Visibility" Value="Visible"/>
+     <Setter TargetName="ChoiceRow" Property="Background" Value="{DynamicResource Hover}"/>
+    </Trigger>
+    <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="ChoiceRow" Property="Background" Value="{DynamicResource Hover}"/></Trigger>
+    <Trigger Property="IsEnabled" Value="False"><Setter TargetName="ChoiceRow" Property="Opacity" Value=".46"/></Trigger>
+   </ControlTemplate.Triggers>
+  </ControlTemplate>
   <SolidColorBrush x:Key="Accent" Color="#FF8533"/>
   <SolidColorBrush x:Key="Ink" Color="#FFFFFF"/>
   <SolidColorBrush x:Key="Hover" Color="#10FFFFFF"/>
@@ -177,9 +201,12 @@
     <TextBlock x:Name="Song" FontSize="28" Foreground="White" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,14,0,8"/>
     <TextBlock x:Name="Track" Foreground="White" Opacity=".7" HorizontalAlignment="Center"/>
    </StackPanel>
-   <Grid x:Name="Video" Visibility="Hidden"/>
   </Grid>
+  <!-- Keep mpv's render target fixed behind the bars. HwndHost clips the native
+       child at the two animated edges, independently of its client size. -->
+  <Grid x:Name="Video" Grid.RowSpan="4" Visibility="Hidden" Background="Black" MouseLeftButtonDown="StageClick"/>
   <Grid x:Name="HeaderPanel" Height="36" Background="Transparent">
+   <Grid.RenderTransform><TranslateTransform x:Name="HeaderShift"/></Grid.RenderTransform>
    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
     <Button x:Name="Back" Style="{StaticResource Glyph}" Height="30" WindowChrome.IsHitTestVisibleInChrome="True" Content="&#xE72B;" Click="GoBack" ToolTip="返回" IsEnabled="False"/>
     <Image Source="Assets/Mark.png" Width="18" Height="18" Margin="13,0,11,0" RenderOptions.BitmapScalingMode="HighQuality"/>
@@ -194,10 +221,12 @@
    </StackPanel>
   </Grid>
   <StackPanel Grid.Row="1" x:Name="Messages" Background="{DynamicResource Rest}" HorizontalAlignment="Right" Orientation="Horizontal">
+   <StackPanel.RenderTransform><TranslateTransform x:Name="MessagesShift"/></StackPanel.RenderTransform>
    <TextBlock x:Name="Status" TextWrapping="Wrap" MaxWidth="460" Padding="16,6" Visibility="Collapsed"/>
    <Button x:Name="NewVersion" Visibility="Collapsed" Click="ViewRelease"/>
   </StackPanel>
   <Border x:Name="Controls" Grid.Row="3" BorderBrush="#38000000" BorderThickness="0,1,0,0" Background="{DynamicResource Rest}">
+   <Border.RenderTransform><TranslateTransform x:Name="ControlsShift"/></Border.RenderTransform>
    <Grid>
     <Grid.RowDefinitions><RowDefinition Height="31"/><RowDefinition Height="82"/></Grid.RowDefinitions>
     <Grid>
@@ -229,7 +258,7 @@
       <Button x:Name="Repeat" Style="{StaticResource Glyph}" Content="&#xF5E7;" Click="RepeatClick" ToolTip="循环播放已关闭"/>
      </StackPanel>
      <StackPanel x:Name="RightKeys" Orientation="Horizontal" HorizontalAlignment="Right">
-      <Button x:Name="Sub" Style="{StaticResource Glyph}" Content="&#xED1E;" Click="Captions" ToolTip="字幕 (S)" Visibility="Collapsed"/>
+      <Button x:Name="Sub" Style="{StaticResource Glyph}" Content="&#xED1E;" Click="Captions" ToolTip="字幕和音频 (Ctrl+L)" Visibility="Collapsed"/>
       <Button x:Name="Mute" Style="{StaticResource Glyph}" Content="&#xE767;" Click="VolumeClick" ToolTip="音量 (M 静音)"/>
       <Button x:Name="Full" Style="{StaticResource Glyph}" Content="&#xE740;" Click="FullClick" ToolTip="全屏 (F11)" IsEnabled="False"/>
       <Button x:Name="Mini" Style="{StaticResource Glyph}" Content="&#xEE47;" Click="MiniClick" ToolTip="迷你播放器" IsEnabled="False"/>

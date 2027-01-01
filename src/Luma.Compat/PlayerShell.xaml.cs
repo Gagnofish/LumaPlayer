@@ -55,7 +55,15 @@ public partial class PlayerShell : Window
         _clock.Tick += (_, _) => Tick();
         Closing += OnClosing;
         Loaded += OnReady;
-        MouseMove += (_, _) => { if (_playing) Reveal(); };
+        HeaderPanel.SizeChanged += (_, _) => ArrangeChrome();
+        Messages.SizeChanged += (_, _) => ArrangeChrome();
+        Controls.SizeChanged += (_, _) => ArrangeChrome();
+        Sound.Closed += (_, _) => { if (_playing) Reveal(); };
+        MouseMove += (_, _) =>
+        {
+            // Re-clipping the HWND can itself generate a move at the old point.
+            if (_playing && (!_hidden || GetCursorPos(out var point) && point != _lastCursor)) Reveal();
+        };
         MouseWheel += (_, e) =>
         {
             if (_mpv?.Loaded == true && (_playing || Controls.IsMouseOver))
@@ -214,7 +222,10 @@ public partial class PlayerShell : Window
         if (Video.Children.Count == 0) Video.Children.Add(new Surface { Focusable = false });
         var host = (Surface)Video.Children[0];
         if (host.Handle == 0) throw new InvalidOperationException("未能创建视频区域。");
+        ArrangeChrome();
         _mpv = new MpvPlayer(host.Handle);
+        _fill = false;
+        _subtitleStyle = 0;
         _mpv.SetVolume(_loudness);
         _mpv.SetMuted(_muted);
         _mpv.FileLoaded += () =>
@@ -398,8 +409,6 @@ public partial class PlayerShell : Window
             if (SystemLight() != _systemLight) ApplyTheme();
         }
         if (now >= _messageUntil) Status.Visibility = Collapsed;
-        if (_playing && _hidden && IsActive && GetCursorPos(out var point) && point != _hidePoint)
-            Reveal();
         _mpv?.Poll();
         if (_index < 0 || _mpv is not { Loaded: true } p) return;
         if (now >= _saveAt && !p.Paused) Save();
@@ -428,10 +437,29 @@ public partial class PlayerShell : Window
             SetPlayIcon(p.Paused || p.Ended);
         }
         finally { _updating = false; }
-        if (_playing && video && !p.Paused && now >= _hideAt && !Controls.IsMouseOver &&
-            !HeaderPanel.IsMouseOver && !Sound.IsOpen && !Seek.IsMouseCaptureWithin && !IsKeyboardFocusWithinMenu())
-            HideChrome();
-        if (p.Paused && _hidden) Reveal();
+        if (!_playing) return;
+        if (!video || p.Paused || p.Ended || _busy || _openMenu?.IsOpen == true ||
+            Controls.IsMouseOver || HeaderPanel.IsMouseOver || Messages.IsMouseOver || Sound.IsOpen ||
+            Controls.IsMouseCaptureWithin)
+        {
+            Reveal();
+            return;
+        }
+        // Include the native video and non-client caption areas, which can
+        // receive pointer input without sending WPF MouseMove events.
+        if (GetCursorPos(out var point))
+        {
+            bool moved = point != _lastCursor;
+            _lastCursor = point;
+            var local = FrameRoot.PointFromScreen(new Point(point.X, point.Y));
+            if (new Rect(FrameRoot.RenderSize).Contains(local) &&
+                (moved || !_hidden && !_full && local.Y < HeaderPanel.ActualHeight))
+            {
+                Reveal();
+                return;
+            }
+        }
+        if (now >= _hideAt) HideChrome();
     }
 
     private void SeekChanged(object sender, RoutedPropertyChangedEventArgs<double> e)

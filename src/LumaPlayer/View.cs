@@ -101,12 +101,21 @@ internal static class View
         }
     };
 
+    public static FontFamily MenuFont => new("Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, Microsoft YaHei, ms-appx:///Assets/LumaFallback.otf#Luma UI Fallback");
+
+    public static MenuFlyoutSubItem Submenu(string text, string? glyph = null)
+    {
+        var item = new MenuFlyoutSubItem { Text = text, FontFamily = MenuFont, Language = "zh-CN" };
+        if (glyph != null) item.Icon = Icon(glyph);
+        return item;
+    }
+
     public static MenuFlyoutItem Menu(string text, Action action, string? glyph = null)
     {
         var item = new MenuFlyoutItem
         {
             Text = text, Language = "zh-CN",
-            FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, Microsoft YaHei, ms-appx:///Assets/LumaFallback.otf#Luma UI Fallback")
+            FontFamily = MenuFont
         };
         if (glyph != null) item.Icon = Icon(glyph);
         item.Click += (_, _) => action();

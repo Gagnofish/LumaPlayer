@@ -79,7 +79,6 @@ internal sealed partial class PlayerWindow : Window
         _timer.Tick += (_, _) => Poll();
         Activated += (_, args) =>
         {
-            _activeWindow = args.WindowActivationState != WindowActivationState.Deactivated;
             if (_playingView && !_closing) RevealControls();
         };
         AppWindow.Closing += Closing;
@@ -131,7 +130,7 @@ internal sealed partial class PlayerWindow : Window
         _back.Margin = new(0, _playingView ? 0 : 8, 0, 0);
         _brand.Margin = new(11, top, 11, 0);
         // Let the system tint the surface and supply the inactive-window fallback.
-        _root.Background = SystemBackdrop != null ? Clear : Brush(dark ? 0xFF202020 : 0xFFF3F3F3);
+        _root.Background = _playingView ? Brush(0xFF000000) : SystemBackdrop != null ? Clear : Brush(dark ? 0xFF202020 : 0xFFF3F3F3);
         var layer = Brush(dark ? 0x07FFFFFFu : 0x80FFFFFFu);
         _titleBar.Background = _playingView ? Brush(0xFF141414) : Clear;
         _transport.Background = _playingView ? Brush(0xFF141414) : layer;
@@ -207,8 +206,7 @@ internal sealed partial class PlayerWindow : Window
     {
         if (_closing) return;
         if (_playingView && !_modal && _player is { Loaded: true, Width: > 0, Height: > 0 } && CurrentFile != null)
-            _surface?.Position(_stage, _root, _player.Width, _player.Height,
-                _rotation == 0 && _zoom == 100 && _selected == PanelKind.None);
+            _surface?.Position(_stage, _root, _motion.Level);
         else _surface?.Hide();
     }
 
@@ -465,6 +463,7 @@ internal sealed partial class PlayerWindow : Window
         _pageMotion?.Stop();
         _root.IsHitTestVisible = false;
         _timer.Stop();
+        StopChromeAnimation();
         ReleaseSystemControls();
         SavePosition();
         _surface?.Hide();

@@ -2,7 +2,7 @@ namespace LumaPlayer;
 
 internal sealed partial class PlayerWindow
 {
-    private enum PanelKind { None, Audio, Subs, Speed, Info, Keys, Equalizer, Video }
+    private enum PanelKind { None, Audio, Subs, Speed, Info, Keys, Video }
     private readonly Grid _panel = new() { Padding = new(16, 12, 16, 16), Visibility = Collapsed };
     private readonly StackPanel _options = new() { Spacing = 5 };
     private readonly ScrollViewer _scroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
@@ -41,7 +41,7 @@ internal sealed partial class PlayerWindow
         else _panel.Opacity = 1;
         _panelTitle.Text = kind switch
         {
-            PanelKind.Equalizer => "均衡器", PanelKind.Video => "视频设置",
+            PanelKind.Video => "视频设置",
             PanelKind.Audio => "音频", PanelKind.Subs => "字幕", PanelKind.Speed => "播放速度",
             PanelKind.Keys => "快捷键",
             PanelKind.Info => CurrentFile != null ? "媒体信息" : "关于", _ => ""
@@ -77,17 +77,22 @@ internal sealed partial class PlayerWindow
                     Choice(speed == 1 ? "1×    正常" : $"{speed:0.##}×",
                         Math.Abs(p!.Speed - speed) < .001, () => p.SetSpeed(speed));
                 break;
-            case PanelKind.Equalizer: EqualizerPanel(); break;
             case PanelKind.Video: VideoPanel(); break;
             case PanelKind.Info: InfoPanel(); break;
             case PanelKind.Keys:
                 Shortcut("打开文件", "Ctrl + O");
-                Shortcut("返回", "Ctrl + B");
+                Shortcut("返回", "Alt + ←");
                 Shortcut("播放或暂停", "空格");
                 Shortcut("后退或前进 10 秒", "←  /  →");
                 Shortcut("调节音量", "↑  /  ↓");
                 Shortcut("静音", "M");
-                Shortcut("播放队列", "Ctrl + L");
+                Shortcut("播放队列", "Ctrl + Q");
+                Shortcut("语言和字幕", "Ctrl + L");
+                Shortcut("均衡器", "Ctrl + Shift + E");
+                Shortcut("视频增强功能", "Ctrl + Shift + V");
+                Shortcut("旋转视频", "Ctrl + Shift + R");
+                Shortcut("缩放填充", "Ctrl + Shift + Z");
+                Shortcut("最小播放器", "Ctrl + M");
                 Shortcut("音轨和输出设备", "A");
                 Shortcut("字幕", "S");
                 Shortcut("切换全屏", "F11 / F");
@@ -237,31 +242,8 @@ internal sealed partial class PlayerWindow
         _options.Children.Add(row);
     }
 
-    private void EqualizerPanel()
-    {
-        var legend = Columns(0, -1);
-        legend.Place(Text("频率 (Hz)", 13));
-        legend.Place(Text("增益 (dB)", 13), 1);
-        _options.Children.Add(legend);
-        for (var i = 0; i < _bands.Length; i++)
-        {
-            var band = i;
-            Adjuster(MpvPlayer.EqualizerBands[i].ToString(), -12, 12, _bands[i], 1, value =>
-            {
-                _bands[band] = value;
-                _player?.SetEqualizer(_bands);
-            });
-        }
-        _options.Children.Add(CommandButton("重置", () =>
-        {
-            Array.Clear(_bands);
-            _player?.SetEqualizer(_bands);
-            _panelState = null;
-            RefreshPanel();
-        }));
-    }
-
-    private void ApplyVideo() => _player?.SetVideo(_rotation, _zoom / 100d, _brightness, _contrast, _saturation);
+    private void ApplyVideo() => _player?.SetVideo(_rotation, _zoom / 100d,
+        _enhanced ? _brightness : 0, _enhanced ? _contrast : 0, _enhanced ? _saturation : 0, _enhanced ? _hue : 0);
 
     private void VideoPanel()
     {
@@ -277,13 +259,10 @@ internal sealed partial class PlayerWindow
             CommandButton("向右旋转", () => Rotate(90))));
         Heading("画面");
         Adjuster("缩放 %", 25, 400, _zoom, 5, value => { _zoom = value; ApplyVideo(); });
-        Adjuster("亮度", -100, 100, _brightness, 1, value => { _brightness = value; ApplyVideo(); });
-        Adjuster("对比度", -100, 100, _contrast, 1, value => { _contrast = value; ApplyVideo(); });
-        Adjuster("饱和度", -100, 100, _saturation, 1, value => { _saturation = value; ApplyVideo(); });
         _options.Children.Add(CommandButton("重置", () =>
         {
             _zoom = 100;
-            _brightness = _contrast = _saturation = 0;
+            if (_fill) ToggleFill();
             Rotate(-_rotation);
         }));
     }

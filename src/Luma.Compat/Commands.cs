@@ -129,6 +129,7 @@ public partial class PlayerShell
         Full.Content = _full ? "\uE73F" : "\uE740";
         Full.ToolTip = _full ? "退出全屏" : "全屏 (F11)";
         Reveal();
+        ArrangeChrome();
     }
 
     private void StageClick(object sender, MouseButtonEventArgs e)
@@ -151,7 +152,7 @@ public partial class PlayerShell
             Pick(false);
             return;
         }
-        if (e.Key == Key.L && Keyboard.Modifiers == ModifierKeys.Control)
+        if (e.Key == Key.L && Keyboard.Modifiers == ModifierKeys.Control && _mpv?.Loaded != true)
         {
             e.Handled = true;
             Navigate("播放队列");
@@ -159,6 +160,34 @@ public partial class PlayerShell
         }
         if (Keyboard.FocusedElement is TextBox || _index < 0) return;
         Reveal();
+        if (_mpv is { Loaded: true } player)
+        {
+            if (Keyboard.Modifiers == ModifierKeys.Control)
+            {
+                switch (e.Key)
+                {
+                    case Key.I: Properties(player); break;
+                    case Key.L: Captions(Sub.IsVisible ? Sub : Options, e); break;
+                    case Key.Left: Backward(this, e); break;
+                    case Key.Right: Forward(this, e); break;
+                    default: return;
+                }
+                e.Handled = true;
+                return;
+            }
+            if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
+            {
+                if (e.Key == Key.E) Equalizer();
+                else if (e.Key == Key.R && player.Width > 0) RotateVideo();
+                else if (e.Key == Key.V && player.Width > 0) VideoSettings();
+                else if (e.Key == Key.Z && player.Width > 0) ToggleFill(player);
+                else if (Speeds.FirstOrDefault(s => s.Key == e.Key) is { Value: > 0 } speed)
+                    player.SetSpeed(speed.Value);
+                else return;
+                e.Handled = true;
+                return;
+            }
+        }
         switch (e.Key)
         {
             case Key.Space or Key.MediaPlayPause: _mpv?.TogglePause(); break;
@@ -171,36 +200,81 @@ public partial class PlayerShell
             case Key.Down: Volume.Value -= 5; break;
             case Key.F11 or Key.F: ToggleFull(); break;
             case Key.M: MuteClick(this, e); break;
-            case Key.S: Captions(Options, e); break;
-            case Key.A: Audio(Options, e); break;
+            case Key.S or Key.A: Captions(Sub.IsVisible ? Sub : Options, e); break;
             default: return;
         }
         e.Handled = true;
     }
 
-    // Context menus open in a separate window. Always supply the UI typeface,
-    // including for menus opened from a symbol button or a keyboard shortcut.
-    private ContextMenu NewMenu() => new()
-    {
-        FontFamily = FontFamily, FontSize = 14, Language = Language,
-        FontWeight = FontWeights.Normal
-    };
+    private ContextMenu? _openMenu;
+    private bool _fill;
+    private int _subtitleStyle;
+    private static readonly string[] CaptionStyles =
+        ["Default", "White on black", "Small caps", "Large text", "Yellow on blue"];
+    private static readonly (Key Key, double Value)[] Speeds =
+        [(Key.G, .25), (Key.H, .5), (Key.J, 1), (Key.K, 1.5), (Key.L, 2)];
 
-    private static void Add(ContextMenu menu, string label, Action click, bool selected = false)
+    private ContextMenu NewMenu()
+    {
+        var menu = new ContextMenu
+        {
+            FontFamily = FontFamily, FontSize = 14, Language = Language,
+            FontWeight = FontWeights.Normal
+        };
+        menu.Opened += (_, _) => _openMenu = menu;
+        menu.Closed += (_, _) =>
+        {
+            if (_openMenu != menu) return;
+            _openMenu = null;
+            if (_playing) Reveal();
+        };
+        return menu;
+    }
+
+    // Use MenuItem children for cascading menus. Opening a second ContextMenu
+    // would dismiss the parent and lose keyboard navigation and mouse capture.
+    private MenuItem Add(ItemsControl parent, string label, Action? click = null, string key = "", string icon = "")
     {
         var entry = new MenuItem
         {
-            Header = label.Replace("_", "__"), IsChecked = selected,
-            FontFamily = menu.FontFamily, FontSize = menu.FontSize, Language = menu.Language
+            Header = label.Replace("_", "__"), InputGestureText = key,
+            FontFamily = FontFamily, FontSize = 14, Language = Language
         };
-        entry.Click += (_, _) => click();
-        menu.Items.Add(entry);
+        if (icon.Length > 0)
+            entry.Icon = new TextBlock
+            {
+                FontFamily = (System.Windows.Media.FontFamily)Resources["Icons"],
+                FontSize = 16, Text = icon
+            };
+        if (click != null) entry.Click += (_, _) => click();
+        parent.Items.Add(entry);
+        return entry;
     }
 
-    private static void Popup(object sender, ContextMenu menu)
+    private MenuItem Choice(ItemsControl parent, string label, Action? click, bool? selected = null, string key = "")
     {
+        var entry = Add(parent, label, click, key);
+        entry.Header = label; // Plain TextBlock in this template, no access-key escaping.
+        entry.Template = (ControlTemplate)Resources["MenuChoice"];
+        entry.Resources["Accent"] = Resources["Accent"];
+        entry.Resources["Hover"] = Resources["Hover"];
+        entry.IsCheckable = selected.HasValue;
+        entry.IsChecked = selected == true;
+        entry.IsEnabled = click != null;
+        return entry;
+    }
+
+    private void Popup(object sender, ContextMenu menu)
+    {
+        if (_playing) Reveal();
         menu.PlacementTarget = (UIElement)sender;
         menu.Placement = PlacementMode.Top;
+        if (sender == Sub)
+        {
+            menu.Placement = PlacementMode.Custom;
+            menu.CustomPopupPlacementCallback = (size, target, _) =>
+                [new(new Point((target.Width - size.Width) / 2, -size.Height - 4), PopupPrimaryAxis.Horizontal)];
+        }
         menu.IsOpen = true;
     }
 
@@ -208,73 +282,117 @@ public partial class PlayerShell
         new[] { t.Title.Length == 0 ? $"轨道 {t.Id}" : t.Title, t.Language, t.Codec.ToUpperInvariant(), t.External ? "外挂" : "" }
             .Where(s => s.Length > 0));
 
-    private void Audio(object sender, RoutedEventArgs e)
-    {
-        if (_mpv is not { Loaded: true } p) return;
-        var menu = NewMenu();
-        foreach (var t in p.Tracks.Where(t => t.Type == "audio"))
-            Add(menu, TrackName(t), () => p.SetAudioTrack(t.Id), t.Id == p.AudioTrackId);
-        menu.Items.Add(new Separator());
-        Add(menu, "系统默认设备", () => p.SetAudioDevice("auto"), p.AudioDevice == "auto");
-        foreach (var device in p.AudioDevices.Where(d => d.Name != "auto"))
-            Add(menu, device.Description, () => p.SetAudioDevice(device.Name), device.Name == p.AudioDevice);
-        Popup(sender, menu);
-    }
-
     private void Captions(object sender, RoutedEventArgs e)
     {
-        if (_mpv is not { Loaded: true } p) return;
-        Popup(sender, SubtitleMenu(p));
+        if (_mpv is { Loaded: true } p) Popup(sender, SubtitleMenu(p));
     }
 
     private ContextMenu SubtitleMenu(MpvPlayer? p)
     {
         var menu = NewMenu();
-        Add(menu, "添加字幕文件…", () => Pick(true));
-        Add(menu, "关闭字幕", () => p?.SetSubtitleTrack(null), p?.SubtitleTrackId == null);
-        if (p != null)
-            foreach (var t in p.Tracks.Where(t => t.Type == "sub"))
-                Add(menu, TrackName(t), () => p.SetSubtitleTrack(t.Id), p.SubtitleTrackId == t.Id);
-        menu.Items.Add(new Separator());
-        Add(menu, "提前 0.1 秒", () => p?.SetSubtitleDelay(p.SubtitleDelay - .1));
-        Add(menu, "延后 0.1 秒", () => p?.SetSubtitleDelay(p.SubtitleDelay + .1));
-        Add(menu, $"重置延迟  ({p?.SubtitleDelay ?? 0:0.0} 秒)", () => p?.SetSubtitleDelay(0));
+        AddTracks(menu, p);
         return menu;
     }
 
-    private void ChooseSpeed(object sender, RoutedEventArgs e)
+    private void AddTracks(ItemsControl parent, MpvPlayer? p)
     {
-        if (_mpv is not { Loaded: true } p) return;
-        var menu = NewMenu();
-        foreach (double v in new[]{ .5, .75, 1, 1.25, 1.5, 1.75, 2, 3 })
-            Add(menu, $"{v:0.##}×", () => p.SetSpeed(v), v == p.Speed);
-        Popup(sender, menu);
+        Choice(parent, "字幕", null).FontSize = 12;
+        Choice(parent, "关", () => p?.SetSubtitleTrack(null), p?.SubtitleTrackId == null);
+        if (p != null)
+            foreach (var t in p.Tracks.Where(t => t.Type == "sub"))
+                Choice(parent, TrackName(t), () => p.SetSubtitleTrack(t.Id), p.SubtitleTrackId == t.Id);
+        Choice(parent, "选择字幕文件", () => Pick(true));
+        var styles = Add(parent, "字幕样式");
+        for (var i = 0; i < CaptionStyles.Length; ++i)
+        {
+            var index = i;
+            Choice(styles, CaptionStyles[i], () =>
+            {
+                _subtitleStyle = index;
+                p?.SetSubtitleStyle(index);
+            }, _subtitleStyle == i);
+        }
+        styles.Items.Add(new Separator());
+        Add(styles, "字幕设置", () =>
+        {
+            try { Process.Start(new ProcessStartInfo("ms-settings:easeofaccess-closedcaptioning") { UseShellExecute = true }); }
+            catch (Exception) { ShowMessage("无法打开 Windows 字幕设置。"); }
+        });
+        Choice(parent, "音频", null).FontSize = 12;
+        if (p != null && p.Tracks.Any(t => t.Type == "audio"))
+        {
+            foreach (var t in p.Tracks.Where(t => t.Type == "audio"))
+                Choice(parent, TrackName(t), () => p.SetAudioTrack(t.Id), p.AudioTrackId == t.Id);
+        }
+        else Choice(parent, "无可用音频", null);
+    }
+
+    private void AdditionalOptions(MenuItem parent, MpvPlayer p)
+    {
+        var devices = Add(parent, "音频设备");
+        Choice(devices, "系统默认设备", () => p.SetAudioDevice("auto"), p.AudioDevice == "auto");
+        foreach (var device in p.AudioDevices.Where(d => d.Name != "auto"))
+            Choice(devices, device.Description.Length > 0 ? device.Description : device.Name,
+                () => p.SetAudioDevice(device.Name), device.Name == p.AudioDevice);
+        var delay = Add(parent, "字幕延迟");
+        Add(delay, "提前 0.1 秒", () => p.SetSubtitleDelay(p.SubtitleDelay - .1));
+        Add(delay, "延后 0.1 秒", () => p.SetSubtitleDelay(p.SubtitleDelay + .1));
+        Add(delay, $"重置延迟  ({p.SubtitleDelay:0.0} 秒)", () => p.SetSubtitleDelay(0));
+        var speeds = Add(parent, "更多速度");
+        foreach (double speed in new[] { .75, 1.25, 1.75, 3 })
+            Choice(speeds, $"{speed:0.##} ×", () => p.SetSpeed(speed), speed == p.Speed);
+        Add(parent, "停止", () => StopPlayback(), icon: "\uE71A");
+        parent.Items.Add(new Separator());
     }
 
     private static string AudioInfo(MpvPlayer p) =>
         $"{p.AudioCodec.ToUpperInvariant()}   {p.AudioChannels}   {p.SampleRate / 1000d:0.##} kHz";
 
+    private void Properties(MpvPlayer p) => MessageBox.Show(this,
+        (p.Width == 0 ? "" : $"{p.Width} × {p.Height}   {p.VideoCodec}   {p.VideoTransfer}   硬解 {p.HardwareDecoder}\n")
+        + AudioInfo(p), "属性");
+
+    private void ToggleFill(MpvPlayer p)
+    {
+        _fill = !_fill;
+        p.SetZoomToFill(_fill);
+    }
+
     private void More(object sender, RoutedEventArgs e)
     {
         var menu = NewMenu();
-        Add(menu, "打开文件…", () => Pick(false));
-        Add(menu, "打开 URL…", OpenUrl);
-        Add(menu, "播放队列", () => Navigate("播放队列"));
+        ItemsControl tools = menu;
         if (_mpv is { Loaded: true } p)
         {
+            Add(menu, "属性", () => Properties(p), "Ctrl+I", "\uE946");
             menu.Items.Add(new Separator());
-            Add(menu, "播放速度", () => ChooseSpeed(sender, e));
-            Add(menu, "音轨和音频设备", () => Audio(sender, e));
-            Add(menu, "字幕", () => Captions(sender, e));
-            Add(menu, "均衡器", Equalizer);
-            if (p.Width > 0) Add(menu, "视频设置", VideoSettings);
-            Add(menu, "属性", () => MessageBox.Show(this,
-                (p.Width == 0 ? "" : $"{p.Width} × {p.Height}   {p.VideoCodec}   {p.VideoTransfer}   硬解 {p.HardwareDecoder}\n")
-                + AudioInfo(p), "媒体信息"));
-            Add(menu, "停止", () => StopPlayback());
+            Add(menu, "均衡器", Equalizer, "Ctrl+Shift+E", "\uF4C3");
+            var speeds = Add(menu, "速度", icon: "\uEC57");
+            foreach (var speed in Speeds)
+                Choice(speeds, $"{speed.Value:0.##} ×", () => p.SetSpeed(speed.Value),
+                    speed.Value == p.Speed, $"Ctrl+Shift+{speed.Key}");
+            var video = Add(menu, "视频设置", icon: "\uE8B2");
+            video.IsEnabled = p.Width > 0;
+            Add(video, "旋转视频", RotateVideo, "Ctrl+Shift+R", "\uE7AD");
+            Add(video, "缩放填充", () => ToggleFill(p), "Ctrl+Shift+Z", "\uE9A6").IsChecked = _fill;
+            Add(video, "视频增强功能", VideoSettings, "Ctrl+Shift+V", "\uE790");
+            if (SkipBack.Visibility != Visible)
+            {
+                Add(menu, "后退 10 秒", () => Seek.Value -= 10, "Ctrl+Left");
+                Add(menu, "前进 30 秒", () => Seek.Value += 30, "Ctrl+Right");
+            }
+            if (Sub.Visibility != Visible)
+                AddTracks(Add(menu, "字幕和音频", icon: "\uED1E"), p);
+            menu.Items.Add(new Separator());
+            var other = Add(menu, "更多选项");
+            AdditionalOptions(other, p);
+            tools = other;
         }
-        menu.Items.Add(new Separator());
-        Add(menu, "设置", () => Navigate("设置"));
+        Add(tools, "打开文件…", () => Pick(false), "Ctrl+O", "\uE8E5");
+        Add(tools, "打开文件夹…", OpenFolder, icon: "\uE8B7");
+        Add(tools, "打开 URL…", OpenUrl, icon: "\uE71B");
+        Add(tools, "播放队列", () => Navigate("播放队列"), icon: "\uEA37");
+        Add(tools, "设置", () => Navigate("设置"), icon: "\uE713");
         Popup(sender, menu);
     }
 

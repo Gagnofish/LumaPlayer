@@ -49,7 +49,7 @@ internal sealed partial class PlayerWindow
     private bool _updating, _muted, _random, _overControls;
     private int _loop;
     private string _playAction = "播放";
-    private long _seekDue, _holdSeekUntil, _collapseAt;
+    private long _seekDue, _holdSeekUntil;
     private System.Drawing.Point _cursor;
     private StackPanel _center = null!, _right = null!;
 
@@ -132,7 +132,7 @@ internal sealed partial class PlayerWindow
         _previous = ButtonOf(TransportIcon(FluentPaths.Previous, "\uE892"), "上一个", () => Advance(-1));
         _next = ButtonOf(TransportIcon(FluentPaths.Next, "\uE893"), "下一个", () => Advance(1));
         _backTen = ButtonOf(TransportIcon(FluentPaths.Back10, "\uED3C"), "后退 10 秒", () => Jump(-10));
-        _forwardThirty = ButtonOf(TransportIcon(FluentPaths.Forward30, "\uED3D"), "前进 30 秒", () => Jump(30));
+        _forwardThirty = ButtonOf(TransportIcon(FluentPaths.Forward30, "\uED3D"), "快进 30 秒", () => Jump(30));
         _repeat = ButtonOf(_repeatIcon, "重复播放已关闭", CycleRepeat);
         _playCore.Child = _playIcon;
         _ring.Child = _playCore;
@@ -145,10 +145,10 @@ internal sealed partial class PlayerWindow
         const string captions = "M2 0H14Q16 0 16 2V10Q16 12 14 12H2Q0 12 0 10V2Q0 0 2 0Z " +
             "M2 1Q1 1 1 2V10Q1 11 2 11H14Q15 11 15 10V2Q15 1 14 1Z " +
             "M2 7H9V8H2Z M10 7H14V8H10Z M2 9H6V10H2Z M7 9H14V10H7Z";
-        _caption = ButtonOf(TransportIcon(captions, "\uED1F", 16, 12), "字幕和音轨", () => { });
+        _caption = ButtonOf(TransportIcon(captions, "\uED1F", 16, 12), "语言和字幕", () => { });
         _volumeButton = ButtonOf(_muteIcon, "音量", () => { });
         _screen = ButtonOf(_fullIcon, "全屏  F11", ToggleFullScreen);
-        _compact = ButtonOf(_miniIcon, "迷你播放器", MiniMode);
+        _compact = ButtonOf(_miniIcon, "最小播放器", MiniMode);
         _more = Tool("\uE712", "更多选项", () => { });
         _right = Row(8, _caption, _volumeButton, _screen, _compact, _more);
         foreach (var control in _right.Children.Concat(_center.Children).OfType<Button>())
@@ -162,18 +162,11 @@ internal sealed partial class PlayerWindow
         {
             Content = Row(8, Tool("\uE74F", "切换静音  M", Mute), _volume), Placement = FlyoutPlacementMode.Top
         });
-        var more = new MenuFlyout();
-        MoreCommands(more);
-        more.Opening += (_, _) => MoreCommands(more);
-        InstallFlyout(_more, more);
-        InstallFlyout(_caption, new MenuFlyout
-        {
-            Items =
-            {
-                Menu("字幕", () => Toggle(PanelKind.Subs), "\uE8BA"),
-                Menu("音轨和输出设备", () => Toggle(PanelKind.Audio), "\uE767")
-            }
-        });
+        InstallFlyout(_more, DynamicMenu(menu => MoreCommands(menu, false)));
+        InstallFlyout(_caption, DynamicMenu(menu => CaptionCommands(menu.Items)));
+        var context = DynamicMenu(menu => MoreCommands(menu, true));
+        TrackPopup(context);
+        _stage.ContextFlyout = context;
 
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_seek, "定位");
         _seek.ThumbToolTipValueConverter = new SeekTime();
@@ -204,6 +197,13 @@ internal sealed partial class PlayerWindow
         _transport.PointerExited += (_, _) => _overControls = false;
         _titleBar.PointerEntered += (_, _) => _overControls = true;
         _titleBar.PointerExited += (_, _) => _overControls = false;
+        _transport.RenderTransform = _footerSlide;
+        _titleBar.RenderTransform = _headerSlide;
+        _root.AddHandler(UIElement.PointerMovedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, args) =>
+        {
+            if (_playingView && args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse)
+                RevealControls();
+        }), true);
         IdleTransport();
     }
 
@@ -216,37 +216,6 @@ internal sealed partial class PlayerWindow
         flyout.Closed += (_, _) => { _flyouts[button] = false; RevealControls(); };
     }
 
-    private void MoreCommands(MenuFlyout menu)
-    {
-        menu.Items.Clear();
-        menu.Items.Add(Menu("打开文件", () => Pick(), "\uE838"));
-        menu.Items.Add(Menu("播放队列", () => Navigate(Location.Queue), "\uEA37"));
-        if (CurrentFile is { } file)
-        {
-            if (!_playingView) menu.Items.Add(Menu("正在播放", () => ShowVideo(true), "\uE768"));
-            if (!MpvPlayer.IsWebMedia(file)) menu.Items.Add(PlaylistMenu(file));
-            menu.Items.Add(new MenuFlyoutSeparator());
-            menu.Items.Add(Menu("播放速度", () => Toggle(PanelKind.Speed), "\uEC57"));
-            menu.Items.Add(Menu("均衡器", () => Toggle(PanelKind.Equalizer), "\uF4C3"));
-            if (_player?.Width > 0) menu.Items.Add(Menu("视频设置", () => Toggle(PanelKind.Video), "\uE8B2"));
-            if (_caption.Visibility == Collapsed)
-            {
-                menu.Items.Add(Menu("字幕", () => Toggle(PanelKind.Subs), "\uE8BA"));
-                menu.Items.Add(Menu("音轨和输出设备", () => Toggle(PanelKind.Audio), "\uE767"));
-            }
-            if (_volumeButton.Visibility == Collapsed) menu.Items.Add(Menu("切换静音", Mute, "\uE74F"));
-            if (_screen.Visibility == Collapsed) menu.Items.Add(Menu("全屏", ToggleFullScreen, "\uE740"));
-            if (_compact.Visibility == Collapsed) menu.Items.Add(Menu("迷你播放器", MiniMode, "\uE93A"));
-            if (_shuffle.Visibility == Collapsed) menu.Items.Add(Menu("随机播放", Shuffle, "\uE8B1"));
-            if (_repeat.Visibility == Collapsed) menu.Items.Add(Menu("重复播放", CycleRepeat, "\uE8EE"));
-            menu.Items.Add(Menu("媒体信息", () => Toggle(PanelKind.Info), "\uE946"));
-            if (!MpvPlayer.IsWebMedia(file)) menu.Items.Add(Menu("属性", () => Properties(file)));
-            menu.Items.Add(Menu("停止", StopPlayback, "\uE71A"));
-        }
-        menu.Items.Add(new MenuFlyoutSeparator());
-        menu.Items.Add(Menu("设置", () => Navigate(Location.Settings), "\uE713"));
-    }
-
     private void FitTransport()
     {
         var width = _root.ActualWidth;
@@ -257,7 +226,7 @@ internal sealed partial class PlayerWindow
         _nowButton.Visibility = VisibleIf(active && width >= 680 && !_mini);
         _shuffle.Visibility = _repeat.Visibility = VisibleIf(width >= 620);
         _previous.Visibility = _next.Visibility = VisibleIf(width >= 390);
-        _backTen.Visibility = _forwardThirty.Visibility = VisibleIf(active && width >= 740);
+        _backTen.Visibility = _forwardThirty.Visibility = VisibleIf(active && _playingView && width >= 740);
         var tight = _playingView && width < 1000;
         _play.Margin = new(tight ? -3 : 0, 0, tight ? -3 : 0, 0);
         _backTen.Margin = _forwardThirty.Margin = new(tight ? -4 : 0, 0, tight ? -4 : 0, 0);
@@ -469,21 +438,25 @@ internal sealed partial class PlayerWindow
             AppWindow.SetPresenter(_mini ? AppWindowPresenterKind.Default : AppWindowPresenterKind.CompactOverlay);
             _mini = !_mini;
             _miniIcon.Glyph = _mini ? "\uEE47" : "\uEE49";
-            Label(_compact, _mini ? "退出迷你播放器" : "迷你播放器");
+            Label(_compact, _mini ? "退出最小播放器" : "最小播放器");
         }
-        catch (Exception) { Notify("此设备不支持迷你播放器。", true); }
+        catch (Exception) { Notify("此设备不支持最小播放器。", true); }
         FitTransport();
     }
 
     [DllImport("user32")]
     private static extern bool GetCursorPos(out System.Drawing.Point point);
 
-    private bool _captionHidden, _seeking, _activeWindow = true;
+    private bool _captionHidden, _seeking;
+
+    private readonly ChromeMotion _motion = new();
+    private readonly TranslateTransform _footerSlide = new(), _headerSlide = new();
+    private bool _renderingChrome;
 
     private void RevealControls()
     {
-        _hideControlsAt = Environment.TickCount64 + 2700;
-        _collapseAt = 0;
+        if (_closing) return;
+        _hideControlsAt = Environment.TickCount64 + 3000;
         if (_captionHidden)
         {
             try
@@ -491,16 +464,61 @@ internal sealed partial class PlayerWindow
                 AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Standard;
                 _captionHidden = false;
             }
-            catch (Exception) { /* Retry when the window's presenter finishes changing. */ }
+            catch (Exception) { /* Retry when the presenter finishes changing. */ }
         }
         _titleBar.Visibility = _full ? Collapsed : Visibility.Visible;
-        _transport.Visibility = Visibility.Visible;
-        _titleBar.Opacity = _transport.Opacity = 1;
+        if (!_motion.Visible || (!_playingView && _motion.Running)) AnimateChrome(true);
+    }
+
+    private void AnimateChrome(bool visible)
+    {
+        // Keep both rows measured. An opacity or transform change must never
+        // result in a second layout pass that changes the video aspect ratio.
+        _motion.Target(visible, Environment.TickCount64, _playingView && _accessibility.AnimationsEnabled);
+        _transport.IsHitTestVisible = _titleBar.IsHitTestVisible = visible;
+        if (!_motion.Running) { DrawChrome(); return; }
+        if (_renderingChrome) return;
+        _renderingChrome = true;
+        CompositionTarget.Rendering += RenderChrome;
+    }
+
+    private void RenderChrome(object? sender, object args)
+    {
+        _motion.Tick(Environment.TickCount64);
+        DrawChrome();
+    }
+
+    private void StopChromeAnimation()
+    {
+        if (!_renderingChrome) return;
+        CompositionTarget.Rendering -= RenderChrome;
+        _renderingChrome = false;
+    }
+
+    private void DrawChrome()
+    {
+        if (!_motion.Running) StopChromeAnimation();
+        var level = _motion.Level;
+        if (level == 0 && !_full && !_captionHidden)
+        {
+            try
+            {
+                AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Collapsed;
+                _captionHidden = AppWindow.TitleBar.PreferredHeightOption == TitleBarHeightOption.Collapsed;
+            }
+            catch (Exception) { _captionHidden = false; }
+        }
+        _footerSlide.Y = _transport.Height * (1 - level);
+        _headerSlide.Y = -_titleBar.Height * (1 - level);
+        _titleBar.Opacity = _transport.Opacity = level;
+        MoveVideo();
     }
 
     private void UpdateChrome(long now)
     {
         if (!_playingView) return;
+        // Native video and system caption buttons may consume pointer messages
+        // before the XAML root receives them.
         if (GetCursorPos(out var point) && _cursor != point)
         {
             _cursor = point;
@@ -510,36 +528,15 @@ internal sealed partial class PlayerWindow
                 point.Y >= origin.Y && point.Y < origin.Y + size.Height)
                 RevealControls();
         }
-        if (_selected != PanelKind.None || _overControls || _notice.IsOpen || !_activeWindow || _seeking ||
-            _picking || _flyouts.ContainsValue(true) || _seek.PointerCaptures is { Count: > 0 } ||
+        if (_selected != PanelKind.None || _overControls || _notice.IsOpen || _seeking ||
+            _picking || _modal || _flyouts.ContainsValue(true) || _otherFlyouts > 0 ||
+            _seek.PointerCaptures is { Count: > 0 } ||
             _player is not { Loaded: true, Paused: false, Ended: false, Width: > 0, Height: > 0 })
         {
-            if (_collapseAt != 0 || _transport.Visibility == Collapsed) RevealControls();
+            if (!_motion.Visible) RevealControls();
+            _hideControlsAt = now + 3000;
             return;
         }
-        if (_collapseAt > 0 && now >= _collapseAt)
-        {
-            _collapseAt = 0;
-            _transport.Visibility = Collapsed;
-            // The native caption buttons occupy a different window layer from mpv.
-            // Only reclaim that row when Windows also hides its caption controls.
-            if (!_full)
-            {
-                try
-                {
-                    AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Collapsed;
-                    _captionHidden = AppWindow.TitleBar.PreferredHeightOption == TitleBarHeightOption.Collapsed;
-                }
-                catch (Exception) { _captionHidden = false; }
-            }
-            if (_full || _captionHidden) _titleBar.Visibility = Collapsed;
-            else _titleBar.Opacity = 1;
-        }
-        if (_transport.Visibility == Collapsed || _collapseAt > 0 || now < _hideControlsAt) return;
-        var fade = _accessibility.AnimationsEnabled ? 167 : 0;
-        _titleBar.OpacityTransition = fade == 0 ? null : new ScalarTransition { Duration = TimeSpan.FromMilliseconds(fade) };
-        _transport.OpacityTransition = fade == 0 ? null : new ScalarTransition { Duration = TimeSpan.FromMilliseconds(fade) };
-        _titleBar.Opacity = _transport.Opacity = 0;
-        _collapseAt = now + fade;
+        if (_motion.Visible && now >= _hideControlsAt) AnimateChrome(false);
     }
 }

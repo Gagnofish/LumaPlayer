@@ -12,7 +12,7 @@ internal sealed partial class PlayerWindow
     private static readonly string[] SubtitleTypes = [".srt", ".ass", ".ssa", ".vtt", ".sub", ".sup", ".idx", ".smi", ".lrc"];
     private static bool IsSubtitle(string path) => !MpvPlayer.IsWebMedia(path) && SubtitleTypes.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
 
-    private async void Pick(bool subtitles = false, bool append = false)
+    private async void Pick(bool subtitles = false, bool append = false, bool forceQueue = false)
     {
         if (_picking || _closing) return;
         _picking = true;
@@ -29,7 +29,7 @@ internal sealed partial class PlayerWindow
             else picker.FileTypeFilter.Add("*");
             var files = await picker.PickMultipleFilesAsync();
             if (files.Count == 0) return;
-            if (append) Append(files.Select(f => f.Path), playlist: _page == Location.Playlist);
+            if (append) Append(files.Select(f => f.Path), playlist: !forceQueue && _page == Location.Playlist);
             else Accept(files.Select(f => f.Path));
         }
         catch (Exception e) { Notify($"无法选择文件。{e.Message}", true); }
@@ -62,7 +62,7 @@ internal sealed partial class PlayerWindow
         _stage.Tapped += (_, args) =>
         {
             if (args.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Touch || !_playingView) return;
-            if (_transport.Visibility == Collapsed || _collapseAt != 0) RevealControls();
+            if (!_motion.Visible) RevealControls();
             else if (_player is { Paused: false, Width: > 0 }) _hideControlsAt = 0;
         };
         _stage.DoubleTapped += (_, args) =>
@@ -77,15 +77,38 @@ internal sealed partial class PlayerWindow
             args.Handled = true;
         };
 
-        AddKey(VirtualKey.B, Back, ctrl: true);
+        AddKey(VirtualKey.Left, Back, alt: true);
         AddKey(VirtualKey.O, () => Pick(), ctrl: true);
+        AddKey(VirtualKey.O, () => PickFolder(play: true), ctrl: true, shift: true);
+        AddKey(VirtualKey.U, () => OpenUrl(false), ctrl: true);
+        AddKey(VirtualKey.I, () => Pick(append: true, forceQueue: true), ctrl: true, shift: true);
+        AddKey(VirtualKey.D, () => PickFolder(append: true), ctrl: true, shift: true);
+        AddKey(VirtualKey.U, () => OpenUrl(true), ctrl: true, shift: true);
         AddKey(VirtualKey.Escape, () =>
         {
             if (_selected != PanelKind.None) OpenPanel(PanelKind.None);
             else if (_full) SetFullScreen(false);
             else if (_mini) MiniMode();
         });
-        AddKey(VirtualKey.L, () => Navigate(Location.Queue), ctrl: true);
+        AddKey(VirtualKey.Q, () => Navigate(Location.Queue), ctrl: true);
+        void Control(VirtualKey key, Action action, bool shift = false) =>
+            AddKey(key, action, ctrl: true, inPlayback: true, shift: shift);
+        Control(VirtualKey.I, CurrentProperties);
+        Control(VirtualKey.B, () => Advance(-1));
+        Control(VirtualKey.F, () => Advance(1));
+        Control(VirtualKey.Left, () => Jump(-10));
+        Control(VirtualKey.Right, () => Jump(30));
+        Control(VirtualKey.H, Shuffle);
+        Control(VirtualKey.T, CycleRepeat);
+        Control(VirtualKey.P, PlayPause);
+        Control(VirtualKey.K, CastToDevice);
+        Control(VirtualKey.M, MiniMode);
+        Control(VirtualKey.L, ShowCaptions);
+        Control(VirtualKey.E, Equalizer, true);
+        Control(VirtualKey.V, VideoEnhancements, true);
+        Control(VirtualKey.R, () => { if (_player?.Width > 0) RotateVideo(); }, true);
+        Control(VirtualKey.Z, () => { if (_player?.Width > 0) ToggleFill(); }, true);
+        foreach (var (rate, key) in Speeds) Control(key, () => _player?.SetSpeed(rate), true);
         AddKey(VirtualKey.Space, PlayPause, inPlayback: true);
         AddKey(VirtualKey.F11, ToggleFullScreen, inPlayback: true);
         AddKey(VirtualKey.F, ToggleFullScreen, inPlayback: true);
@@ -98,16 +121,17 @@ internal sealed partial class PlayerWindow
         AddKey(VirtualKey.Down, () => SetVolume(_volume.Value - 5), inPlayback: true);
     }
 
-    private void AddKey(VirtualKey key, Action action, bool ctrl = false, bool inPlayback = false)
+    private void AddKey(VirtualKey key, Action action, bool ctrl = false, bool inPlayback = false, bool shift = false, bool alt = false)
     {
         var accelerator = new KeyboardAccelerator
         {
-            Key = key, Modifiers = ctrl ? VirtualKeyModifiers.Control : VirtualKeyModifiers.None
+            Key = key, Modifiers = (ctrl ? VirtualKeyModifiers.Control : 0) |
+                (shift ? VirtualKeyModifiers.Shift : 0) | (alt ? VirtualKeyModifiers.Menu : 0)
         };
         accelerator.Invoked += (_, args) =>
         {
             if (_closing || _picking || _installing || (inPlayback && CurrentFile == null)) return;
-            if (!ctrl && FocusManager.GetFocusedElement(_root.XamlRoot) is TextBox or AutoSuggestBox) return;
+            if (FocusManager.GetFocusedElement(_root.XamlRoot) is TextBox or AutoSuggestBox && (inPlayback || !ctrl)) return;
             args.Handled = true;
             action();
         };

@@ -84,13 +84,17 @@ try
     player.Seek(2.5);
     Expect("absolute seek in a decimal-comma locale", () => Math.Abs(player.Position - 2.5) < 0.2);
     player.SetEqualizer([2, 3, -4, 0, 1, 5, 2, 1, -1]);
+    player.SetZoomToFill(true);
     player.SetVideo(90, 1.25, -1, 15, 2);
     player.SetVolume(31);
     Expect("apply equalizer and video adjustments before volume change", () => player.Volume == 31);
     player.SetEqualizer(new int[9]);
+    player.SetZoomToFill(false);
     player.SetVideo(0, 1, 0, 0, 0);
     player.SetVolume(30);
     player.SetMuted(true);
+    player.SetSpeed(.25);
+    Expect("quarter speed", () => player.Speed == .25);
     player.SetSpeed(1.5);
     Expect("speed, mute and volume", () => player.Muted && player.Volume == 30 && player.Speed == 1.5);
     var aac = player.Tracks.Single(t => t.Type == "audio" && t.Codec == "aac");
@@ -98,6 +102,7 @@ try
     Expect("switch to AAC", () => player.AudioTrackId == aac.Id && player.AudioCodec == "aac");
     var embedded = player.Tracks.Single(t => t.Type == "sub");
     player.SetSubtitleTrack(embedded.Id);
+    foreach (int style in new[] { 1, 2, 3, 4, 0 }) player.SetSubtitleStyle(style);
     player.SetSubtitleDelay(-0.25);
     Expect("select embedded subtitle and offset", () => player.SubtitleTrackId == embedded.Id && player.SubtitleDelay == -0.25);
     player.SetSubtitleTrack(null);

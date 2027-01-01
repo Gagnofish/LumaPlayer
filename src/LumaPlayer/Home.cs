@@ -93,14 +93,7 @@ internal sealed partial class PlayerWindow
         {
             Content = Row(8, Icon("\uE838", 12), Text("打开文件")), HorizontalAlignment = H.Left,
             Background = Accent, Foreground = Ink, Width = 134, Height = 30, Padding = new(9, 3, 9, 4),
-            Flyout = new MenuFlyout
-            {
-                Items =
-                {
-                    Menu("打开文件夹", () => PickFolder(play: true), "\uE8B7"),
-                    Menu("打开 URL", OpenUrl, "\uE71B")
-                }
-            }
+            Flyout = OpenCommands(queue: false)
         };
         foreach (var state in new[] { "", "PointerOver", "Pressed" })
         {
@@ -121,7 +114,7 @@ internal sealed partial class PlayerWindow
         Navigate(Location.Home);
     }
 
-    private void Navigate(Location target, string? detail = null, bool remember = true)
+    private void Navigate(Location target, string? detail = null, bool remember = true, string? group = null)
     {
         if (target == Location.Playlist && (detail == null || !_library.Playlists.ContainsKey(detail)))
         {
@@ -131,6 +124,7 @@ internal sealed partial class PlayerWindow
         var changed = _page != target || _detail != detail;
         if (remember && changed) _trail.Push((_page, _detail));
         if (changed) { _pageStart = 0; _group = null; }
+        if (group != null) { _group = group; _pageStart = 0; }
         _page = target;
         _detail = detail;
         if (target != Location.Results) _search.Text = "";

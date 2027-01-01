@@ -19,6 +19,7 @@
   <ItemGroup>
     <ProjectReference Include="../Luma.Core/Luma.Core.csproj" />
     <Compile Include="../Shared/FluentPaths.cs" Link="FluentPaths.cs" />
+    <Compile Include="../LumaPlayer/VideoLayout.cs" Link="VideoLayout.cs" />
     <EmbeddedResource Include="../../tools/licenses/*/*;../../docs/libmpv.md" LogicalName="Notices.%(Filename)%(Extension)" />
     <Resource Include="Fonts/LumaFallback.otf" />
     <Resource Include="../LumaPlayer/Assets/Mark.png;../LumaPlayer/Assets/Welcome.png" Link="Assets/%(Filename)%(Extension)"/>

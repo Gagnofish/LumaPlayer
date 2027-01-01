@@ -167,12 +167,25 @@ public sealed class MpvPlayer : IDisposable, IAsyncDisposable
     public void SetVolume(double volume) => Send(Request.Control, "set", "volume", Number(Math.Clamp(volume, 0, 100)));
     public void SetMuted(bool muted) => Send(Request.Control, "set", "mute", muted ? "yes" : "no");
     public void SetSpeed(double speed) => Send(Request.Control, "set", "speed", Number(speed));
+    public void SetZoomToFill(bool enabled) => Send(Request.Control, "set", "panscan", enabled ? "1" : "0");
+    public void SetSubtitleStyle(int style)
+    {
+        if (style is < 0 or > 4) throw new ArgumentOutOfRangeException(nameof(style));
+        Send(Request.Control, "set", "sub-color", style == 4 ? "#FFFF00" : "#FFFFFF");
+        Send(Request.Control, "set", "sub-back-color", style switch
+        {
+            1 => "#FF000000", 4 => "#FF0000FF", _ => "#00000000"
+        });
+        Send(Request.Control, "set", "sub-font", style == 2 ? "Segoe UI Semibold" : "sans-serif");
+        Send(Request.Control, "set", "sub-font-size", style switch { 2 => "31", 3 => "75", _ => "55" });
+    }
+
     public void SetSubtitleDelay(double seconds) => Send(Request.Control, "set", "sub-delay", Number(seconds));
     public void SetAudioTrack(int id) => Send(Request.AudioTrack, "set", "aid", Number(id));
     public void SetSubtitleTrack(int? id) => Send(Request.SubtitleTrack, "set", "sid", id.HasValue ? Number(id.Value) : "no");
     public void SetAudioDevice(string name) => Send(Request.Device, "set", "audio-device", name);
 
-    public static IReadOnlyList<int> EqualizerBands { get; } = Array.AsReadOnly<int>([32, 64, 125, 250, 500, 1000, 2000, 4000, 8000]);
+    public static IReadOnlyList<int> EqualizerBands { get; } = Array.AsReadOnly<int>([62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]);
 
     public void SetEqualizer(IReadOnlyList<int> gains)
     {
@@ -183,7 +196,7 @@ public sealed class MpvPlayer : IDisposable, IAsyncDisposable
         Send(Request.Control, "set", "af", string.Join(",", filters));
     }
 
-    public void SetVideo(int rotation, double zoom, int brightness, int contrast, int saturation)
+    public void SetVideo(int rotation, double zoom, int brightness, int contrast, int saturation, int hue = 0)
     {
         if (rotation is not (0 or 90 or 180 or 270)) throw new ArgumentOutOfRangeException(nameof(rotation));
         if (!double.IsFinite(zoom) || zoom is < 0.25 or > 4) throw new ArgumentOutOfRangeException(nameof(zoom));
@@ -191,6 +204,7 @@ public sealed class MpvPlayer : IDisposable, IAsyncDisposable
         Send(Request.Control, "set", "video-zoom", Number(Math.Log2(zoom)));
         Send(Request.Control, "set", "brightness", Number(Math.Clamp(brightness, -100, 100)));
         Send(Request.Control, "set", "contrast", Number(Math.Clamp(contrast, -100, 100)));
+        Send(Request.Control, "set", "hue", Number(Math.Clamp(hue, -100, 100)));
         Send(Request.Control, "set", "saturation", Number(Math.Clamp(saturation, -100, 100)));
     }
 

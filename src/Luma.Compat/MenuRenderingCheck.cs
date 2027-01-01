@@ -1,4 +1,5 @@
 using Luma.Core;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -13,9 +14,10 @@ public partial class PlayerShell
     private async Task CheckMenuRenderingAsync()
     {
         await Dispatcher.InvokeAsync(UpdateLayout, DispatcherPriority.ContextIdle);
+        await CheckVideoClipAsync();
         var menu = SubtitleMenu(null);
         // The normal track row mixes a user label, a language and a codec.
-        Add(menu, "简体中文  ·  zh  ·  SRT 2", () => { });
+        Choice(menu, "简体中文  ·  zh  ·  SRT 2", () => { }, false);
         var previous = Sub.Visibility;
         try
         {
@@ -33,13 +35,58 @@ public partial class PlayerShell
         }
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private readonly record struct NativeRect(int Left, int Top, int Right, int Bottom);
+
+    [DllImport("user32")]
+    private static extern bool GetWindowRect(nint hwnd, out NativeRect rect);
+
+    [DllImport("user32")]
+    private static extern int GetWindowRgnBox(nint hwnd, out NativeRect rect);
+
+    // Exercise the actual HWND and layout in the existing Windows diagnostic.
+    // No decoder or test media is required and disabled animations are fine.
+    private async Task CheckVideoClipAsync()
+    {
+        using var host = new Surface { Focusable = false };
+        Video.Children.Add(host);
+        Video.Visibility = Visibility.Visible;
+        try
+        {
+            ArrangeChrome();
+            await Dispatcher.InvokeAsync(UpdateLayout, DispatcherPriority.ContextIdle);
+            if (!GetWindowRect(host.Handle, out var initial) || initial.Bottom <= initial.Top)
+                throw new InvalidOperationException("视频窗口不可用。");
+            int fullHeight = initial.Bottom - initial.Top;
+            foreach (double progress in new[] { 1, .5, 0, .25, 1 })
+            {
+                SetValue(ChromeProgressProperty, progress);
+                UpdateLayout();
+                if (!GetWindowRect(host.Handle, out var current) || current != initial)
+                    throw new InvalidOperationException("播放栏显隐时视频窗口大小或位置发生变化。");
+                var region = GetWindowRgnBox(host.Handle, out var bounds);
+                var bottom = region == 0 ? 0 : fullHeight - bounds.Bottom;
+                double expected = Controls.ActualHeight * progress * fullHeight / host.ActualHeight;
+                if (Math.Abs(bottom - expected) > 1)
+                    throw new InvalidOperationException("播放栏与视频窗口显示区域不一致。");
+            }
+        }
+        finally
+        {
+            SetValue(ChromeProgressProperty, 1d);
+            Video.Visibility = Visibility.Hidden;
+            Video.Children.Remove(host);
+        }
+    }
+
     private static void VerifyMenuGlyphs(ContextMenu menu)
     {
         if (!menu.IsOpen || !menu.IsVisible)
             throw new InvalidOperationException("字幕菜单未显示。");
 
         var entries = menu.Items.OfType<MenuItem>().ToArray();
-        if (!entries.Any(entry => entry.Header as string == "关闭字幕"))
+        if (!entries.Any(entry => entry.Header as string == "关" && entry.IsChecked) ||
+            !entries.Any(entry => entry.Header as string == "无可用音频" && !entry.IsEnabled))
             throw new InvalidOperationException("未找到字幕菜单中的中文选项。");
 
         foreach (var entry in entries)

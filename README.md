@@ -2,7 +2,9 @@
 
 Windows 11 x64 影音播放器。WinUI 3 主版本和独立 WPF 兼容版共用 libmpv 播放内核、媒体库、播放列表、主题和播放记录。LumaPlayer 是独立项目，不会替换系统自带的媒体播放器。
 
-0.2.3 调整了 WinUI 主程序的标题栏、搜索框、云母背景、欢迎页和播放栏。修复了播放与跳转图标的裁切，新增媒体库和播放列表的空页面，并将设置分组折叠。播放宽银幕视频时，如果上下黑边容得下控制栏，显隐控制栏会保持画面居中。更新时请解压到新文件夹，避免旧版本和新版本文件混用。
+0.2.4 修复了视频播放栏自动隐藏时画面瞬间变大的问题。标题栏和播放栏按同一进度滑动和淡入淡出，视频保持原来的位置和尺寸。更新时请完整解压到新文件夹，避免混用不同版本的文件。
+
+WinUI 版的播放菜单参照 Windows 11 媒体播放器 11.2610.16.0 中文界面，在 150% 显示缩放下核对。选择“…”可打开“速度”或“视频设置”子菜单。视频增强功能默认显示亮度和对比度，选中“显示高级选项”后可以调节饱和度和色调。使用“语言和字幕”可以选择音轨或外部字幕，展开“字幕样式”可选五种文本样式。位图字幕和带内嵌样式的字幕不一定受这些设置影响。
 
 两张图是布局设计稿，使用自绘插画和示例影片。实际效果受显示缩放、Windows 主题、显卡及系统动画设置影响。
 
@@ -57,10 +59,10 @@ Windows 11 x64 影音播放器。WinUI 3 主版本和独立 WPF 兼容版共用 
 
 - 按 **A** 在 FLAC 立体声和 AC-3 5.1 之间切换，或选择音频输出设备。第一条音轨每两秒在左右声道间轮换，第二条音轨依次测试左前、右前、中置、低频、左环绕、右环绕。普通双声道设备可能会把多声道信号混合输出，低频声道可能听不到。
 - 按 **S** 切换中文和英文声道提示，可关闭字幕、添加本地字幕，或以 0.1 秒为步长调整字幕延迟。提示同时列出两条音轨各自的当前声道。
-- 点击底部“…”的“媒体信息”或“属性”查看视频尺寸、编码、当前解码方式、音频采样率和片源色彩信息。PQ 或 HLG 描述片源，实际 HDR 输出还取决于 Windows 设置、显卡和显示器。
-- 播放到第 10 秒时从“…”选择“停止”。从“播放队列”右上角“添加文件”下拉菜单中的“最近播放”重新打开试播片，可以试用断点续播。
+- 右键视频，在“播放选项”中选择“媒体信息”查看视频尺寸、编码、当前解码方式、音频采样率和片源色彩信息。PQ 或 HLG 描述片源，实际 HDR 输出还取决于 Windows 设置、显卡和显示器。
+- 播放到第 10 秒时右键视频，选择“停止”。从“播放队列”页面的“最近播放”重新打开试播片，可以试用断点续播。
 
-## 操作
+## WinUI 版操作
 
 | 操作 | 按键 |
 | --- | --- |
@@ -71,7 +73,15 @@ Windows 11 x64 影音播放器。WinUI 3 主版本和独立 WPF 兼容版共用 
 | 静音或取消静音 | M |
 | 音轨和输出设备 | A |
 | 字幕选择、添加及同步 | S |
-| 播放队列 | Ctrl + L |
+| 语言和字幕 | Ctrl + L |
+| 播放队列 | Ctrl + Q |
+| 上一个或下一个 | Ctrl + B 或 Ctrl + F |
+| 后退 10 秒或快进 30 秒 | Ctrl + ← 或 Ctrl + → |
+| 0.25、0.5、1、1.5、2 倍速 | Ctrl + Shift + G、H、J、K、L |
+| 旋转视频、缩放填充、视频增强功能 | Ctrl + Shift + R、Z、V |
+| 均衡器 | Ctrl + Shift + E |
+| 最小播放器 | Ctrl + M |
+| 属性 | Ctrl + I |
 | 进入或退出全屏 | F11 或 F |
 | 收起侧栏或退出全屏 | Esc |
 
@@ -89,8 +99,9 @@ Windows 11 x64 影音播放器。WinUI 3 主版本和独立 WPF 兼容版共用 
 
 - 视频使用独立子窗口嵌入 D3D11 输出。选项侧栏与控制栏为视频窗口预留空间。硬解使用自动选择，具体格式可回退到软件解码。
 - WinUI 版接入系统媒体控制。兼容版使用 WPF 自绘标题栏、导航和置顶小窗，键盘控制、主题、弹出菜单和动画细节与 WinUI 版存在差别。
-- 参照微软发布的[媒体播放器介绍](https://blogs.windows.com/windows-insider/2021/11/16/new-media-player-for-windows-11-begins-rolling-out-to-windows-insiders/)、[页面切换](https://learn.microsoft.com/windows/apps/develop/motion/page-transitions)和[动画时序](https://learn.microsoft.com/windows/apps/design/motion/timing-and-easing)。尚未逐帧比较微软播放器的实际动效，也未完整实现其所有页面与功能。例如 [CD 播放和抓轨](https://blogs.windows.com/windows-insider/2022/07/13/camera-app-refresh-and-media-player-update-for-windows-insiders/)、在线艺术家背景图、应用内完整标签编辑仍未提供。
+- 参照微软发布的[媒体播放器介绍](https://blogs.windows.com/windows-insider/2021/11/16/new-media-player-for-windows-11-begins-rolling-out-to-windows-insiders/)、[页面切换](https://learn.microsoft.com/windows/apps/develop/motion/page-transitions)和[动画时序](https://learn.microsoft.com/windows/apps/design/motion/timing-and-easing)。参考实机进度条的位置和明暗变化估算动画时长与缓动曲线。系统动画关闭时会直接切换。并未逐项复刻微软播放器的所有界面与功能。例如 [CD 播放和抓轨](https://blogs.windows.com/windows-insider/2022/07/13/camera-app-refresh-and-media-player-update-for-windows-insiders/)、在线艺术家背景图、应用内完整标签编辑仍未提供。
 - 本地可在 Linux 交叉编译和执行无界面测试。仓库中的 GitHub Actions 工作流配置了 Windows 上的启动与退出检查。在托管运行器支持捕获窗口时，另保存两个首页截图供比较。HDR、硬件解码、实际音响输出及缩放仍需在目标设备上实测。
+- 视频控制栏覆盖画面边缘。静置约 3 秒后会露出完整画面。投放入口调用 Windows 无线显示器选择器，Clipchamp 入口需要安装支持该视频格式的 Clipchamp。均衡器曲线与字幕样式由本应用通过 mpv 设置。字幕设置入口可打开 Windows 设置，系统自定义样式不会自动导入 mpv。
 - [播放内核来源与许可](docs/libmpv.md)列出了所用二进制的校验值和源码链接。完整包附有同名说明及相应许可文件。对外发布前需核对第三方分发条款。
 
 - 播放控件复用 [Microsoft Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) 1.1.348 的六个 SVG 路径，采用 MIT 许可证。菜单优先使用系统界面字体，再回退到按 SIL OFL 1.1 分发的 Noto Sans CJK SC 界面字符子集。用户自定义轨道名如包含罕见字符，仍取决于系统安装的字体。完整许可分别位于 `licenses/fluent`、`licenses/fonts`，源码中位于 `tools/licenses`，兼容版可在设置中查看。
@@ -123,10 +134,10 @@ python tools/make-sample.py
 dotnet run -c Release --project tests/Luma.EngineTests -- --require-sample
 ```
 
-在已配置 libmpv 的 Windows 11 桌面中，可用 Windows PowerShell 运行 `.\tools\check-playback.ps1 -Folder .\解压目录`。脚本使用随包附带的测试片，静音验证暂停、恢复、片尾重播按钮及退出。此模式不向媒体库和最近播放中写入测试片。
+在已配置 libmpv 的 Windows 11 桌面中，可用 Windows PowerShell 运行 `.\tools\check-playback.ps1 -Folder .\解压目录`。脚本使用随包附带的测试片，静音验证暂停、恢复、片尾重播按钮及退出。此模式不向媒体库和最近播放中写入测试片。另可分别追加参数 `-CheckChrome Windowed` 与 `-CheckChrome FullScreen`，在窗口和全屏下测量 mpv 视频窗口的位置及大小、底栏隐藏和暂停后重新出现时的中间帧和稳定后的范围。等待时将鼠标停在画面中间。
 
 ## 发布维护
 
-每次推送到 `main` 或提出合并请求，工作流都会在 Windows 上构建，检查程序包，并实际启动两个入口。主分支成功时会保留可下载的测试包。正式发布时，先修改 `Directory.Build.props` 中的版本号并合入主分支。再为测试通过的提交创建同版本的轻量标签，如 `v0.2.3`，将标签推送到远端。工作流只在版本号匹配、全部测试及启动检查通过时创建 GitHub Release。
+每次推送到 `main` 或提出合并请求，工作流都会在 Windows 上构建，检查程序包，并实际启动两个入口。主分支成功时会保留可下载的测试包。正式发布时，先修改 `Directory.Build.props` 中的版本号并合入主分支。再为测试通过的提交创建同版本的轻量标签，如 `v0.2.4`，将标签推送到远端。工作流只在版本号匹配、全部测试及启动检查通过时创建 GitHub Release。
 
 本地打包使用 Python 3.11 或更新版本，先按上面的步骤发布两个程序并生成测试片，再运行 `python tools/package.py`。源码压缩包取自 Git 的 HEAD 提交。输出位于 `artifacts/release`。在 Windows 上可用 `pwsh -File tools/check-startup.ps1 -Archive artifacts/release/LumaPlayer-win-x64.zip` 检查刚解压的包。
