@@ -4,9 +4,15 @@ Luma Player 动态加载 libmpv。默认使用 [mpv 官方发布的 Windows x64 
 
 ## 首次播放
 
-公开发布的 Luma Player 压缩包不含 `libmpv-2.dll`。播放器优先加载 `LumaPlayer.exe` 同目录下的 `libmpv-2.dll`，其次查找本机已下载的内核。
+Luma Player 安装程序不含 `libmpv-2.dll`。播放器优先加载 `LumaPlayer.exe` 同目录下的 `libmpv-2.dll`，其次查找本机已下载的内核。
 
 如果没有找到内核，首次播放时会询问是否下载。确认后，播放器从 mpv 项目在 GitHub 的官方发布页下载压缩包，用 SHA-256 校验文件，并将内核保存到 `%LOCALAPPDATA%\LumaPlayer\Engines\0.42.0\`。安装完成后，播放本地文件无需联网，也无需安装独立的 mpv、FFmpeg 或解码包。
+
+## 内核更新
+
+“检查更新”从 `mpv-player/mpv` 的 GitHub Releases 查询正式版。更新只使用与版本号对应的 Windows x64 LGPL 版 libmpv。程序按 GitHub 的大小和 SHA-256 摘要验证下载文件，并检查 x64 DLL、客户端接口主版本 2 及许可文件。0.42.0 继续使用下表中的固定校验值。
+
+校验通过后，程序会将 DLL 和许可文件保存在 `%LOCALAPPDATA%\LumaPlayer\Engines\版本号`，再切换版本记录。新内核在下次启动时使用，旧版保留供加载失败时回退。已手动放在程序旁的 DLL 优先，更新不会替换它。下列离线步骤和校验值仅对应基础版本 0.42.0。
 
 ## 离线安装与替换
 
