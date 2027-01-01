@@ -34,8 +34,10 @@ internal sealed partial class PlayerWindow : Window
         Title = AppName;
         _hwnd = WindowNative.GetWindowHandle(this);
         ExtendsContentIntoTitleBar = true;
-        SystemBackdrop = new MicaBackdrop();
-        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Luma.ico"));
+        try { SystemBackdrop = new MicaBackdrop(); }
+        catch (Exception) { _root.Background = Brush(0xFF232331); _root.RequestedTheme = ElementTheme.Dark; }
+        try { AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Luma.ico")); }
+        catch (Exception) { StartupLog.Mark("保留默认窗口图标"); }
         var bounds = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
         double scale = GetDpiForWindow(_hwnd) / 96.0;
         var width = Math.Min((int)(1080 * scale), bounds.Width - 36);
@@ -103,6 +105,7 @@ internal sealed partial class PlayerWindow : Window
     private async void Ready(object sender, RoutedEventArgs args)
     {
         _root.Loaded -= Ready;
+        StartupLog.Mark("WinUI 窗口已加载");
         _root.XamlRoot.Changed += (_, _) => MoveVideo();
         UpdateLayout();
         _timer.Start();
@@ -116,6 +119,7 @@ internal sealed partial class PlayerWindow : Window
             _heroImage.Source = _audioImage.Source = art;
         }
         catch (Exception) { Notify("未能读取背景图片。请完整解压程序文件夹。", true); }
+        StartUpdateCheck();
     }
 
     private void UpdateLayout()
@@ -178,9 +182,43 @@ internal sealed partial class PlayerWindow : Window
         }
     }
 
-    private void Accept(IEnumerable<string> paths)
+    private readonly CancellationTokenSource _shutdownToken = new();
+    private bool _installing;
+
+    private async Task<bool> PrepareEngine()
     {
-        if (_closing) return;
+        if (_player != null) return true;
+        _installing = true;
+        try
+        {
+            if (!await MpvDistribution.VerifyAsync(_shutdownToken.Token))
+            {
+                if (StartupLog.Diagnostic || _closing) return false;
+                var prompt = new ContentDialog
+                {
+                    XamlRoot = _root.XamlRoot, Title = "准备播放内核",
+                    Content = "首次播放需要 libmpv 0.42.0。可以从 mpv 官方 GitHub 下载并校验约 54 MB 的内核，或将现有的 libmpv-2.dll 放在播放器旁边。",
+                    PrimaryButtonText = "下载并播放", CloseButtonText = "取消"
+                };
+                if (await prompt.ShowAsync() != ContentDialogResult.Primary || _closing) return false;
+                await MpvDistribution.InstallAsync(new Progress<int>(percent =>
+                {
+                    if (_installing && !_closing) Notify($"正在准备播放内核   {percent}%");
+                }), _shutdownToken.Token);
+            }
+            return !_closing && EnsureEngine();
+        }
+        catch (Exception e)
+        {
+            if (!_closing) Notify($"无法准备播放内核。{e.GetBaseException().Message}", true);
+            return false;
+        }
+        finally { _installing = false; }
+    }
+
+    private async void Accept(IEnumerable<string> paths)
+    {
+        if (_closing || _installing) return;
         var files = paths.Where(File.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var media = files.Where(p => !IsSubtitle(p)).ToArray();
         var subs = files.Where(IsSubtitle).ToArray();
@@ -195,7 +233,7 @@ internal sealed partial class PlayerWindow : Window
             else Notify("请先打开视频，再添加字幕。", true);
             return;
         }
-        if (!EnsureEngine()) return;
+        if (!await PrepareEngine()) return;
         SavePosition();
         _index = -1;
         _files = media;
@@ -301,6 +339,7 @@ internal sealed partial class PlayerWindow : Window
         args.Cancel = true;
         if (_closing) return;
         _closing = true;
+        _shutdownToken.Cancel();
         _root.IsHitTestVisible = false;
         _timer.Stop();
         SavePosition();

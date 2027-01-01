@@ -8,6 +8,8 @@
     <UseWinUI>true</UseWinUI>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <!-- Call the SDK initializer under the startup error handler instead of before Main. -->
+    <WindowsAppSdkAutoInitialize>false</WindowsAppSdkAutoInitialize>
     <ManifestTool Condition="'$(OS)' != 'Windows_NT'">$(MSBuildThisFileDirectory)../../tools/merge-manifests.py</ManifestTool>
     <EnablePriGenTooling Condition="'$(OS)' != 'Windows_NT'">false</EnablePriGenTooling>
     <AppxGeneratePriEnabled Condition="'$(OS)' != 'Windows_NT'">false</AppxGeneratePriEnabled>
@@ -18,15 +20,16 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationIcon>Assets/Luma.ico</ApplicationIcon>
     <EnableDefaultAssets>false</EnableDefaultAssets>
-    <Version>0.1.0</Version>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="../Luma.Core/Luma.Core.csproj" />
     <Content Include="../../README.md" Link="README.md" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets/*" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="../../native/win-x64/*" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../tools/licenses/libmpv/*" Link="licenses/libmpv/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Condition="'$(IncludeLocalMpv)' == 'true'" Include="../../native/win-x64/*" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../docs/libmpv.md" Link="docs/libmpv.md" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../docs/home.png" Link="docs/home.png" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="1.8.260803003" GeneratePathProperty="true" />
     <Content Include="$(PkgMicrosoft_Web_WebView2)/LICENSE.txt" Link="licenses/WebView2.txt" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="$(PkgMicrosoft_Web_WebView2)/NOTICE.txt" Link="licenses/WebView2.NOTICE.txt" CopyToOutputDirectory="PreserveNewest" />

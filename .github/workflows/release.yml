@@ -1,0 +1,104 @@
+name: Test and publish Luma Player
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*.*.*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: luma-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Prepare pinned mpv library for tests only
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'mpv.zip'
+          $uri = 'https://github.com/mpv-player/mpv/releases/download/v0.42.0/libmpv-v0.42.0-x86_64-w64-mingw32-lgpl.zip'
+          Invoke-WebRequest -Uri $uri -OutFile $archive
+          ./tools/Get-Mpv.ps1 -ArchivePath $archive
+      - name: Build both Windows desktop players
+        run: dotnet build LumaPlayer.slnx -c Release -warnaserror
+      - name: Check history and updates
+        shell: pwsh
+        run: |
+          dotnet run --no-build -c Release --project tests/Luma.HistoryTests
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet run --no-build -c Release --project tests/Luma.UpdateTests
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet run --no-build -c Release --project tests/Luma.DistributionTests -- "$env:RUNNER_TEMP/mpv.zip"
+      - name: Install FFmpeg for synthetic media
+        run: choco install ffmpeg --no-progress -y
+      - name: Create test clip
+        run: python tools/make-sample.py
+      - name: Exercise native playback and audio tracks
+        run: dotnet run --no-build -c Release --project tests/Luma.EngineTests -- --require-sample
+      - name: Publish WinUI
+        run: dotnet publish src/LumaPlayer --no-build -c Release -o artifacts/winui
+      - name: Publish standalone WPF player
+        run: dotnet publish src/Luma.Compat --no-build -c Release -o artifacts/compat
+      - name: Check native manifests and package the tagged source
+        run: python tools/package.py
+      - name: Launch both players from the extracted ZIP and verify their main windows
+        shell: pwsh
+        run: ./tools/check-startup.ps1 -Archive artifacts/release/LumaPlayer-win-x64.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name != 'pull_request'
+        with:
+          name: windows-verified
+          path: artifacts/release/
+          if-no-files-found: error
+          retention-days: 5
+
+  publish:
+    needs: windows
+    if: >-
+      github.repository == 'Gagnofish/LumaPlayer' &&
+      github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') &&
+      github.event.created && !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-verified
+          path: dist
+      - name: Verify assets and publish one version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        working-directory: dist
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          sha256sum --check SHA256SUMS.txt
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Luma Player ${TAG#v}" --generate-notes \
+            --notes 'Windows 11 x64。请完整解压 LumaPlayer-win-x64.zip，运行 LumaPlayer.exe。若原生界面无法启动，请运行 LumaPlayer-Compat.exe。首次播放时可从 mpv 官方下载内核，也可沿用本地 libmpv-2.dll。' \
+            LumaPlayer-win-x64.zip LumaPlayer-Compat.exe LumaPlayer-Source.zip SHA256SUMS.txt

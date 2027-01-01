@@ -1,14 +1,34 @@
-# Luma 播放器 0.1
+# Luma 播放器
 
-面向 Windows 11 x64 的本地播放器。界面使用 C#、WinUI 3 和系统云母背景，播放内核使用官方 libmpv 0.42.0 的 x64 LGPL 构建。项目仍处于原型阶段。
+为 Windows 11 x64 设计的本地影音播放器，提供 WinUI 3 原生界面和独立 WPF 兼容版。两个版本共用 libmpv 内核、播放记录和更新设置。
 
-## 打开播放器
+[最新版本](https://github.com/Gagnofish/LumaPlayer/releases/latest) · [查看所有版本](https://github.com/Gagnofish/LumaPlayer/releases) · [播放内核与许可](docs/libmpv.md)
 
-1. 将 Windows 试用包完整解压到一个新文件夹。保留原有目录结构。
-2. 双击 `LumaPlayer.exe`。试用包已经包含 .NET、Windows App SDK 和 libmpv。无需单独安装解码包。
-3. 把 `Luma-test.mkv` 或自己的视频拖入窗口，也可以按 **Ctrl + O** 多选文件，按顺序播放。还可通过 Windows 的「打开方式」选择该程序，或把文件拖到 EXE 上。
+![WinUI 版首页设计稿](docs/home.png)
 
-此版本未进行代码签名，Windows 可能显示未知发布者提示。只运行来源可信且完整的文件。应用不会修改默认文件关联。卸载时关闭程序并删除解压目录即可。
+## 选择版本
+
+| 文件 | 用途 |
+| --- | --- |
+| `LumaPlayer-win-x64.zip` | 完整程序包，含两个版本、中文说明、诊断工具和 24 秒多音轨测试片。请完整解压到新文件夹。 |
+| `LumaPlayer.exe` | 完整包内的 WinUI 3 版本。需保留同目录的 Windows App SDK 和 .NET 文件。 |
+| `LumaPlayer-Compat.exe` | 独立的 WPF 单文件版。若 WinUI 版无响应，请先运行它。内置 .NET 桌面运行库，可单独下载。 |
+| `LumaPlayer-Source.zip` | 项目源码，供开发者构建和检查。 |
+| `SHA256SUMS.txt` | 用于核对上述下载文件的 SHA-256 校验值。 |
+
+**首次播放**时，程序会询问是否从 mpv 官方 GitHub 下载并验证约 54 MB 的内核。确认后内核缓存在本机，后续可离线播放。旧版本用户可以直接把兼容版放在原来解压的目录里，复用已有的 `libmpv-2.dll`。如需完全离线安装，请参阅[内核安装说明](docs/libmpv.md)。
+
+使用 **Ctrl + O** 多选文件，或把文件拖入窗口。也可以通过 Windows「打开方式」选择播放器。程序不会修改默认文件关联。当前版本未进行代码签名，Windows 可能提示未知发布者。只运行来源可信且完整的文件。
+
+## 打不开窗口时
+
+1. 先双击 `LumaPlayer-Compat.exe`，它的窗口启动不依赖 Windows App SDK。首次运行可能需要几秒钟释放运行库。
+2. 如要定位 WinUI 版故障，请在解压目录中双击 `Diagnose.cmd`。它会启动同目录的 `LumaPlayer.exe` 并检查退出码、缺失文件和本次启动日志。若目录只有 `LumaPlayer-Compat.exe`，则检查兼容版。无需管理员权限，不上传信息。
+3. 查看 `%LOCALAPPDATA%\LumaPlayer\diagnostics.txt`。可把其中的错误码及故障模块名用于反馈。该目录在程序第一次完成日志初始化前可能不存在，旧版也可能没有生成日志。
+
+## 更新
+
+启动后默认每天最多向 GitHub 查询一次最新正式版。点击右上角 ⓘ 可以关闭自动检查或手动检查。发现新版本会显示下载入口，由你决定何时更新。程序不会静默替换可执行文件。检查请求不包含播放记录或媒体文件。更新时关闭程序并将新包解压至新文件夹，最近播放和缓存的内核会保留。
 
 ## 试一试音轨和字幕
 
@@ -47,8 +67,8 @@
 
 - 视频使用独立子窗口嵌入 D3D11 输出。选项侧栏与控制栏为视频窗口预留空间。硬解使用自动选择，具体格式可回退到软件解码。
 - 当前提供播放队列和本地历史。尚未实现完整媒体库、影院功放源码直通设置或自定义 mpv 脚本加载。
-- 试用包由 Linux 交叉编译。真实 libmpv 的解码及播放控制已做无界面测试。WinUI 窗口、缩放、拖放、硬件解码、HDR 及实际音响输出仍待 Windows 11 实机验证。
-- [播放内核来源与许可](docs/libmpv.md)列出了所用二进制的校验值和源码链接。试用包附有同名说明及相应许可文件。对外发布前需核对第三方分发条款。
+- 本地可在 Linux 交叉编译和执行无界面测试。GitHub Actions 另在 Windows 运行器上验证解压后两个程序的窗口启动和退出。HDR、硬件解码、实际音响输出及缩放仍需在目标设备上实测。
+- [播放内核来源与许可](docs/libmpv.md)列出了所用二进制的校验值和源码链接。完整包附有同名说明及相应许可文件。对外发布前需核对第三方分发条款。
 
 ## 从源码构建
 
@@ -56,8 +76,9 @@
 
 ```powershell
 .\tools\Get-Mpv.ps1
-dotnet publish .\src\LumaPlayer\LumaPlayer.csproj -c Release -o .\artifacts\LumaPlayer
-.\artifacts\LumaPlayer\LumaPlayer.exe
+dotnet build LumaPlayer.slnx -c Release
+dotnet publish src/LumaPlayer -c Release --no-build -o artifacts/winui
+dotnet publish src/Luma.Compat -c Release --no-build -o artifacts/compat
 ```
 
 在 Linux x64 上构建同一 Windows 目标时，使用 PowerShell 7 执行 `tools/Get-Mpv.ps1`，再用 .NET 10 SDK 执行上述 publish 命令。需要 Python 3 以及可执行的 `tools/merge-manifests.py`。界面在 C# 中构建，跨平台编译时会合并 WinRT 注册清单，并从匹配的微软框架包提取已编译的资源索引。Windows 构建使用原生 SDK 工具。
@@ -68,6 +89,14 @@ dotnet publish .\src\LumaPlayer\LumaPlayer.csproj -c Release -o .\artifacts\Luma
 
 ```shell
 dotnet run -c Release --project tests/Luma.HistoryTests
-dotnet run -c Release --project tests/Luma.EngineTests
+dotnet run -c Release --project tests/Luma.UpdateTests
+dotnet run -c Release --project tests/Luma.DistributionTests
 python tools/make-sample.py
+dotnet run -c Release --project tests/Luma.EngineTests -- --require-sample
 ```
+
+## 发布维护
+
+每次推送到 `main` 或提出合并请求，工作流都会在 Windows 上构建，检查程序包，并实际启动两个入口。主分支成功时会保留可下载的测试包。正式发布时，先修改 `Directory.Build.props` 中的版本号并合入主分支。再为测试通过的提交创建同版本的轻量标签，如 `v0.1.1`，将标签推送到远端。工作流只在版本号匹配、全部测试及启动检查通过时创建 GitHub Release。
+
+本地打包使用 Python 3.11 或更新版本，先按上面的步骤发布两个程序并生成测试片，再运行 `python tools/package.py`。源码压缩包取自 Git 的 HEAD 提交。输出位于 `artifacts/release`。在 Windows 上可用 `pwsh -File tools/check-startup.ps1 -Archive artifacts/release/LumaPlayer-win-x64.zip` 检查刚解压的包。

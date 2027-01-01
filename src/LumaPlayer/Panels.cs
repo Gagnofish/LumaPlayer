@@ -156,8 +156,9 @@ internal sealed partial class PlayerWindow
                 Detail(AudioDetails());
             }
         }
-        Heading("Luma 播放器   0.1");
-        Detail("WinUI 3   ·   libmpv   ·   x64");
+        UpdateSection();
+        Detail("WinUI 3   ·   x64   ·   libmpv + FFmpeg");
+        Detail("推荐内核为 libmpv 0.42.0（LGPLv3）。许可与源码见 docs/libmpv.md。");
         Detail("最近播放记录只保存在本机。可在首页移除记录。");
     }
 

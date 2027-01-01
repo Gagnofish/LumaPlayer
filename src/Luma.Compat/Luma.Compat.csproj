@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <PlatformTarget>x64</PlatformTarget>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>LumaPlayer-Compat</AssemblyName>
+    <ApplicationIcon>../LumaPlayer/Assets/Luma.ico</ApplicationIcon>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Luma.Core/Luma.Core.csproj" />
+    <EmbeddedResource Include="../../tools/licenses/*/*;../../docs/libmpv.md" LogicalName="Notices.%(Filename)%(Extension)" />
+    <Resource Include="../LumaPlayer/Assets/*.png" Link="Assets/%(Filename)%(Extension)"/>
+  </ItemGroup>
+</Project>

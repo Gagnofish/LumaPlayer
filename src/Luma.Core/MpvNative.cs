@@ -11,9 +11,9 @@ internal static unsafe partial class MpvNative
     static MpvNative()
     {
         NativeLibrary.SetDllImportResolver(typeof(MpvNative).Assembly, (name, _, _) =>
-            name != Library ? 0 : NativeLibrary.Load(OperatingSystem.IsWindows()
-                ? Path.Combine(AppContext.BaseDirectory, Library)
-                : "libmpv.so.2"));
+            name != Library ? 0 : OperatingSystem.IsWindows()
+                ? MpvDistribution.LoadWindows()
+                : NativeLibrary.Load("libmpv.so.2"));
     }
 
     [LibraryImport(Library)]
