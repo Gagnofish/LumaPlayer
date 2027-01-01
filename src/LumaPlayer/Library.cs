@@ -368,6 +368,12 @@ internal sealed partial class PlayerWindow
             item.MinHeight = 48;
             menu.Items.Add(item);
         }
+        menu.Opening += (_, _) =>
+        {
+            // Keep the accelerator gutter, but let a narrow window constrain the list.
+            double width = Math.Min(queue ? 382 : 322, Math.Max(0, _root.ActualWidth - 28));
+            foreach (var item in menu.Items) item.MinWidth = width;
+        };
         return menu;
     }
 

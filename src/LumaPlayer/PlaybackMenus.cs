@@ -182,7 +182,9 @@ internal sealed partial class PlayerWindow
             int index = i;
             styles.Items.Add(Option(names[i], _subtitleStyle == i, () => p.SetSubtitleStyle(_subtitleStyle = index)));
         }
-        styles.Items.Add(Menu("字幕设置", SubtitleSettings));
+        var settings = Menu("字幕设置", SubtitleSettings);
+        settings.Margin = new(0, 3.5, 0, 0);
+        styles.Items.Add(settings);
         items.Add(styles);
         items.Add(new MenuFlyoutSeparator());
         items.Add(Header("音频"));
