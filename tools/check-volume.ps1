@@ -11,8 +11,10 @@ if (!$HomeOnly -and !(Test-Path -LiteralPath (Join-Path $folder 'Luma-test.mkv')
 
 $scope = [Windows.Automation.TreeScope]::Descendants
 $element = [Windows.Automation.AutomationElement]
-function Find-PlayerControl($value, $property = $element::AutomationIdProperty, $seconds = 5) {
-    $match = [Windows.Automation.PropertyCondition]::new($property, $value)
+function Find-PlayerControl([string[]]$values, $property = $element::AutomationIdProperty, $seconds = 5) {
+    $conditions = foreach ($name in $values) {
+        [Windows.Automation.PropertyCondition]::new($property, $name)
+    }
     $clock = [Diagnostics.Stopwatch]::StartNew()
     while ($clock.Elapsed.TotalSeconds -lt $seconds) {
         Start-Sleep -Milliseconds 80
@@ -21,10 +23,12 @@ function Find-PlayerControl($value, $property = $element::AutomationIdProperty, 
         if ($player.MainWindowHandle -eq [IntPtr]::Zero) { continue }
         $window = $element::FromHandle($player.MainWindowHandle)
         if (!$window -or $window.Current.ProcessId -ne $player.Id) { continue }
-        $control = $window.FindFirst($scope, $match)
-        if ($control -and !$control.Current.BoundingRectangle.IsEmpty) { return $control }
+        foreach ($condition in $conditions) {
+            $control = $window.FindFirst($scope, $condition)
+            if ($control -and !$control.Current.BoundingRectangle.IsEmpty) { return $control }
+        }
     }
-    throw "Timed out waiting for $value"
+    throw "Timed out waiting for $values"
 }
 
 function Invoke-PlayerButton($button) {
@@ -39,11 +43,11 @@ function Get-Center($control) {
     [pscustomobject]@{ X = $bounds.X + $bounds.Width / 2; Y = $bounds.Y + $bounds.Height / 2 }
 }
 
-function Confirm-Volume([int]$level, [string]$action) {
+function Confirm-Volume([int]$level, [string[]]$actions) {
     for ($i = 0; $i -lt 20; $i++) {
         Start-Sleep -Milliseconds 100
-        if ($range.Current.Value -eq $level -and $value.Current.Name -eq "$level" -and $mute.Current.Name -eq $action) {
-            Write-Host "PASS volume $level, button $action"
+        if ($range.Current.Value -eq $level -and $value.Current.Name -eq "$level" -and $mute.Current.Name -in $actions) {
+            Write-Host "PASS volume $level, button $($mute.Current.Name)"
             return
         }
     }
@@ -58,8 +62,8 @@ try {
     $env:LUMAPLAYER_CHECK_PLAYBACK = if ($HomeOnly) { '0' } else { '1' }
     $player = Start-Process -FilePath $app -WorkingDirectory $folder -PassThru
     if (!$HomeOnly) {
-        Invoke-PlayerButton (Find-PlayerControl '暂停  空格' $element::NameProperty 20)
-        $null = Find-PlayerControl '播放  空格' $element::NameProperty
+        Invoke-PlayerButton (Find-PlayerControl @('Pause  Space','暂停  空格') $element::NameProperty 20)
+        $null = Find-PlayerControl @('Play  Space','播放  空格') $element::NameProperty
     }
     $volume = Find-PlayerControl 'TransportVolume' -seconds 20
     $more = Find-PlayerControl 'TransportMore'
@@ -93,20 +97,21 @@ try {
 
     $value = Find-PlayerControl 'VolumeValue'
     $range = $slider.GetCurrentPattern([Windows.Automation.RangeValuePattern]::Pattern)
-    Confirm-Volume 100 '静音'
+    $muteLabels = 'Mute', '静音'
+    Confirm-Volume 100 $muteLabels
     $range.SetValue(30)
-    Confirm-Volume 30 '静音'
+    Confirm-Volume 30 $muteLabels
     Invoke-PlayerButton $mute
-    Confirm-Volume 30 '取消静音'
+    Confirm-Volume 30 @('Unmute', '取消静音')
     Invoke-PlayerButton $mute
-    Confirm-Volume 30 '静音'
+    Confirm-Volume 30 $muteLabels
     Invoke-PlayerButton $more
     $menu = Find-PlayerControl 'MenuFlyout' $element::ClassNameProperty
     $labels = foreach ($item in $menu.FindAll($scope, [Windows.Automation.Condition]::TrueCondition)) {
         if ($item.Current.ClassName -in 'MenuFlyoutItem','MenuFlyoutSubItem') { $item.Current.Name }
     }
-    $expected = if ($HomeOnly) { '打开文件' } else { '视频设置' }
-    if ($labels -notcontains $expected -or $labels -match 'Clipchamp|进行编辑') {
+    $expected = if ($HomeOnly) { 'Open file', '打开文件' } else { 'Video settings', '视频设置' }
+    if (!($labels | Where-Object { $_ -in $expected }) -or $labels -match 'Clipchamp|进行编辑') {
         throw "Unexpected overflow menu: $labels"
     }
     Write-Host "PASS overflow menu: $labels"

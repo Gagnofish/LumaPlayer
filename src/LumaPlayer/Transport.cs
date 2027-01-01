@@ -19,6 +19,7 @@ internal sealed partial class PlayerWindow
     private readonly TextBlock _position = Text("0:00:00", 12);
     private readonly TextBlock _duration = Text("", 12);
     private readonly TextBlock _nowPlaying = Text("", 18, true);
+    private readonly TextBlock _pictureIndex = Text("", 14, true);
     private readonly Slider _seek = new() { StepFrequency = .1 };
     private readonly FrameworkElement _playIcon = TransportIcon(FluentPaths.Play, "\uF5B0", 18, 19.5);
     private readonly FrameworkElement _pauseIcon = TransportIcon(FluentPaths.Pause, "\uF8AE", 19, 19.5);
@@ -52,7 +53,7 @@ internal sealed partial class PlayerWindow
     private Button _backTen = null!, _forwardThirty = null!, _more = null!;
     private bool _updating, _random, _overControls;
     private int _loop;
-    private string _playAction = "播放";
+    private string _playAction = Pick("Play", "播放");
     private long _seekDue, _holdSeekUntil;
     private System.Drawing.Point _cursor;
     private StackPanel _center = null!, _right = null!;
@@ -147,35 +148,36 @@ internal sealed partial class PlayerWindow
 
         var actions = _transport.Place(Columns(0, -1, 0), row: 1);
         actions.Margin = new(14, 0, 4, 0);
-        _nowButton = ButtonOf(_nowPlaying, "正在播放", () => ShowVideo(true), double.NaN, 44);
+        _nowButton = ButtonOf(_nowPlaying, Pick("Now playing", "正在播放"), () => ShowVideo(true), double.NaN, 44);
         _nowButton.HorizontalContentAlignment = _nowButton.HorizontalAlignment = H.Left;
         _nowButton.Margin = new(0, 0, 16, 0);
         actions.Place(_nowButton);
 
         _shuffleIcon.Foreground = Accent;
-        _shuffle = ButtonOf(_shuffleOff, "随机播放", Shuffle);
-        _previous = ButtonOf(TransportIcon(FluentPaths.Previous, "\uE892"), "上一个", () => Advance(-1));
-        _next = ButtonOf(TransportIcon(FluentPaths.Next, "\uE893"), "下一个", () => Advance(1));
-        _backTen = ButtonOf(TransportIcon(FluentPaths.Back10, "\uED3C"), "后退 10 秒", () => Jump(-10));
-        _forwardThirty = ButtonOf(TransportIcon(FluentPaths.Forward30, "\uED3D"), "快进 30 秒", () => Jump(30));
-        _repeat = ButtonOf(_repeatIcon, "重复播放已关闭", CycleRepeat);
+        _shuffle = ButtonOf(_shuffleOff, Pick("Shuffle", "随机播放"), Shuffle);
+        _previous = ButtonOf(TransportIcon(FluentPaths.Previous, "\uE892"), Pick("Previous", "上一个"), () => Advance(-1));
+        _next = ButtonOf(TransportIcon(FluentPaths.Next, "\uE893"), Pick("Next", "下一个"), () => Advance(1));
+        _backTen = ButtonOf(TransportIcon(FluentPaths.Back10, "\uED3C"), Pick("Skip back 10 seconds", "后退 10 秒"), () => Jump(-10));
+        _forwardThirty = ButtonOf(TransportIcon(FluentPaths.Forward30, "\uED3D"), Pick("Skip forward 30 seconds", "快进 30 秒"), () => Jump(30));
+        _repeat = ButtonOf(_repeatIcon, Pick("Repeat off", "重复播放已关闭"), CycleRepeat);
         _playCore.Child = _playIcon;
         _ring.Child = new Grid { Children = { _playCore, _playFeedback } };
-        _play = ButtonOf(_ring, "播放  空格", PlayPause, 50, 50);
+        _play = ButtonOf(_ring, Pick("Play  Space", "播放  空格"), PlayPause, 50, 50);
         _play.CornerRadius = new(25);
         _play.RegisterPropertyChangedCallback(ButtonBase.IsPointerOverProperty, (_, _) => UpdatePlayFeedback());
-        _center = Row(8, _shuffle, _previous, _backTen, _play, _forwardThirty, _next, _repeat);
+        _pictureIndex.MaxWidth = 112;
+        _center = Row(8, _shuffle, _previous, _backTen, _play, _pictureIndex, _forwardThirty, _next, _repeat);
         _center.Margin = new(-10, 0, 0, 0);
         actions.Place(_center, 1);
 
         const string captions = "M2 0H14Q16 0 16 2V10Q16 12 14 12H2Q0 12 0 10V2Q0 0 2 0Z " +
             "M2 1Q1 1 1 2V10Q1 11 2 11H14Q15 11 15 10V2Q15 1 14 1Z " +
             "M2 7H9V8H2Z M10 7H14V8H10Z M2 9H6V10H2Z M7 9H14V10H7Z";
-        _caption = ButtonOf(TransportIcon(captions, "\uED1F", 16, 12), "语言和字幕", () => { });
-        _volumeButton = ButtonOf(_muteIcon, "音量", () => { });
-        _screen = ButtonOf(_fullIcon, "全屏  F11", ToggleFullScreen);
-        _compact = ButtonOf(_miniIcon, "最小播放器", MiniMode);
-        _more = Tool("\uE712", "更多选项", () => { });
+        _caption = ButtonOf(TransportIcon(captions, "\uED1F", 16, 12), Pick("Languages and captions", "语言和字幕"), () => { });
+        _volumeButton = ButtonOf(_muteIcon, Pick("Volume", "音量"), () => { });
+        _screen = ButtonOf(_fullIcon, Pick("Full screen  F11", "全屏  F11"), ToggleFullScreen);
+        _compact = ButtonOf(_miniIcon, Pick("Mini player", "最小播放器"), MiniMode);
+        _more = Tool("\uE712", Pick("More options", "更多选项"), () => { });
         _right = Row(8, _caption, _volumeButton, _screen, _compact, _more);
         foreach (var control in _right.Children.Concat(_center.Children).OfType<Button>())
         {
@@ -189,8 +191,8 @@ internal sealed partial class PlayerWindow
         AutomationProperties.SetAcceleratorKey(_shuffle, "Ctrl+H");
         AutomationProperties.SetAcceleratorKey(_previous, "Ctrl+B");
         AutomationProperties.SetAcceleratorKey(_next, "Ctrl+F");
-        AutomationProperties.SetAcceleratorKey(_backTen, "Ctrl+向左键");
-        AutomationProperties.SetAcceleratorKey(_forwardThirty, "Ctrl+向右键");
+        AutomationProperties.SetAcceleratorKey(_backTen, Pick("Ctrl+Left", "Ctrl+向左键"));
+        AutomationProperties.SetAcceleratorKey(_forwardThirty, Pick("Ctrl+Right", "Ctrl+向右键"));
         AutomationProperties.SetAcceleratorKey(_repeat, "Ctrl+T");
         AutomationProperties.SetAcceleratorKey(_play, "Ctrl+P");
         AutomationProperties.SetAcceleratorKey(_caption, "Ctrl+L");
@@ -208,12 +210,12 @@ internal sealed partial class PlayerWindow
         TrackPopup(context);
         _stage.ContextFlyout = context;
 
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_seek, "定位");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_seek, Pick("Seek", "定位"));
         _seek.ThumbToolTipValueConverter = new SeekTime();
         _seek.IsThumbToolTipEnabled = true;
         _seek.ValueChanged += (_, _) =>
         {
-            if (_updating || _player?.Loaded != true) return;
+            if (_updating || _stillImage || _player?.Loaded != true) return;
             _position.Text = Clock(_seek.Value);
             _seekDue = Environment.TickCount64 + 100;
             _holdSeekUntil = _seekDue + 500;
@@ -258,22 +260,26 @@ internal sealed partial class PlayerWindow
         bool active = CurrentFile != null;
         static Visibility VisibleIf(bool value) => value ? Visibility.Visible : Collapsed;
         _timeline.Margin = active ? new(14, 0, 14, 0) : new(16, 0, 16, 0);
-        _transport.Height = _mini ? 90 : _playingView ? 113 : 117;
-        _nowButton.Visibility = VisibleIf(active && width >= 680 && !_mini);
-        _shuffle.Visibility = _repeat.Visibility = VisibleIf(width >= 620);
-        _previous.Visibility = _next.Visibility = VisibleIf(width >= 390);
-        _backTen.Visibility = _forwardThirty.Visibility = VisibleIf(active && _playingView && width >= 740);
+        _timeline.Visibility = _play.Visibility = VisibleIf(!_stillImage);
+        _transport.RowDefinitions[0].Height = new GridLength(_stillImage ? 0 : 32);
+        _transport.Height = (_mini ? 90 : _playingView ? 113 : 117) - (_stillImage ? 32 : 0);
+        _pictureIndex.Visibility = VisibleIf(_stillImage);
+        if (_stillImage) _pictureIndex.Text = $"{_index + 1} / {_files.Length}";
+        _nowButton.Visibility = VisibleIf(active && (width >= 680 || _stillImage) && !_mini);
+        _shuffle.Visibility = _repeat.Visibility = VisibleIf(!_stillImage && width >= 620);
+        _previous.Visibility = _next.Visibility = VisibleIf(_stillImage || width >= 390);
+        _backTen.Visibility = _forwardThirty.Visibility = VisibleIf(!_stillImage && active && _playingView && width >= 740);
         var tight = _playingView && width < 1000;
         _play.Margin = new(tight ? -3 : 0, 0, tight ? -3 : 0, 0);
         _backTen.Margin = _forwardThirty.Margin = new(tight ? -4 : 0, 0, tight ? -4 : 0, 0);
-        _caption.Visibility = VisibleIf(active && width >= 830);
-        _volumeButton.Visibility = VisibleIf(width >= 490);
+        _caption.Visibility = VisibleIf(!_stillImage && active && width >= 830);
+        _volumeButton.Visibility = VisibleIf(!_stillImage && width >= 490);
         _screen.Visibility = VisibleIf(width >= 580);
         _compact.Visibility = VisibleIf(_mini || width >= 680);
         _right.Spacing = _center.Spacing = width < 740 ? 2 : 8;
         _compact.IsEnabled = active || _mini;
         _screen.IsEnabled = active || _full;
-        _play.IsEnabled = active ? _player?.Loaded == true : _files.Length > 0;
+        _play.IsEnabled = !_stillImage && (active ? _player?.Loaded == true : _files.Length > 0);
         _shuffle.IsEnabled = _files.Length > 0;
         if (_random) _shuffle.Content = _shuffle.IsEnabled ? _shuffleIcon : _shuffleOff;
         _back.IsEnabled = _playingView || _trail.Count > 0 || _selected != PanelKind.None;
@@ -284,8 +290,8 @@ internal sealed partial class PlayerWindow
         _updating = true;
         _nowPlaying.Text = _duration.Text = "";
         _playCore.Child = _playIcon;
-        _playAction = "播放";
-        Label(_play, "播放  空格");
+        _playAction = Pick("Play", "播放");
+        Label(_play, Pick("Play  Space", "播放  空格"));
         _seek.Value = 0;
         _seekDue = _holdSeekUntil = 0;
         _position.Text = Clock(0);
@@ -301,10 +307,16 @@ internal sealed partial class PlayerWindow
         _updating = true;
         try
         {
-            _previous.IsEnabled = p.Loaded && p.Duration > 0 && p.Position >= 3 ||
+            _previous.IsEnabled = !_pictureFile && p.Loaded && p.Duration > 0 && p.Position >= 3 ||
                 (_random ? _played.Count > 0 : _index > 0 || _loop == 1 && _files.Length > 1);
             _next.IsEnabled = _random && _shuffled.Count > 0 || !_random && _index + 1 < _files.Length ||
                 _loop == 1 && _files.Length > 1;
+            if (_stillImage)
+            {
+                _play.IsEnabled = _seek.IsEnabled = false;
+                _seekDue = _holdSeekUntil = 0;
+                return;
+            }
             _play.IsEnabled = p.Loaded;
             if (p.Loaded && _ring.Background != _gradient) _ring.Background = _gradient;
             _seek.IsEnabled = p.Loaded && p.Duration > 0;
@@ -344,11 +356,11 @@ internal sealed partial class PlayerWindow
                     catch (UnauthorizedAccessException) { }
                 }
             }
-            var action = p.Ended ? "重新播放" : p.Paused ? "播放" : "暂停";
+            var action = p.Ended ? Pick("Replay", "重新播放") : p.Paused ? Pick("Play", "播放") : Pick("Pause", "暂停");
             if (_playAction != action)
             {
                 _playAction = action;
-                Label(_play, action + "  空格");
+                Label(_play, action + Pick("  Space", "  空格"));
             }
         }
         finally { _updating = false; }
@@ -358,7 +370,7 @@ internal sealed partial class PlayerWindow
     {
         _random = !_random;
         _shuffle.Content = _random ? _shuffleIcon : _shuffleOff;
-        Label(_shuffle, _random ? "关闭随机播放" : "随机播放");
+        Label(_shuffle, _random ? Pick("Turn shuffle off", "关闭随机播放") : Pick("Shuffle", "随机播放"));
         ShuffleRemaining();
     }
 
@@ -378,7 +390,7 @@ internal sealed partial class PlayerWindow
         _repeatIcon.Glyph = _loop switch { 1 => "\uE8EE", 2 => "\uE8ED", _ => "\uF5E7" };
         if (_loop == 0) _repeatIcon.ClearValue(IconElement.ForegroundProperty);
         else _repeatIcon.Foreground = Accent;
-        Label(_repeat, _loop switch { 1 => "重复播放全部", 2 => "重复播放单个", _ => "重复播放已关闭" });
+        Label(_repeat, _loop switch { 1 => Pick("Repeat all", "重复播放全部"), 2 => Pick("Repeat one", "重复播放单个"), _ => Pick("Repeat off", "重复播放已关闭") });
     }
 
     private bool Advance(int direction)
@@ -386,7 +398,7 @@ internal sealed partial class PlayerWindow
         if (_files.Length == 0 || CurrentFile == null) return false;
         // Both the system media key and the transport button return to
         // the start first. A second press selects the previous item.
-        if (direction < 0 && _player is { Loaded: true, Duration: > 0, Position: >= 3 } && _seek.Value >= 3)
+        if (!_pictureFile && direction < 0 && _player is { Loaded: true, Duration: > 0, Position: >= 3 } && _seek.Value >= 3)
         {
             _seek.Value = 0;
             RevealControls();
@@ -408,6 +420,7 @@ internal sealed partial class PlayerWindow
 
     private void Ended()
     {
+        if (_pictureFile && _player?.IsStillImage == true) return;
         if (_loop == 2) _player?.SetPaused(false);
         else if (!Advance(1))
         {
@@ -419,13 +432,14 @@ internal sealed partial class PlayerWindow
     private void PlayPause()
     {
         if (CurrentFile == null && _files.Length > 0) { Accept(_files); return; }
-        if (_player?.Loaded != true) return;
+        if (_stillImage || _player?.Loaded != true) return;
         _player.TogglePause();
         RevealControls();
     }
 
     private void Jump(int seconds)
     {
+        if (_stillImage) { Advance(Math.Sign(seconds)); return; }
         if (_player is not { Loaded: true, Duration: > 0 } p) return;
         _seek.Value = Math.Clamp(_seek.Value + seconds, 0, p.Duration);
         RevealControls();
@@ -444,7 +458,7 @@ internal sealed partial class PlayerWindow
         AppWindow.SetPresenter(enabled ? AppWindowPresenterKind.FullScreen : AppWindowPresenterKind.Default);
         _full = enabled;
         _fullIcon.Glyph = enabled ? "\uE73F" : "\uE740";
-        Label(_screen, enabled ? "退出全屏  Esc" : "全屏  F11");
+        Label(_screen, enabled ? Pick("Exit full screen  Esc", "退出全屏  Esc") : Pick("Full screen  F11", "全屏  F11"));
         RevealControls();
     }
 
@@ -459,9 +473,9 @@ internal sealed partial class PlayerWindow
             AppWindow.SetPresenter(_mini ? AppWindowPresenterKind.Default : AppWindowPresenterKind.CompactOverlay);
             _mini = !_mini;
             _miniIcon.Glyph = _mini ? "\uEE47" : "\uEE49";
-            Label(_compact, _mini ? "退出最小播放器" : "最小播放器");
+            Label(_compact, _mini ? Pick("Exit mini player", "退出最小播放器") : Pick("Mini player", "最小播放器"));
         }
-        catch (Exception) { Notify("此设备不支持最小播放器。", true); }
+        catch (Exception) { Notify(Pick("This device doesn't support the mini player.", "此设备不支持最小播放器。"), true); }
         FitTransport();
     }
 
@@ -554,7 +568,8 @@ internal sealed partial class PlayerWindow
         if (_selected != PanelKind.None || _overControls || _notice.IsOpen || _seeking ||
             _picking || _modal || _flyouts.ContainsValue(true) || _otherFlyouts > 0 ||
             _seek.PointerCaptures is { Count: > 0 } ||
-            _player is not { Loaded: true, Paused: false, Ended: false, Width: > 0, Height: > 0 })
+            _player is not { Loaded: true, Width: > 0, Height: > 0 } ||
+            !_stillImage && (_player.Paused || _player.Ended))
         {
             if (!_motion.Visible) RevealControls();
             _hideControlsAt = now + 3000;

@@ -8,8 +8,8 @@ internal sealed partial class PlayerWindow
     // track shortcuts expose the additional libmpv controls.
     private static MenuFlyoutSubItem OutputDevices(MpvPlayer player, bool withIcon = true)
     {
-        var devices = Submenu("音频输出设备", withIcon ? "\uE767" : null);
-        devices.Items.Add(Option("系统默认设备", player.AudioDevice == "auto", () => player.SetAudioDevice("auto")));
+        var devices = Submenu(Pick("Audio output device", "音频输出设备"), withIcon ? "\uE767" : null);
+        devices.Items.Add(Option(Pick("System default device", "系统默认设备"), player.AudioDevice == "auto", () => player.SetAudioDevice("auto")));
         foreach (var device in player.AudioDevices.Where(d => d.Name != "auto"))
         {
             var label = string.IsNullOrWhiteSpace(device.Description) ? device.Name : device.Description;
@@ -22,13 +22,13 @@ internal sealed partial class PlayerWindow
 
     private MenuFlyoutSubItem PlaybackOptions(MpvPlayer player, bool video, string file)
     {
-        var options = Submenu("播放选项", "\uEF58");
+        var options = Submenu(Pick("Playback options", "播放选项"), "\uEF58");
         options.Items.Add(OutputDevices(player));
-        if (player.CanAdjustAudio) options.Items.Add(Menu("音画同步", () => SyncTiming(true), "\uE917"));
-        options.Items.Add(Menu("字幕同步", () => SyncTiming(false), "\uED1F"));
+        if (player.CanAdjustAudio) options.Items.Add(Menu(Pick("Audio sync", "音画同步"), () => SyncTiming(true), "\uE917"));
+        options.Items.Add(Menu(Pick("Subtitle sync", "字幕同步"), () => SyncTiming(false), "\uED1F"));
         if (player.Chapters.Count > 0)
         {
-            var chapters = Submenu("章节", "\uE8FD");
+            var chapters = Submenu(Pick("Chapters", "章节"), "\uE8FD");
             foreach (var chapter in player.Chapters)
             {
                 var item = Option(chapter.Title, chapter.Index == player.Chapter,
@@ -38,19 +38,19 @@ internal sealed partial class PlayerWindow
             }
             options.Items.Add(chapters);
         }
-        var rates = Submenu("更多速度", "\uEC58");
+        var rates = Submenu(Pick("Additional speeds", "更多速度"), "\uEC58");
         foreach (double rate in new[] { .75, 1.25, 1.75, 3 })
             rates.Items.Add(Option(FormattableString.Invariant($"{rate:0.##} ×"), player.Speed == rate,
                 () => player.SetSpeed(rate)));
         options.Items.Add(rates);
-        if (video) options.Items.Add(Menu("画面缩放", VideoZoom, "\uE71E"));
-        options.Items.Add(Menu("媒体信息", () => ShowMediaInfo(file, details: true), "\uE946"));
+        if (video) options.Items.Add(Menu(Pick("Zoom", "画面缩放"), VideoZoom, "\uE71E"));
+        options.Items.Add(Menu(Pick("Media info", "媒体信息"), () => ShowMediaInfo(file, details: true), "\uE946"));
         return options;
     }
 
     private void ShowTracks(bool audio)
     {
-        if (_player is not { Loaded: true } player || _closing) return;
+        if (_stillImage || _player is not { Loaded: true } player || _closing) return;
         RevealControls();
         var menu = new MenuFlyout { Placement = FlyoutPlacementMode.Top };
         if (audio)
@@ -58,12 +58,12 @@ internal sealed partial class PlayerWindow
             TrackItems(menu.Items, player, audio: true);
             menu.Items.Add(new MenuFlyoutSeparator());
             menu.Items.Add(CaptionRow(OutputDevices(player, withIcon: false)));
-            if (player.CanAdjustAudio) menu.Items.Add(CaptionRow(Menu("音画同步", () => SyncTiming(true))));
+            if (player.CanAdjustAudio) menu.Items.Add(CaptionRow(Menu(Pick("Audio sync", "音画同步"), () => SyncTiming(true))));
         }
         else
         {
             SubtitleItems(menu.Items, player);
-            menu.Items.Add(CaptionRow(Menu("字幕同步", () => SyncTiming(false))));
+            menu.Items.Add(CaptionRow(Menu(Pick("Subtitle sync", "字幕同步"), () => SyncTiming(false))));
         }
         TrackPopup(menu);
         menu.ShowAt(_caption.Visibility == Collapsed ? _more : _caption);
@@ -71,7 +71,8 @@ internal sealed partial class PlayerWindow
 
     private StackPanel AdjustmentBody() => new()
     {
-        Width = Math.Clamp(_root.ActualWidth - 64, 214, 285),
+        Width = Math.Clamp(_root.ActualWidth - 64, 214, IsChinese ? 285 : 320),
+        Language = UiText.LanguageTag,
         RequestedTheme = _playingView ? ElementTheme.Dark : _root.RequestedTheme
     };
 
@@ -104,25 +105,25 @@ internal sealed partial class PlayerWindow
             timing.Adjust(step);
             readout.Text = timing.Readout;
         }
-        row.Place(Tool("\uE738", "提前 " + timing.Step, () => Set(-1)));
-        row.Place(Tool("\uE710", "延后 " + timing.Step, () => Set(1)), 2);
-        row.Place(CommandButton("重置", () => Set(0)), 3).Margin = new(10, 0, 0, 0);
+        row.Place(Tool("\uE738", Pick("Advance by ", "提前 ") + timing.Step, () => Set(-1)));
+        row.Place(Tool("\uE710", Pick("Delay by ", "延后 ") + timing.Step, () => Set(1)), 2);
+        row.Place(CommandButton(Pick("Reset", "重置"), () => Set(0)), 3).Margin = new(10, 0, 0, 0);
         body.Children.Add(row);
-        body.Children.Add(Text(timing.Hint, 12, opacity: .75));
+        body.Children.Add(WrappedText(timing.Hint, 12, opacity: .75));
         if (!audio)
         {
             var header = Columns(0, -1, -1);
-            header.Place(Text("字幕上移", 14, true));
+            header.Place(Text(Pick("Raise subtitles", "字幕上移"), 14, true));
             var value = header.Place(Text($"{player.SubtitleLift}%"), 1);
             var slider = new Slider { Minimum = 0, Maximum = 30, StepFrequency = 1, Value = player.SubtitleLift };
             TintSlider(slider);
-            Label(slider, "字幕上移");
+            Label(slider, Pick("Raise subtitles", "字幕上移"));
             slider.ValueChanged += (_, _) =>
             {
                 timing.Lift((int)slider.Value);
                 value.Text = $"{(int)slider.Value}%";
             };
-            header.Place(CommandButton("重置", () => slider.Value = 0), 2).Margin = new(10, 0, 0, 0);
+            header.Place(CommandButton(Pick("Reset", "重置"), () => slider.Value = 0), 2).Margin = new(10, 0, 0, 0);
             body.Children.Add(header);
             body.Children.Add(slider);
         }
@@ -135,12 +136,12 @@ internal sealed partial class PlayerWindow
         var body = AdjustmentBody();
         body.Spacing = 8;
         var head = Columns(0, -1);
-        head.Place(Text("画面缩放", 14, true));
+        head.Place(Text(Pick("Zoom", "画面缩放"), 14, true));
         var value = head.Place(Text($"{_zoom}%"), 1);
         body.Children.Add(head);
         var slider = new Slider { Minimum = 25, Maximum = 400, Value = _zoom, StepFrequency = 5 };
         TintSlider(slider);
-        Label(slider, "画面缩放");
+        Label(slider, Pick("Zoom", "画面缩放"));
         slider.ValueChanged += (_, _) =>
         {
             _zoom = (int)slider.Value;
@@ -154,9 +155,9 @@ internal sealed partial class PlayerWindow
             _rotation = (_rotation + step + 360) % 360;
             ApplyVideo();
         }
-        row.Place(Tool("\uE80D", "向左旋转", () => Rotate(-90)));
-        row.Place(Tool("\uE80C", "向右旋转", () => Rotate(90)), 1);
-        row.Place(CommandButton("重置", () =>
+        row.Place(Tool("\uE80D", Pick("Rotate left", "向左旋转"), () => Rotate(-90)));
+        row.Place(Tool("\uE80C", Pick("Rotate right", "向右旋转"), () => Rotate(90)), 1);
+        row.Place(CommandButton(Pick("Reset", "重置"), () =>
         {
             _rotation = 0;
             if (_fill) ToggleFill();
@@ -179,7 +180,7 @@ internal sealed partial class PlayerWindow
             {
                 if (string.IsNullOrWhiteSpace(value)) return;
                 var row = Columns(88, 0);
-                row.Place(Text(label, opacity: .72)).VerticalAlignment = V.Top;
+                row.Place(WrappedText(label, opacity: .72)).VerticalAlignment = V.Top;
                 var content = row.Place(Text(value), 1);
                 content.TextWrapping = TextWrapping.Wrap;
                 content.TextTrimming = TextTrimming.None;
@@ -187,32 +188,34 @@ internal sealed partial class PlayerWindow
                 body.Children.Add(row);
             }
             var song = _songs.GetValueOrDefault(file);
-            Field("名称", song?.Title ?? FileLabel(file));
-            Field("类型", web ? "网络媒体" : Extension(file));
-            if (p.Duration > 0) Field("时长", Clock(p.Duration));
+            Field(Pick("Name", "名称"), song?.Title ?? FileLabel(file));
+            Field(Pick("Type", "类型"), web ? Pick("Online media", "网络媒体") : Extension(file));
+            if (!_stillImage && p.Duration > 0) Field(Pick("Duration", "时长"), Clock(p.Duration));
             if (song != null)
             {
-                Field("艺术家", song.Artist);
-                Field("专辑", song.Album);
+                Field(Pick("Artist", "艺术家"), song.Artist);
+                Field(Pick("Album", "专辑"), song.Album);
             }
             if (p.Width > 0)
             {
-                Field("视频", Join($"{p.Width} × {p.Height}", p.VideoCodec.ToUpperInvariant()));
+                Field(_stillImage ? Pick("Image", "图片") : Pick("Video", "视频"),
+                    Join($"{p.Width} × {p.Height}", p.VideoCodec.ToUpperInvariant()));
                 if (details)
                 {
-                    if (p.VideoTransfer.Length > 0) Field("片源", Join(p.IsHdr ? "HDR" : "", p.VideoTransfer.ToUpperInvariant()));
-                    Field("解码方式", p.HardwareDecoder switch
+                    if (p.VideoTransfer.Length > 0) Field(Pick("Source", "片源"), Join(p.IsHdr ? "HDR" : "", p.VideoTransfer.ToUpperInvariant()));
+                    Field(Pick("Decoding", "解码方式"), p.HardwareDecoder switch
                     {
-                        "" => "待检测", "no" => "软件解码", _ => $"硬件解码  {p.HardwareDecoder}"
+                        "" => Pick("Detecting…", "待检测"), "no" => Pick("Software", "软件解码"), _ => Pick($"Hardware  {p.HardwareDecoder}", $"硬件解码  {p.HardwareDecoder}")
                     });
                 }
             }
-            Field("音频", AudioDetails());
-            Field("位置", web ? new Uri(file).GetLeftPart(UriPartial.Path) : file);
+            if (!_stillImage) Field(Pick("Audio", "音频"), AudioDetails());
+            Field(Pick("Location", "位置"), web ? new Uri(file).GetLeftPart(UriPartial.Path) : file);
             var dialog = new ContentDialog
             {
-                Title = details ? "媒体信息" : "属性", Content = body,
-                XamlRoot = _root.XamlRoot, PrimaryButtonText = web ? "" : "文件属性", CloseButtonText = "关闭",
+                Language = UiText.LanguageTag,
+                Title = details ? Pick("Media info", "媒体信息") : Pick("Properties", "属性"), Content = body,
+                XamlRoot = _root.XamlRoot, PrimaryButtonText = web ? "" : Pick("File properties", "文件属性"), CloseButtonText = Pick("Close", "关闭"),
                 RequestedTheme = _playingView ? ElementTheme.Dark : _root.RequestedTheme
             };
             _modal = true;
@@ -220,7 +223,7 @@ internal sealed partial class PlayerWindow
             var result = await dialog.ShowAsync();
             if (!_closing && result == ContentDialogResult.Primary && !web) Properties(file);
         }
-        catch (Exception) { if (!_closing) Notify("无法显示媒体信息。", true); }
+        catch (Exception) { if (!_closing) Notify(Pick("Couldn't show media information.", "无法显示媒体信息。"), true); }
         finally { _picking = _modal = false; MoveVideo(); }
     }
 }

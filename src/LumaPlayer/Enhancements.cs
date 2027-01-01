@@ -25,7 +25,7 @@ internal sealed partial class PlayerWindow
     {
         var toggle = new ToggleSwitch
         {
-            OnContent = "开", OffContent = "关", IsOn = enabled, MinWidth = 66,
+            OnContent = Pick("On", "开"), OffContent = Pick("Off", "关"), IsOn = enabled, MinWidth = 66,
             HorizontalAlignment = H.Right, VerticalAlignment = V.Center
         };
         // Keep the text to the left without reversing the switch direction.
@@ -50,12 +50,17 @@ internal sealed partial class PlayerWindow
         ShowAdjustment(EnhancementControls());
     }
 
+    private string EnhancementsTitle => _stillImage ? Pick("Image enhancements", "图片增强功能") :
+        Pick("Video enhancements", "视频增强功能");
+
     private StackPanel EnhancementControls()
     {
         var body = AdjustmentBody();
         var header = Columns(0, -1);
-        header.Place(Text("视频增强功能", 14, true));
-        var on = header.Place(EnableSwitch("启用视频增强功能", _enhanced), 1);
+        header.Place(WrappedText(EnhancementsTitle, 14, true));
+        var enable = _stillImage ? Pick("Turn on image enhancements", "启用图片增强功能") :
+            Pick("Turn on video enhancements", "启用视频增强功能");
+        var on = header.Place(EnableSwitch(enable, _enhanced), 1);
         body.Children.Add(header);
         var sliders = new StackPanel { Margin = new(0, 8, 0, 8) };
         body.Children.Add(sliders);
@@ -71,16 +76,16 @@ internal sealed partial class PlayerWindow
             sliders.Children.Add(slider);
             return slider;
         }
-        Control("亮度", _brightness, n => _brightness = n);
-        Control("对比度", _contrast, n => _contrast = n);
-        var saturation = Control("饱和度", _saturation, n => _saturation = n);
-        var hue = Control("色调", _hue, n => _hue = n);
+        Control(Pick("Brightness", "亮度"), _brightness, n => _brightness = n);
+        Control(Pick("Contrast", "对比度"), _contrast, n => _contrast = n);
+        var saturation = Control(Pick("Saturation", "饱和度"), _saturation, n => _saturation = n);
+        var hue = Control(Pick("Hue", "色调"), _hue, n => _hue = n);
         var footer = Columns(0, -1);
-        var reset = footer.Place(CommandButton("重置", () =>
+        var reset = footer.Place(CommandButton(Pick("Reset", "重置"), () =>
         {
             foreach (Slider slider in sliders.Children) slider.Value = 0;
         }));
-        var advanced = footer.Place(new CheckBox { Content = "显示高级选项", MinWidth = 112, IsChecked = _advanced }, 1);
+        var advanced = footer.Place(new CheckBox { Content = Pick("Show advanced options", "显示高级选项"), MinWidth = 112, IsChecked = _advanced }, 1);
         void Refresh()
         {
             _advanced = advanced.IsChecked == true;
@@ -101,7 +106,7 @@ internal sealed partial class PlayerWindow
 
     private async void Equalizer()
     {
-        if (_picking || _closing || _player == null) return;
+        if (_picking || _closing || _stillImage || _player == null) return;
         _picking = true;
         try
         {
@@ -110,7 +115,7 @@ internal sealed partial class PlayerWindow
             _surface?.Hide();
             await dialog.ShowAsync();
         }
-        catch (Exception) { if (!_closing) Notify("无法打开均衡器。", true); }
+        catch (Exception) { if (!_closing) Notify(Pick("Couldn't open the equalizer.", "无法打开均衡器。"), true); }
         finally { _picking = _modal = false; MoveVideo(); }
     }
 
@@ -118,15 +123,15 @@ internal sealed partial class PlayerWindow
     {
         var body = new StackPanel { Spacing = 12, Width = Math.Clamp(_root.ActualWidth - 100, 260, 485) };
         var heading = Columns(0, -1);
-        heading.Place(Text("均衡器", 20, true));
-        var on = heading.Place(EnableSwitch("打开均衡器", _equalizing), 1);
-        var preset = new ComboBox { MinWidth = 86, Width = 86, VerticalAlignment = V.Center };
-        Label(preset, "预设");
+        heading.Place(Text(Pick("Equalizer", "均衡器"), 20, true));
+        var on = heading.Place(EnableSwitch(Pick("Turn on equalizer", "打开均衡器"), _equalizing), 1);
+        var preset = new ComboBox { MinWidth = IsChinese ? 100 : 144, VerticalAlignment = V.Center };
+        Label(preset, Pick("Preset", "预设"));
         foreach (var item in Presets) preset.Items.Add(item.Name);
-        preset.Items.Add("自定义");
+        preset.Items.Add(Pick("Custom", "自定义"));
         preset.SelectedIndex = _preset;
         var eq = new StackPanel { Spacing = 8 };
-        eq.Children.Add(Row(6, Text("预设"), preset));
+        eq.Children.Add(Row(6, Text(Pick("Preset", "预设")), preset));
         var column = Row(0);
         var marks = new Grid { Height = 120, Width = 53, VerticalAlignment = V.Top };
         foreach (int db in new[] { 12, 6, 0, -6, -12 })
@@ -151,7 +156,7 @@ internal sealed partial class PlayerWindow
                 StepFrequency = 1, Value = _bands[i], HorizontalAlignment = H.Center
             };
             TintSlider(slider, scale: true);
-            Label(slider, hz >= 1000 ? $"{hz / 1000} 千赫兹" : $"{hz} 赫兹");
+            Label(slider, hz >= 1000 ? Pick($"{hz / 1000} kHz", $"{hz / 1000} 千赫兹") : Pick($"{hz} Hz", $"{hz} 赫兹"));
             bands.Add(slider);
             var freq = Text(hz >= 1000 ? $"{hz / 1000} kHz" : $"{hz} Hz", 11);
             freq.HorizontalAlignment = H.Center;
@@ -188,7 +193,7 @@ internal sealed partial class PlayerWindow
             Content = column, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollMode = ScrollMode.Enabled, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
         });
-        var link = new CheckBox { Content = "一起移动附近的滑块", IsChecked = _linkBands };
+        var link = new CheckBox { Content = Pick("Move nearby sliders together", "一起移动附近的滑块"), IsChecked = _linkBands };
         link.Click += (_, _) => _linkBands = link.IsChecked == true;
         eq.Children.Add(link);
         void Refresh()
@@ -202,7 +207,7 @@ internal sealed partial class PlayerWindow
         body.Children.Add(eq);
         return new ContentDialog
         {
-            Content = body, XamlRoot = _root.XamlRoot, CloseButtonText = "关闭",
+            Language = UiText.LanguageTag, Content = body, XamlRoot = _root.XamlRoot, CloseButtonText = Pick("Close", "关闭"),
             RequestedTheme = _playingView ? ElementTheme.Dark : _root.RequestedTheme
         };
     }

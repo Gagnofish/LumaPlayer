@@ -1,3 +1,4 @@
+using static Luma.Core.UiText;
 using System.Globalization;
 using static Luma.Core.MpvNative;
 
@@ -37,6 +38,7 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
     public string AudioCodec { get; private set; } = "";
     public string VideoTransfer { get; private set; } = "";
     // Source metadata only. HDR output also depends on the Windows display mode and GPU.
+    public bool IsStillImage { get; private set; }
     public bool IsHdr => VideoTransfer is "pq" or "hlg";
     public string AudioChannels { get; private set; } = "";
     public int SampleRate { get; private set; }
@@ -54,11 +56,11 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
     public MpvPlayer(nint windowHandle, bool headless = false, bool silent = false)
     {
         if (!headless && windowHandle == 0)
-            throw new ArgumentException("需要有效的视频窗口句柄。", nameof(windowHandle));
+            throw new ArgumentException(Pick("A valid video window handle is required.", "需要有效的视频窗口句柄。"), nameof(windowHandle));
 
         _handle = mpv_create();
         if (_handle == 0)
-            throw new InvalidOperationException("无法创建 libmpv 播放内核。");
+            throw new InvalidOperationException(Pick("Couldn’t start libmpv.", "无法创建 libmpv 播放内核。"));
         try
         {
             Option("config", "no");
@@ -75,6 +77,8 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
             // Pointer shape and idle visibility belong to the host, not the VO.
             Option("cursor-autohide", "no");
             Option("sub-auto", "exact");
+            // Still images stay visible until the user advances or opens another file.
+            Option("image-display-duration", "inf");
             // Let the audio view display the Shell thumbnail and track information.
             Option("audio-display", "no");
             if (headless || silent) Option("ao", "null");
@@ -88,7 +92,7 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
                 Option("hwdec", "auto-safe");
                 Option("target-colorspace-hint", "auto");
             }
-            Check(mpv_initialize(_handle), "初始化");
+            Check(mpv_initialize(_handle), Pick("initialization", "初始化"));
             Observe(0, "pause", "mute", "volume", "speed", "audio-device", "audio-device-list");
         }
         catch
@@ -108,7 +112,7 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
     private static void Check(int status, string context)
     {
         if (status < 0)
-            throw new InvalidOperationException($"libmpv（{context}）{ErrorText(status)}");
+            throw new InvalidOperationException(Pick($"libmpv ({context}): {ErrorText(status)}", $"libmpv（{context}）{ErrorText(status)}"));
     }
 
     // Restrict the URL dialog to direct web media. Never pass an arbitrary
@@ -141,6 +145,7 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
         Position = Duration = SubtitleDelay = 0;
         Width = Height = SampleRate = 0;
         VideoCodec = AudioCodec = VideoTransfer = AudioChannels = HardwareDecoder = "";
+        IsStillImage = false;
         AudioTrackId = SubtitleTrackId = null;
         Tracks = [];
         ResetAdjustments();
@@ -230,7 +235,7 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
     {
         if (!Loaded)
         {
-            Error?.Invoke("请先打开媒体文件，再添加字幕。");
+            Error?.Invoke(Pick("Open a media file before adding subtitles.", "请先打开媒体文件，再添加字幕。"));
             return;
         }
         Send(Request.Subtitle, "sub-add", Path.GetFullPath(path), "cached", Path.GetFileName(path));
@@ -248,13 +253,13 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
 
     private void ReportFailure(Request request, int status) => Error?.Invoke(request switch
     {
-        Request.Load => "无法打开文件，请检查文件格式和读取权限。",
-        Request.Subtitle => "无法加载字幕，请检查文件格式和内容。",
-        Request.AudioTrack => "无法切换音轨。",
-        Request.SubtitleTrack => "无法切换字幕。",
-        Request.Device => "无法切换音频输出，请检查设备连接。",
-        Request.Seek => "此媒体暂时无法跳转。",
-        _ => $"播放操作失败（{ErrorText(status)}）。"
+        Request.Load => Pick("Can’t open this file. Check the file format and read permissions.", "无法打开文件，请检查文件格式和读取权限。"),
+        Request.Subtitle => Pick("Can’t load these subtitles. Check the file format and contents.", "无法加载字幕，请检查文件格式和内容。"),
+        Request.AudioTrack => Pick("Can’t switch audio tracks.", "无法切换音轨。"),
+        Request.SubtitleTrack => Pick("Can’t switch subtitles.", "无法切换字幕。"),
+        Request.Device => Pick("Can’t switch audio outputs. Check your device connection.", "无法切换音频输出，请检查设备连接。"),
+        Request.Seek => Pick("Seeking is unavailable for this file right now.", "此媒体暂时无法跳转。"),
+        _ => Pick($"Playback failed ({ErrorText(status)}).", $"播放操作失败（{ErrorText(status)}）。")
     });
 
     /// <summary>Drain pending notifications from a UI timer without waiting for the decoder.</summary>
@@ -296,20 +301,20 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
                         ResetFile();
                         Error?.Invoke(end.Error switch
                         {
-                            -13 => "无法打开媒体，请确认文件存在且有读取权限。",
-                            -14 => "音频输出初始化失败，请检查音频设备。",
-                            -15 => "视频输出初始化失败，请检查显卡驱动。",
-                            -16 or -17 => "没有可播放的音视频流，请检查文件格式或文件是否损坏。",
-                            _ => $"无法播放文件（{ErrorText(end.Error)}）。"
+                            -13 => Pick("Can’t open this file. Check that it exists and you have permission to read it.", "无法打开媒体，请确认文件存在且有读取权限。"),
+                            -14 => Pick("Can’t start audio output. Check your audio device.", "音频输出初始化失败，请检查音频设备。"),
+                            -15 => Pick("Can’t start video output. Check your graphics driver.", "视频输出初始化失败，请检查显卡驱动。"),
+                            -16 or -17 => Pick("No playable audio or video found. The file may be damaged or unsupported.", "没有可播放的音视频流，请检查文件格式或文件是否损坏。"),
+                            _ => Pick($"Can’t play this file ({ErrorText(end.Error)}).", $"无法播放文件（{ErrorText(end.Error)}）。")
                         });
                     }
                     break;
                 case EventId.QueueOverflow:
-                    Error?.Invoke("播放事件过多，请重新打开文件。");
+                    Error?.Invoke(Pick("The player couldn’t keep up. Reopen the file.", "播放事件过多，请重新打开文件。"));
                     break;
                 case EventId.Shutdown:
                     Dispose();
-                    Error?.Invoke("播放内核已退出，请重新启动播放器。");
+                    Error?.Invoke(Pick("The playback engine stopped. Restart Luma Player.", "播放内核已退出，请重新启动播放器。"));
                     return;
             }
         }
@@ -361,6 +366,7 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
     private void UpdateTracks(Node value)
     {
         var tracks = new List<MediaTrack>();
+        IsStillImage = false;
         AudioTrackId = SubtitleTrackId = null;
         VideoCodec = AudioCodec = "";
         foreach (var item in value.Items)
@@ -372,7 +378,10 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
             {
                 switch (type)
                 {
-                    case "video": VideoCodec = codec; break;
+                    case "video":
+                        VideoCodec = codec;
+                        IsStillImage = item["image"].Flag && !item["albumart"].Flag;
+                        break;
                     case "audio": AudioTrackId = id; AudioCodec = codec; break;
                     case "sub":
                         SubtitleTrackId = id;

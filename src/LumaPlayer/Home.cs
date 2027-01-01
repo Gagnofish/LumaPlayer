@@ -15,7 +15,7 @@ internal sealed partial class PlayerWindow
     };
     private readonly Dictionary<Location, NavigationViewItem> _destinations = new();
     private readonly Stack<(Location Page, string? Detail)> _trail = new();
-    private readonly AutoSuggestBox _search = new() { PlaceholderText = "搜索", QueryIcon = Icon("\uE721", 12) };
+    private readonly AutoSuggestBox _search = new() { PlaceholderText = Pick("Search", "搜索"), QueryIcon = Icon("\uE721", 12) };
     private readonly Border _titleBody = new();
     private readonly Grid _body = new();
     private readonly Grid _home = new();
@@ -35,6 +35,7 @@ internal sealed partial class PlayerWindow
         _navigation.Resources["NavigationViewContentGridCornerRadius"] = new CornerRadius(0);
         _navigation.Resources["NavigationViewContentBackground"] = Clear;
         _navigation.AutoSuggestBox = _search;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_search, _search.PlaceholderText);
         _search.QuerySubmitted += (_, args) =>
         {
             var query = args.QueryText.Trim();
@@ -55,13 +56,13 @@ internal sealed partial class PlayerWindow
             if (footer) _navigation.FooterMenuItems.Add(item);
             else _navigation.MenuItems.Add(item);
         }
-        Add(Location.Home, "主页", "\uE80F");
-        Add(Location.Music, "音乐库", "\uE8D6");
-        Add(Location.Videos, "视频库", "\uE8B2");
+        Add(Location.Home, Pick("Home", "主页"), "\uE80F");
+        Add(Location.Music, Pick("Music library", "音乐库"), "\uE8D6");
+        Add(Location.Videos, Pick("Video library", "视频库"), "\uE8B2");
         _navigation.MenuItems.Add(new NavigationViewItemSeparator());
-        Add(Location.Queue, "播放队列", "\uEA37");
-        Add(Location.Playlists, "播放列表", "\uE93C");
-        Add(Location.Settings, "设置", "\uE713", true);
+        Add(Location.Queue, Pick("Play queue", "播放队列"), "\uEA37");
+        Add(Location.Playlists, Pick("Playlists", "播放列表"), "\uE93C");
+        Add(Location.Settings, Pick("Settings", "设置"), "\uE713", true);
 
         _destinations[Location.Queue].Icon = QueueIcon();
         _body.Margin = new(1, 0, 0, 0);
@@ -80,17 +81,20 @@ internal sealed partial class PlayerWindow
         };
         _home.RowDefinitions.Add(new() { Height = new GridLength(70) });
         _home.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
-        var pageTitle = _home.Place(Text("主页", 40));
+        var pageTitle = _home.Place(Text(Pick("Home", "主页"), 40));
         pageTitle.VerticalAlignment = V.Top;
         pageTitle.Margin = new(56, 1, 0, 0);
         _heroImage.Margin = new(0, 0, 0, 6);
         var welcome = new StackPanel { VerticalAlignment = V.Center, Spacing = 8 };
-        welcome.Children.Add(Text("欢迎使用新媒体播放器", 28.5));
-        welcome.Children.Add(Text("使用此应用播放音频和视频文件并浏览个人库。", 14, opacity: .65));
+        welcome.Children.Add(Text(Pick("Welcome to Media Player", "欢迎使用新媒体播放器"), 28.5));
+        var description = WrappedText(Pick("Play audio and video files and browse your personal library with this app.",
+            "使用此应用播放音频和视频文件并浏览个人库。"), opacity: .65);
+        description.MaxWidth = 364;
+        welcome.Children.Add(description);
         var split = _openFile = new SplitButton
         {
-            Content = Row(8, Icon("\uE838", 12), Text("打开文件")), HorizontalAlignment = H.Left,
-            Background = Accent, Foreground = Ink, Width = 134, Height = 30, Padding = new(9, 3, 9, 4),
+            Content = Row(8, Icon("\uE838", 12), Text(Pick("Open file", "打开文件"))), HorizontalAlignment = H.Left,
+            Background = Accent, Foreground = Ink, MinWidth = 134, MinHeight = 30, Padding = new(9, 3, 9, 4),
             Flyout = OpenCommands(queue: false)
         };
         foreach (var state in new[] { "", "PointerOver", "Pressed" })
@@ -100,8 +104,8 @@ internal sealed partial class PlayerWindow
         }
         split.Resources["SplitButtonForegroundSecondary"] = Ink;
         split.Resources["SplitButtonForegroundSecondaryPressed"] = Ink;
-        split.Click += (_, _) => Pick();
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(split, "打开文件");
+        split.Click += (_, _) => PickFiles();
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(split, Pick("Open file", "打开文件"));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAcceleratorKey(split, "Ctrl+O");
         welcome.Children.Add(split);
         _home.Place(new Viewbox

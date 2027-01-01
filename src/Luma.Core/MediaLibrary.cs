@@ -7,21 +7,20 @@ namespace Luma.Core;
 public sealed class MediaLibrary
 {
     private static readonly StringComparer Names = StringComparer.OrdinalIgnoreCase;
-    private static readonly HashSet<string> Audio = new(Names)
-    {
-        ".aac", ".ac3", ".aif", ".aiff", ".alac", ".amr", ".ape", ".au", ".caf", ".dff", ".dsf",
-        ".dts", ".eac3", ".flac", ".m4a", ".m4b", ".mka", ".mp2", ".mp3", ".mpa", ".mpc", ".oga",
-        ".ogg", ".opus", ".ra", ".tak", ".tta", ".wav", ".weba", ".wma", ".wv"
-    };
-    private static readonly HashSet<string> Video = new(Names)
-    {
-        ".3g2", ".3gp", ".asf", ".avi", ".av1", ".divx", ".f4v", ".flv", ".h264", ".h265",
-        ".hevc", ".m2t", ".m2ts", ".m2v", ".m4v", ".mkv", ".mov", ".mp4", ".mpeg", ".mpg",
-        ".mts", ".mxf", ".ogm", ".ogv", ".rm", ".rmvb", ".ts", ".vob", ".webm", ".wmv", ".wtv"
-    };
+    // Shared with the installer. Pictures can be opened directly without
+    // turning album art or other folder images into video library entries.
+    private static readonly Dictionary<string, HashSet<string>> Formats = LoadFormats();
 
-    public static bool IsAudio(string path) => Audio.Contains(Path.GetExtension(path));
-    public static bool IsMedia(string path) => IsAudio(path) || Video.Contains(Path.GetExtension(path));
+    private static Dictionary<string, HashSet<string>> LoadFormats()
+    {
+        using var source = typeof(MediaLibrary).Assembly.GetManifestResourceStream("Luma.MediaFormats.json")!;
+        return JsonSerializer.Deserialize<Dictionary<string, string[]>>(source)!
+            .ToDictionary(group => group.Key, group => new HashSet<string>(group.Value, Names));
+    }
+
+    public static bool IsAudio(string path) => Formats["Music"].Contains(Path.GetExtension(path));
+    public static bool IsPicture(string path) => Formats["Pictures"].Contains(Path.GetExtension(path));
+    public static bool IsMedia(string path) => IsAudio(path) || Formats["Video"].Contains(Path.GetExtension(path));
 
     private sealed class Index
     {

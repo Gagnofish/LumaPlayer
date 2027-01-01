@@ -48,6 +48,7 @@ try
         "-c:a", "eac3", "-b:a", "384k", hdr);
 
     CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
+    CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("zh-CN");
     await using var player = new MpvPlayer(0, headless: true);
     int loaded = 0, ended = 0;
     string? error = null;
@@ -101,6 +102,14 @@ try
     Expect("same-name tracks disambiguated only within their group", () =>
         TrackDisplay.Name(same, [same, other]) != TrackDisplay.Name(other, [same, other]) &&
         TrackDisplay.Name(same, [same, other with { Type = "audio" }]) == "简体中文");
+    CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("en-US");
+    Expect("English track names and original media titles", () =>
+        TrackDisplay.Name(same, [same]) == "简体中文" &&
+        TrackDisplay.Name(same with { Title = "", Language = "eng" }, []) == "English" &&
+        TrackDisplay.Name(same with { Title = "", Language = "chi" }, []) == "Chinese" &&
+        TrackDisplay.Name(same with { Title = "", Language = "und" }, []) == "Track 2" &&
+        TrackDisplay.Details(same).Contains("External"));
+    CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("zh-CN");
     Expect("all equalizer presets fit the nine available bands", () =>
         PlaybackPresets.Equalizer[0].Gains.All(g => g == 0) &&
         PlaybackPresets.Equalizer.All(item => item.Gains.Length == MpvPlayer.EqualizerBands.Count &&
@@ -271,7 +280,7 @@ try
         player.SetPaused(true);
         player.SetSubtitleTrack(english.Id);
         Expect("Luma-test.mkv: six chapter labels", () => player.Chapters.Count == 6 &&
-            player.Chapters[1].Title == "中置与低频" && player.Chapters[3].Start == 12);
+            player.Chapters[1].Title == "Center and LFE" && player.Chapters[3].Start == 12);
         player.GoToChapter(player.Chapters[3]);
         Expect("Luma-test.mkv: skip to fourth chapter and select English subtitles", () =>
             player.SubtitleTrackId == english.Id && player.Paused && player.Chapter == 3 &&
@@ -282,6 +291,14 @@ try
             player.SubtitleTrackId == english.Id && player.AudioTrackId == surround.Id);
     }
     else Console.WriteLine("SKIP optional artifacts/Luma-test.mkv (not generated)");
+    var picture = Path.Combine(directory.FullName, "Picture 01 图片.png");
+    RunFfmpeg("-f", "lavfi", "-i", "color=red:size=160x90", "-frames:v", "1", "-threads", "1", picture);
+    player.Load(picture);
+    Expect("open a still picture through libmpv", () =>
+        player.Loaded && player.Width == 160 && player.VideoCodec == "png" && player.IsStillImage);
+    player.Load(video);
+    Expect("normal playback resumes after a still picture", () =>
+        player.Loaded && !player.IsStillImage && player.VideoCodec == "ffv1" && player.Position > 0);
     await player.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(15));
     Console.WriteLine("PASS clean shutdown");
 }

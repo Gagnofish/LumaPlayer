@@ -7,11 +7,15 @@ public sealed record SongMetadata(string Path, string Title, string Artist, stri
 
 public static class MusicCatalog
 {
+    public static string UnknownArtist => UiText.Pick("Unknown artist", "未知艺术家");
+    public static string UnknownAlbum => UiText.Pick("Unknown album", "未知专辑");
+    public static string UnknownGenre => UiText.Pick("Unknown genre", "未知流派");
+
     public static Task<IReadOnlyList<SongMetadata>> ReadAsync(IEnumerable<string> files)
     {
         // Preserve the caller's order, including tracks with no Windows property handler.
         var tracks = files.Select(path => new SongMetadata(path, Path.GetFileNameWithoutExtension(path),
-            "未知艺术家", "未知专辑", "未知流派")).ToArray();
+            UnknownArtist, UnknownAlbum, UnknownGenre)).ToArray();
         if (tracks.Length == 0 || !OperatingSystem.IsWindows())
             return Task.FromResult<IReadOnlyList<SongMetadata>>(tracks);
         return ReadOnStaAsync(tracks);
@@ -97,7 +101,7 @@ public static class MusicCatalog
             object? value = item.ExtendedProperty(name);
             // Artists and genres can arrive as either a BSTR or a SAFEARRAY.
             string? text = value is Array values
-                ? string.Join("、", values.OfType<string>().Where(s => !string.IsNullOrWhiteSpace(s)))
+                ? string.Join(UiText.Pick(", ", "、"), values.OfType<string>().Where(s => !string.IsNullOrWhiteSpace(s)))
                 : value as string;
             return string.IsNullOrWhiteSpace(text) ? null : text.Trim();
         }

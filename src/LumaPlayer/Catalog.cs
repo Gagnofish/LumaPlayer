@@ -15,11 +15,11 @@ internal sealed partial class PlayerWindow
     private FrameworkElement SortSelector()
     {
         var scope = _page;
-        string[] orders = ["A - Z", "Z - A", "添加日期", "文件夹"];
+        string[] orders = ["A - Z", "Z - A", Pick("Date added", "添加日期"), Pick("Folder", "文件夹")];
         var value = Text(orders[SortOrder], 13);
         value.Foreground = Accent;
-        var sort = ButtonOf(Row(8, Text("排序依据", 13), value, Icon("\uE70D", 10)),
-            $"排序依据 {value.Text}", () => { }, double.NaN, 32);
+        var sort = ButtonOf(Row(8, Text(Pick("Sort by", "排序依据"), 13), value, Icon("\uE70D", 10)),
+            Pick($"Sort by {value.Text}", $"排序依据 {value.Text}"), () => { }, double.NaN, 32);
         sort.Padding = new(8, 0, 8, 0);
         sort.Flyout = DynamicMenu(menu =>
         {
@@ -110,14 +110,23 @@ internal sealed partial class PlayerWindow
         catch (Exception) { StartupLog.Mark("暂时无法读取音乐详细信息"); }
     }
 
+    // Music tabs share _detail with search text and playlist names. Store stable
+    // keys here and localize only the displayed tab and accessibility labels.
+    private const string Albums = "albums", Artists = "artists", Genres = "genres";
+    private static (string? Key, string Title)[] MusicTabs =>
+    [
+        (null, Pick("Songs", "歌曲")), (Albums, Pick("Albums", "专辑")),
+        (Artists, Pick("Artists", "艺术家")), (Genres, Pick("Genres", "流派"))
+    ];
+
     private string GroupName(string path)
     {
         var song = _songs.GetValueOrDefault(path);
         return _detail switch
         {
-            "艺术家" => song?.Artist ?? "未知艺术家",
-            "专辑" => song?.Album ?? "未知专辑",
-            "流派" => song?.Genre ?? "未知流派",
+            Artists => song?.Artist ?? MusicCatalog.UnknownArtist,
+            Albums => song?.Album ?? MusicCatalog.UnknownAlbum,
+            Genres => song?.Genre ?? MusicCatalog.UnknownGenre,
             _ => ""
         };
     }
@@ -125,17 +134,17 @@ internal sealed partial class PlayerWindow
     private SelectorBar MusicSelector()
     {
         var selector = new SelectorBar { VerticalAlignment = V.Center };
-        foreach (var title in new[] { "歌曲", "专辑", "艺术家", "流派" })
+        foreach (var (key, title) in MusicTabs)
         {
-            var item = new SelectorBarItem { Text = title };
+            var item = new SelectorBarItem { Text = title, Tag = key };
             selector.Items.Add(item);
-            if (title == (_detail ?? "歌曲")) selector.SelectedItem = item;
+            if (key == _detail) selector.SelectedItem = item;
         }
         selector.SelectionChanged += (_, _) =>
         {
-            if (selector.SelectedItem is not { } selected || selected.Text == (_detail ?? "歌曲")) return;
+            if (selector.SelectedItem is not { } selected || (selected.Tag as string) == _detail) return;
             _group = null;
-            Navigate(Location.Music, selected.Text == "歌曲" ? null : selected.Text);
+            Navigate(Location.Music, selected.Tag as string);
         };
         return selector;
     }
@@ -152,7 +161,7 @@ internal sealed partial class PlayerWindow
             ItemsSource = groups, SelectedItem = _group, Width = 262,
             IsTextSearchEnabled = true, Margin = new(0, 0, 0, 10)
         };
-        Label(combo, _detail);
+        Label(combo, MusicTabs.First(tab => tab.Key == _detail).Title);
         combo.SelectionChanged += (_, _) =>
         {
             if (combo.SelectedItem is not string group || group == _group) return;
@@ -194,6 +203,6 @@ internal sealed partial class PlayerWindow
     private void Properties(string path)
     {
         if (!ShellMedia.ShowProperties(_hwnd, path))
-            Notify("无法显示此文件的属性。", true);
+            Notify(Pick("Couldn't show properties for this file.", "无法显示此文件的属性。"), true);
     }
 }

@@ -1,3 +1,5 @@
+using static Luma.Core.UiText;
+
 namespace Luma.Core;
 
 public sealed class UpdateReport
@@ -15,28 +17,33 @@ public sealed class UpdateReport
     public ReleaseResult Player { get; }
     public ReleaseResult Engine { get; }
     public string PlayerText { get; }
-    public string EngineText => Describe(_store.Description, Engine);
+    public string EngineText => Describe(_store.Description, Engine, missingEngine: !_store.Installed);
     private bool App => Player.Status == ReleaseStatus.Available;
     private bool Mpv => Engine.Status == ReleaseStatus.Available;
     public bool Skipped => Player.Status == ReleaseStatus.Skipped && Engine.Status == ReleaseStatus.Skipped;
     public bool HasUpdate => App || Mpv;
-    public string ActionLabel => App && Mpv ? "全部更新" : App ? "更新播放器" : "更新内核";
-    public string Summary => App && Mpv ? $"可更新 Luma Player {Player.Version} 和 mpv {Engine.Version}" :
-        App ? $"可更新 Luma Player {Player.Version}" : Mpv ? $"可更新 mpv {Engine.Version}" : "";
+    public string ActionLabel => App && Mpv ? Pick("Update all", "全部更新") :
+        App ? Pick("Update player", "更新播放器") : Pick("Update mpv", "更新内核");
+    public string Summary => App && Mpv
+        ? Pick($"Luma Player {Player.Version} and mpv {Engine.Version} are available", $"可更新 Luma Player {Player.Version} 和 mpv {Engine.Version}")
+        : App ? Pick($"Luma Player {Player.Version} is available", $"可更新 Luma Player {Player.Version}")
+        : Mpv ? Pick($"mpv {Engine.Version} is available", $"可更新 mpv {Engine.Version}") : "";
 
-    public string Confirmation => Summary + "。将从 GitHub 下载并校验文件。" +
-        (Mpv ? "\n\nmpv 会安装到新目录，重启播放器后生效。原内核会保留。" : "") +
-        (App ? "\n\n在更新页面等待下载完成可直接打开安装程序，也可稍后从此页启动。请按提示关闭播放器并完成安装。" : "");
+    public string Confirmation => Summary + Pick(". Luma Player will download and verify the files from GitHub.", "。将从 GitHub 下载并校验文件。") +
+        (Mpv ? Pick("\n\nRestart Luma Player to use the new mpv engine. The previous version stays on your device.",
+            "\n\nmpv 会安装到新目录，重启播放器后生效。原内核会保留。") : "") +
+        (App ? Pick("\n\nStay on this page to open the installer automatically, or return later to launch it. Close Luma Player when prompted.",
+            "\n\n在更新页面等待下载完成可直接打开安装程序，也可稍后从此页启动。请按提示关闭播放器并完成安装。") : "");
 
-    private static string Describe(string current, ReleaseResult result) => result.Status switch
+    private static string Describe(string current, ReleaseResult result, bool missingEngine = false) => result.Status switch
     {
         ReleaseStatus.Available => $"{current}   →   {result.Version}",
-        ReleaseStatus.Current when current.Contains("尚未安装") => $"{current}，首次播放可安装 {result.Version}",
-        ReleaseStatus.Current => current + "   ·   已是最新版本",
-        ReleaseStatus.Custom => current + (result.Version == null ? "" : $"   ·   官方版本 {result.Version}"),
-        ReleaseStatus.Incompatible => current + $"   ·   {result.Version} 暂无可验证的兼容安装包",
-        ReleaseStatus.Unpublished => current + "   ·   暂无正式版",
-        ReleaseStatus.Failed => current + "   ·   检查失败，请稍后重试",
+        ReleaseStatus.Current when missingEngine => current + Pick($"   ·   Install {result.Version} on first playback", $"，首次播放可安装 {result.Version}"),
+        ReleaseStatus.Current => current + Pick("   ·   Up to date", "   ·   已是最新版本"),
+        ReleaseStatus.Custom => current + (result.Version == null ? "" : Pick($"   ·   Official version {result.Version}", $"   ·   官方版本 {result.Version}")),
+        ReleaseStatus.Incompatible => current + Pick($"   ·   No verified package for {result.Version}", $"   ·   {result.Version} 暂无可验证的兼容安装包"),
+        ReleaseStatus.Unpublished => current + Pick("   ·   No stable release yet", "   ·   暂无正式版"),
+        ReleaseStatus.Failed => current + Pick("   ·   Check failed. Try again later.", "   ·   检查失败，请稍后重试"),
         _ => current
     };
 }
@@ -61,7 +68,8 @@ public sealed class UpdateOutcome
         // Keep the verified file open through handoff to the Windows shell.
         using var input = File.OpenRead(InstallerPath);
         var hash = await System.Security.Cryptography.SHA256.HashDataAsync(input, token).ConfigureAwait(false);
-        if (Convert.ToHexStringLower(hash) != _hash) throw new InvalidDataException("安装程序已更改。");
+        if (Convert.ToHexStringLower(hash) != _hash)
+            throw new InvalidDataException(Pick("The installer has changed since it was downloaded.", "安装程序已更改。"));
         token.ThrowIfCancellationRequested();
         using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(InstallerPath)
             { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(InstallerPath)! });
@@ -72,8 +80,9 @@ public sealed partial class ReleaseCheck
 {
     private sealed class DownloadProgress(IProgress<string> target, string product) : IProgress<int>
     {
-        public void Report(int value) => target.Report(value < 80 ?
-            $"正在下载{product}   {value * 100 / 80}%" : $"正在校验{product}…");
+        public void Report(int value) => target.Report(value < 80
+            ? Pick($"Downloading {product}   {value * 100 / 80}%", $"正在下载{product}   {value * 100 / 80}%")
+            : Pick($"Verifying {product}…", $"正在校验{product}…"));
     }
 
     // Only the confirmation click calls this. A failure in one repository
@@ -87,30 +96,33 @@ public sealed partial class ReleaseCheck
         {
             try
             {
-                await _engine.InstallVersionAsync(engine, new DownloadProgress(progress, "mpv 内核"), cancellation)
+                await _engine.InstallVersionAsync(engine, new DownloadProgress(progress, Pick("mpv", "mpv 内核")), cancellation)
                     .ConfigureAwait(false);
-                messages.Add($"mpv {engine.Version} 已安装，重启播放器后生效。");
+                messages.Add(Pick($"mpv {engine.Version} installed. Restart Luma Player to use it.", $"mpv {engine.Version} 已安装，重启播放器后生效。"));
             }
             catch (Exception e) when (UpdateFailure(e, cancellation))
             {
-                messages.Add("mpv 更新失败，已保留原内核。请重新检查更新。");
+                messages.Add(Pick("The mpv update failed. Your existing engine is unchanged. Check for updates again.",
+                    "mpv 更新失败，已保留原内核。请重新检查更新。"));
             }
         }
         if (report.Player is { Status: ReleaseStatus.Available, Package: { Engine: false } app } && app.Version > Installed)
         {
             try
             {
-                path = await DownloadInstallerAsync(app, new DownloadProgress(progress, "播放器安装程序"), cancellation)
+                path = await DownloadInstallerAsync(app, new DownloadProgress(progress, Pick("the Luma Player installer", "播放器安装程序")), cancellation)
                     .ConfigureAwait(false);
-                messages.Add($"Luma Player {app.Version} 安装包已校验，请按安装程序提示完成更新。");
+                messages.Add(Pick($"Luma Player {app.Version} verified. Follow the installer prompts to finish updating.",
+                    $"Luma Player {app.Version} 安装包已校验，请按安装程序提示完成更新。"));
             }
             catch (OperationCanceledException) when (cancellation.IsCancellationRequested && messages.Count > 0)
             {
-                messages.Add("已取消播放器下载。");
+                messages.Add(Pick("Player download canceled.", "已取消播放器下载。"));
             }
             catch (Exception e) when (UpdateFailure(e, cancellation))
             {
-                messages.Add("播放器安装包下载或校验失败，请重新检查更新。");
+                messages.Add(Pick("Couldn't download or verify the installer. Check for updates again.",
+                    "播放器安装包下载或校验失败，请重新检查更新。"));
             }
         }
         return new(string.Join(Environment.NewLine, messages), path, report.Player.Package?.Hash);

@@ -12,7 +12,7 @@ from fontTools import subset
 from fontTools.ttLib import TTFont
 
 ROOT = Path(__file__).resolve().parents[1]
-DEST = ROOT / "src/Luma.Compat/Fonts/LumaFallback.otf"
+DEST = ROOT / "src/LumaPlayer/Assets/LumaFallback.otf"
 FAMILY = "Luma UI Fallback"
 POSTSCRIPT = "LumaUIFallback-Regular"
 SOURCE = Path("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc")
@@ -29,7 +29,7 @@ LABELS = (
 
 def repertoire():
     chars = set(LABELS) | {chr(i) for i in range(32, 127)}
-    for project in ("Luma.Compat", "LumaPlayer", "Luma.Core"):
+    for project in ("LumaPlayer", "Luma.Core"):
         for path in (ROOT / "src" / project).iterdir():
             if path.suffix in (".cs", ".xaml"):
                 chars.update(path.read_text(encoding="utf-8-sig"))

@@ -36,10 +36,10 @@ if __name__ == "__main__":
         subtitles(zh, ["左前", "右前", "中置", "低频", "左环绕", "右环绕"], ["左声道", "右声道"], "AC-3")
         subtitles(en, ["FL", "FR", "Center", "LFE", "Side L", "Side R"], ["Left", "Right"], "AC-3")
         chapters = Path(directory) / "chapters.ffmeta"
-        labels = ["左前与右前", "中置与低频", "左环绕与右环绕"]
+        labels = ["Front left and right", "Center and LFE", "Surround left and right"]
         chapters.write_text(";FFMETADATA1\n" + "".join(
             f"[CHAPTER]\nTIMEBASE=1/1000\nSTART={n*4000}\nEND={(n+1)*4000}\ntitle={title}\n"
-            for n, title in enumerate(labels + ["复测 · " + name for name in labels])
+            for n, title in enumerate(labels + ["Repeat · " + name for name in labels])
         ), encoding="utf-8")
         run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
              "-loop", "1", "-framerate", "24", "-i", ROOT / "src/LumaPlayer/Assets/Lake.png",
@@ -51,6 +51,6 @@ if __name__ == "__main__":
              "-c:v", "libx264", "-threads", "4", "-preset", "veryfast", "-crf", "18", "-g", "48",
              "-c:a:0", "flac", "-sample_fmt:a:0", "s16", "-c:a:1", "ac3", "-b:a:1", "384k",
              "-c:s", "srt", "-metadata:s:s:0", "language=zho", "-metadata:s:s:1", "language=eng",
-             "-metadata:s:a:0", "title=立体声 · 左右声道", "-metadata:s:a:1", "title=5.1 环绕声",
+             "-metadata:s:a:0", "title=Stereo · Left and right", "-metadata:s:a:1", "title=5.1 surround",
              "-metadata:s:s:0", "title=中文声道提示", "-metadata:s:s:1", "title=English channel guide",
              "-disposition:s:0", "default", "-t", "24", OUTPUT], check=True)

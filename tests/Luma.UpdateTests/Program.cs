@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -143,8 +144,54 @@ try
     Check(!offline.HasUpdate && offline.Player.Status == Failed && offline.Engine.Status == Failed &&
         (await NewCheck().CheckAllAsync(true)).Skipped && (player.Count, engine.Count) == (before.Item1 + 1, before.Item2 + 1),
         "expired automatic check can retry each source once while offline");
+
+    // Use small, deliberately invalid payloads to exercise progress and error
+    // messages for both downloads without staging a real executable.
+    player.Offline = engine.Offline = false;
+    player.Status = engine.Status = HttpStatusCode.OK;
+    player.Json = Release(playerRepo, "v0.10.0", size: 1);
+    engine.Json = Release(engineRepo, "v0.43.0", size: 1);
+    using var downloads = new HttpClient(new InvalidDownloads());
+    var updates = new ReleaseCheck(check.Installed, folder.FullName, downloads);
+    var previous = CultureInfo.CurrentUICulture;
+    try
+    {
+        foreach (var language in new[] { "en-US", "zh-CN", "fr-FR" })
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(language);
+            bool chinese = language == "zh-CN";
+            var report = await check.CheckAllAsync(false);
+            Check(report.ActionLabel == (chinese ? "全部更新" : "Update all") &&
+                playerOnly.ActionLabel == (chinese ? "更新播放器" : "Update player") &&
+                engineOnly.ActionLabel == (chinese ? "更新内核" : "Update mpv") &&
+                report.Confirmation.Contains(chinese ? "重启播放器" : "Restart Luma Player"),
+                $"{language} update actions and confirmation");
+            Check(current.EngineText.Contains(chinese ? "首次播放可安装" : "on first playback") &&
+                report.EngineText.Contains(chinese ? "尚未安装" : "Not installed"),
+                $"{language} distinguishes a missing engine from an installed current version");
+            var progress = new ProgressLog();
+            var outcome = await updates.ApplyAsync(report, progress);
+            Check(progress.Messages.Contains(chinese ? "正在下载mpv 内核   0%" : "Downloading mpv   0%") &&
+                progress.Messages.Contains(chinese ? "正在校验播放器安装程序…" : "Verifying the Luma Player installer…") &&
+                outcome.InstallerPath == null && outcome.Message.Contains(chinese ? "mpv 更新失败" : "The mpv update failed"),
+                $"{language} localized progress and verification failure");
+        }
+    }
+    finally { CultureInfo.CurrentUICulture = previous; }
 }
 finally { folder.Delete(recursive: true); }
+
+sealed class ProgressLog : IProgress<string>
+{
+    public List<string> Messages { get; } = [];
+    public void Report(string value) => Messages.Add(value);
+}
+
+sealed class InvalidDownloads : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
+        Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([0]) });
+}
 
 sealed class Fixture : HttpMessageHandler
 {

@@ -20,7 +20,8 @@ internal sealed partial class PlayerWindow
         {
             var row = Columns(24, 0, -1);
             row.Place(Icon(glyph, 20));
-            row.Place(Text(title), 1).Margin = new(18, 0, 8, 0);
+            var caption = row.Place(WrappedText(title), 1);
+            caption.Margin = new(18, 0, 8, 0);
             row.Place(action, 2).VerticalAlignment = V.Center;
             var expander = new Expander
             {
@@ -33,13 +34,7 @@ internal sealed partial class PlayerWindow
             sections.Children.Add(expander);
         }
 
-        static TextBlock Description(string value)
-        {
-            var text = Text(value, opacity: .75);
-            text.TextWrapping = TextWrapping.Wrap;
-            text.TextTrimming = TextTrimming.None;
-            return text;
-        }
+        static TextBlock Description(string value) => WrappedText(value, opacity: .75);
 
         void Locations(bool music)
         {
@@ -60,19 +55,19 @@ internal sealed partial class PlayerWindow
                 var line = Columns(0, -1);
                 var path = line.Place(Text(folder));
                 ToolTipService.SetToolTip(path, folder);
-                line.Place(Tool("\uE711", "移除文件夹", async () =>
+                line.Place(Tool("\uE711", Pick("Remove folder", "移除文件夹"), async () =>
                 {
-                    if (!await Confirm("从媒体库中移除文件夹？",
-                        "此文件夹将从音乐库和视频库中移除。原始文件会保留。", "移除")) return;
+                    if (!await Confirm(Pick("Remove folder from library?", "从媒体库中移除文件夹？"),
+                        Pick("This folder will be removed from both the Music and Video libraries. Your files will stay on this device.", "此文件夹将从音乐库和视频库中移除。原始文件会保留。"), Pick("Remove", "移除"))) return;
                     _library.RemoveFolder(folder);
                     RenderPage(false);
                 }), 1);
                 body.Children.Add(line);
             }
-            if (body.Children.Count == 0) body.Children.Add(Description("尚未添加文件夹。"));
-            body.Children.Add(Description("添加文件夹后，音乐和视频会分别显示在相应的库中。"));
-            Card(music ? "音乐库位置" : "视频库位置", "\uE8B7",
-                CommandButton("添加文件夹", () => PickFolder(music: music), "\uE8F4"), body);
+            if (body.Children.Count == 0) body.Children.Add(Description(Pick("No folders added yet.", "尚未添加文件夹。")));
+            body.Children.Add(Description(Pick("When you add a folder, music and videos appear in their respective libraries.", "添加文件夹后，音乐和视频会分别显示在相应的库中。")));
+            Card(music ? Pick("Music library locations", "音乐库位置") : Pick("Video library locations", "视频库位置"), "\uE8B7",
+                CommandButton(Pick("Add folder", "添加文件夹"), () => PickFolder(music: music), "\uE8F4"), body);
         }
 
         void ChoiceCard(string title, string glyph, string[] choices, int selected, Action<int> apply)
@@ -92,33 +87,36 @@ internal sealed partial class PlayerWindow
             Card(title, glyph, current, list);
         }
 
-        Section("库");
+        Section(Pick("Library", "库"));
         Locations(true);
         Locations(false);
-        Card("刷新库", "\uE90F", CommandButton("刷新", () => RefreshLibrary()),
-            Description("重新扫描已添加的文件夹，更新音乐库和视频库。"));
+        Card(Pick("Refresh library", "刷新库"), "\uE90F", CommandButton(Pick("Refresh", "刷新"), () => RefreshLibrary()),
+            Description(Pick("Scan your folders again to update the Music and Video libraries.", "重新扫描已添加的文件夹，更新音乐库和视频库。")));
 
-        Section("个性化");
-        ChoiceCard("应用主题", "\uE771", ["浅色", "深色", "使用系统设置"],
+        DefaultAppSettings(sections, Section);
+
+        Section(Pick("Personalization", "个性化"));
+        ChoiceCard(Pick("App theme", "应用主题"), "\uE771", [Pick("Light", "浅色"), Pick("Dark", "深色"), Pick("Use system setting", "使用系统设置")],
             _library.Theme switch { "Light" => 0, "System" => 2, _ => 1 }, index =>
             {
                 _library.Theme = index switch { 0 => "Light", 2 => "System", _ => "Dark" };
                 ApplyTheme();
                 TintChrome();
             });
-        ChoiceCard("主题色", "\uE790", ["热情", "使用系统设置"], _library.UseSystemAccent ? 1 : 0, index =>
+        ChoiceCard(Pick("Accent color", "主题色"), "\uE790", [Pick("Zest", "热情"), Pick("Use system setting", "使用系统设置")], _library.UseSystemAccent ? 1 : 0, index =>
         {
             _library.UseSystemAccent = index == 1;
             ApplyAccent();
         });
 
-        Section("隐私");
-        Card("最近播放", "\uE81C", CommandButton("清空记录", ClearHistory),
-            Description("播放记录和续播位置仅保存在本机。清空记录不会删除媒体文件。"));
+        Section(Pick("Privacy", "隐私"));
+        Card(Pick("Recently played", "最近播放"), "\uE81C", CommandButton(Pick("Clear history", "清空记录"), ClearHistory),
+            Description(Pick("Playback history and saved positions stay on this device. Clearing history won't delete your files.", "播放记录和续播位置仅保存在本机。清空记录不会删除媒体文件。")));
 
-        Section("关于");
-        var about = Row(8, CommandButton("快捷键", () => Toggle(PanelKind.Keys)),
-            CommandButton("版本与更新", () => Toggle(PanelKind.Info)));
+        Section(Pick("About", "关于"));
+        var about = ButtonRow(IsChinese ? 188 : 330,
+            CommandButton(Pick("Keyboard shortcuts", "快捷键"), () => Toggle(PanelKind.Keys)),
+            CommandButton(Pick("Version and updates", "版本与更新"), () => Toggle(PanelKind.Info)));
         about.Margin = new(0, 4, 0, 0);
         sections.Children.Add(about);
     }

@@ -18,7 +18,7 @@ internal sealed partial class PlayerWindow
     private bool _muted, _syncingVolume;
     private double _lastAudible = 100;
     private long _volumeDue;
-    private string MuteAction => _muted || _volume.Value <= 0 ? "取消静音" : "静音";
+    private string MuteAction => _muted || _volume.Value <= 0 ? Pick("Unmute", "取消静音") : Pick("Mute", "静音");
 
     private void SetupVolume()
     {
@@ -39,7 +39,7 @@ internal sealed partial class PlayerWindow
         AutomationProperties.SetAutomationId(_volume, "VolumeSlider");
         AutomationProperties.SetAutomationId(_volumeValue, "VolumeValue");
         AutomationProperties.SetAcceleratorKey(_muteButton, "Ctrl+0");
-        AutomationProperties.SetName(_volume, "音量");
+        AutomationProperties.SetName(_volume, Pick("Volume", "音量"));
         var style = new Style(typeof(FlyoutPresenter));
         style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(9)));
         InstallFlyout(_volumeButton, new Flyout
@@ -76,6 +76,7 @@ internal sealed partial class PlayerWindow
 
     private void Mute()
     {
+        if (_stillImage) return;
         if (_volume.Value <= 0)
         {
             SetVolume(_lastAudible);
@@ -89,6 +90,7 @@ internal sealed partial class PlayerWindow
 
     private void SetVolume(double value)
     {
+        if (_stillImage) return;
         _volumeDue = Environment.TickCount64 + 250;
         value = Math.Clamp(value, 0, 100);
         if (_muted) _player?.SetMuted(false);

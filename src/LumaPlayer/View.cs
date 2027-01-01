@@ -23,6 +23,14 @@ internal static class View
             VerticalAlignment = V.Center, TextTrimming = TextTrimming.CharacterEllipsis
         };
 
+    public static TextBlock WrappedText(string value, double size = 14, bool bold = false, double opacity = 1)
+    {
+        var text = Text(value, size, bold, opacity);
+        text.TextWrapping = TextWrapping.Wrap;
+        text.TextTrimming = TextTrimming.None;
+        return text;
+    }
+
     // Glyphs share fixed-size cells with paths. Text zoom can enlarge menu
     // labels independently, while display scaling still applies to all icons.
     public static FontIcon Icon(string glyph, double size = 16) => new()
@@ -73,6 +81,16 @@ internal static class View
         return row;
     }
 
+    // These rows are hosted in a width-constrained grid or vertical stack.
+    // Keep both buttons accessible if the localized labels need another line.
+    public static StackPanel ButtonRow(double minimumWidth, params UIElement[] items)
+    {
+        var row = Row(8, items);
+        row.SizeChanged += (_, e) =>
+            row.Orientation = e.NewSize.Width < minimumWidth ? Orientation.Vertical : Orientation.Horizontal;
+        return row;
+    }
+
     public static Grid Columns(params double[] sizes)
     {
         var grid = new Grid();
@@ -114,7 +132,7 @@ internal static class View
 
     public static MenuFlyoutSubItem Submenu(string text, string? glyph = null)
     {
-        var item = new MenuFlyoutSubItem { Text = text, FontFamily = MenuFont, Language = "zh-CN", Padding = MenuPadding };
+        var item = new MenuFlyoutSubItem { Text = text, FontFamily = MenuFont, Language = UiText.LanguageTag, Padding = MenuPadding };
         if (glyph != null) item.Icon = Icon(glyph);
         return item;
     }
@@ -123,7 +141,7 @@ internal static class View
     {
         var item = new MenuFlyoutItem
         {
-            Text = text, Language = "zh-CN", Padding = MenuPadding,
+            Text = text, Language = UiText.LanguageTag, Padding = MenuPadding,
             FontFamily = MenuFont
         };
         if (glyph != null) item.Icon = Icon(glyph);

@@ -1,3 +1,5 @@
+using static Luma.Core.UiText;
+
 namespace Luma.Core;
 
 public static class StartupLog
@@ -30,7 +32,7 @@ public static class StartupLog
         try
         {
             File.WriteAllText(path, e.ToString());
-            return $"{message}\n\n诊断记录已保存在 {path}";
+            return Pick($"{message}\n\nDiagnostic details saved to {path}", $"{message}\n\n诊断记录已保存在 {path}");
         }
         catch (Exception) { return message; }
     }

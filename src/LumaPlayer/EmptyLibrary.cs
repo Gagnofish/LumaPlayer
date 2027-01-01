@@ -17,11 +17,12 @@ internal sealed partial class PlayerWindow
         bool playlist = _page == Location.Playlists;
         bool music = _page == Location.Music;
         var prompt = new StackPanel { VerticalAlignment = V.Center, Spacing = 8 };
-        prompt.Children.Add(Text(playlist ? "你没有任何播放列表" : $"找不到任何{heading}", 28.5));
+        prompt.Children.Add(Text(playlist ? Pick("You don't have any playlists", "你没有任何播放列表") :
+            Pick(music ? "No music found" : "No videos found", $"找不到任何{heading}"), 28.5));
         if (!playlist)
-            prompt.Children.Add(Text($"你的{heading}库不包含任何{heading}内容。", opacity: .65));
+            prompt.Children.Add(Text(Pick(music ? "Your Music library is empty." : "Your Video library is empty.", $"你的{heading}库不包含任何{heading}内容。"), opacity: .65));
 
-        var label = playlist ? "创建一个新的播放列表" : "添加文件夹";
+        var label = playlist ? Pick("Create a new playlist", "创建一个新的播放列表") : Pick("Add folder", "添加文件夹");
         var icon = playlist ? "\uE710" : "\uE8F4";
         var button = ActionButton(Row(8, Icon(icon, 12), Text(label)), label, () =>
         {

@@ -1,6 +1,5 @@
 <Solution>
   <Folder Name="/src/">
-    <Project Path="src/Luma.Compat/Luma.Compat.csproj" />
     <Project Path="src/Luma.Core/Luma.Core.csproj" />
     <Project Path="src/LumaPlayer/LumaPlayer.csproj" />
   </Folder>

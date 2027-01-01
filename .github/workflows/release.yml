@@ -39,7 +39,7 @@ jobs:
           $uri = 'https://github.com/mpv-player/mpv/releases/download/v0.42.0/libmpv-v0.42.0-x86_64-w64-mingw32-lgpl.zip'
           Invoke-WebRequest -Uri $uri -OutFile $archive
           ./tools/Get-Mpv.ps1 -ArchivePath $archive
-      - name: Build both Windows desktop players
+      - name: Build the Windows desktop player
         run: dotnet build LumaPlayer.slnx -c Release -warnaserror
       - name: Check history and updates
         shell: pwsh
@@ -61,11 +61,9 @@ jobs:
         run: dotnet run --no-build -c Release --project tests/Luma.EngineTests -- --require-sample
       - name: Publish WinUI
         run: dotnet publish src/LumaPlayer --no-build -c Release -o artifacts/winui
-      - name: Publish standalone WPF player
-        run: dotnet publish src/Luma.Compat --no-build -c Release -o artifacts/compat
       - name: Verify publish output and build the per-user installer
         run: python tools/package.py
-      - name: Check install, both installed players, upgrade and uninstall
+      - name: Check installation, both languages, file associations, upgrade and uninstall
         shell: pwsh
         run: ./tools/check-installer.ps1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -115,5 +113,5 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Luma Player ${TAG#v}" --generate-notes \
-            --notes "**[下载 Windows 11 x64 安装程序](https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/LumaPlayer-Setup-x64.exe)**。运行安装程序后，从桌面或开始菜单打开 Luma Player。兼容版在开始菜单的 Luma Player 文件夹中。首次播放可从 mpv 官方下载内核，也可沿用已有缓存。" \
+            --notes "**[Download the Windows 11 x64 installer](https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/LumaPlayer-Setup-x64.exe)** Run the installer and open Luma Player from Start or your desktop. On first playback, the app can download the official mpv engine or reuse an existing installation." \
             LumaPlayer-Setup-x64.exe SHA256SUMS.txt

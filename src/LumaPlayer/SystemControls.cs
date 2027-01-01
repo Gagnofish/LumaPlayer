@@ -16,6 +16,11 @@ internal sealed partial class PlayerWindow
     // A missing desktop interop service must not interrupt the mpv session.
     private void SyncSystemControls(long now)
     {
+        if (_stillImage)
+        {
+            ReleaseSystemControls();
+            return;
+        }
         if (_systemUnavailable || _player is not { Loaded: true } p || CurrentFile is not { } file) return;
         try
         {
@@ -82,7 +87,7 @@ internal sealed partial class PlayerWindow
         var button = args.Button;
         _mediaDispatcher.TryEnqueue(() =>
         {
-            if (_closing || _player is not { Loaded: true } p) return;
+            if (_closing || _stillImage || _player is not { Loaded: true } p) return;
             switch (button)
             {
                 case SystemMediaTransportControlsButton.Play: p.SetPaused(false); break;
@@ -99,7 +104,7 @@ internal sealed partial class PlayerWindow
         double seconds = args.RequestedPlaybackPosition.TotalSeconds;
         _mediaDispatcher.TryEnqueue(() =>
         {
-            if (!_closing && _player is { Loaded: true, Duration: > 0 }) _seek.Value = seconds;
+            if (!_closing && !_stillImage && _player is { Loaded: true, Duration: > 0 }) _seek.Value = seconds;
         });
     }
 

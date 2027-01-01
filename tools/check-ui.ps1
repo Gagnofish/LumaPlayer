@@ -6,7 +6,9 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows' -or
 
 $app = Get-Process -Id $ProcessId
 $window = $app.MainWindowHandle
-if ($app.ProcessName -notin 'LumaPlayer','LumaPlayer-Compat' -or $window -eq [IntPtr]::Zero) {
+$language = $env:LUMAPLAYER_TEST_LANGUAGE
+if ($language -notin 'en-US', 'zh-CN') { throw 'A supported display language is required.' }
+if ($app.ProcessName -ne 'LumaPlayer' -or $window -eq [IntPtr]::Zero) {
     throw 'A running player main window is required.'
 }
 
@@ -62,7 +64,7 @@ function Save-PlayerWindow {
         }
         if (!$hasColor) { throw 'No home artwork visible in the captured frame.' }
         $output = [IO.Directory]::CreateDirectory((Join-Path $PSScriptRoot '../artifacts/visual-checks'))
-        $file = $app.ProcessName + '-home.png'
+        $file = "$($app.ProcessName)-home-$language.png"
         $image.Save((Join-Path $output.FullName $file), [Drawing.Imaging.ImageFormat]::Png)
         Write-Host "Captured $file ($width x $height)."
     } finally { $image.Dispose() }
@@ -77,8 +79,12 @@ try {
     if ($root.Current.ProcessId -ne $ProcessId) { throw 'No player UIA root.' }
     $children = $root.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
     $names = foreach ($element in $children) { $element.Current.Name }
-    $expected = '主页', '音乐库', '视频库', '播放队列', '播放列表', '设置', '打开文件'
+    $expected = if ($language -eq 'zh-CN') {
+        '主页', '音乐库', '视频库', '播放队列', '播放列表', '设置', '打开文件'
+    } else {
+        'Home', 'Music library', 'Video library', 'Play queue', 'Playlists', 'Settings', 'Open file'
+    }
     $missing = @($expected | Where-Object { !($names -like "*$_*") })
-    if ($missing.Count -eq 0) { Write-Host "PASS $($app.ProcessName) home navigation and open command" }
-    else { Write-Warning "UI Automation could not verify $($app.ProcessName) controls: $($missing -join ', ')." }
+    if ($missing.Count -eq 0) { Write-Host "PASS $($app.ProcessName) home navigation and open command ($language)" }
+    else { Write-Warning "UI Automation could not verify $($app.ProcessName) controls ($language): $($missing -join ', ')." }
 } catch { Write-Warning "UI Automation unavailable for $($app.ProcessName). $_" }

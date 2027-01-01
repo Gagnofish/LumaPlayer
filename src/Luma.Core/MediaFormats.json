@@ -1,0 +1,17 @@
+{
+  "Video": [
+    ".3g2", ".3gp", ".asf", ".avi", ".av1", ".divx", ".f4v", ".flv", ".h264", ".h265",
+    ".hevc", ".ivf", ".m2t", ".m2ts", ".m2v", ".m4v", ".mj2", ".mkv", ".mov", ".mp4",
+    ".mpeg", ".mpg", ".mts", ".mxf", ".ogm", ".ogv", ".rm", ".rmvb", ".ts", ".vob",
+    ".webm", ".wmv", ".wtv", ".y4m"
+  ],
+  "Music": [
+    ".aac", ".ac3", ".aif", ".aiff", ".alac", ".amr", ".ape", ".au", ".caf", ".dff", ".dsf",
+    ".dts", ".eac3", ".flac", ".m4a", ".m4b", ".mka", ".mp1", ".mp2", ".mp3", ".mpa", ".mpc",
+    ".oga", ".ogg", ".opus", ".ra", ".tak", ".thd", ".tta", ".wav", ".weba", ".wma", ".wv"
+  ],
+  "Pictures": [
+    ".avif", ".bmp", ".gif", ".heic", ".heif", ".j2k", ".jfif", ".jp2", ".jpe",
+    ".jpeg", ".jpg", ".jxl", ".png", ".qoi", ".tga", ".tif", ".tiff", ".webp"
+  ]
+}

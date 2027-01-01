@@ -14,23 +14,34 @@ foreach ($name in 'LumaPlayer.exe','Luma-test.mkv') {
 $diagnostics = $env:LUMAPLAYER_DIAGNOSTICS
 $playback = $env:LUMAPLAYER_CHECK_PLAYBACK
 $player = $null
-function Find-Transport([string]$Label, [int]$TimeoutSeconds) {
-    $condition = [Windows.Automation.PropertyCondition]::new(
-        [Windows.Automation.AutomationElement]::NameProperty, $Label)
+$transportLabels = @{
+    Pause = 'Pause  Space', '暂停  空格'
+    Play = 'Play  Space', '播放  空格'
+    Replay = 'Replay  Space', '重新播放  空格'
+    FullScreen = 'Full screen  F11', '全屏  F11'
+    ExitFullScreen = 'Exit full screen  Esc', '退出全屏  Esc'
+}
+function Find-Transport([string]$Action, [int]$TimeoutSeconds) {
+    $conditions = foreach ($name in $transportLabels[$Action]) {
+        [Windows.Automation.PropertyCondition]::new(
+            [Windows.Automation.AutomationElement]::NameProperty, $name)
+    }
     $timer = [Diagnostics.Stopwatch]::StartNew()
     while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
         Start-Sleep -Milliseconds 100
         $player.Refresh()
         if ($player.HasExited) { throw "Player closed with code $($player.ExitCode)" }
-        if ($player.MainWindowTitle -eq 'Luma 播放器') { throw 'Player reported an error. See last-error.txt.' }
+        if ($player.MainWindowTitle -in 'Luma Player', 'Luma 播放器') { throw 'Player reported an error. See last-error.txt.' }
         $window = $player.MainWindowHandle
         if ($window -eq [IntPtr]::Zero) { continue }
         $root = [Windows.Automation.AutomationElement]::FromHandle($window)
         if (!$root -or $root.Current.ProcessId -ne $player.Id) { continue }
-        $button = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)
-        if ($button -and $button.Current.IsEnabled) { return $button }
+        foreach ($condition in $conditions) {
+            $button = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)
+            if ($button -and $button.Current.IsEnabled) { return $button }
+        }
     }
-    throw "Timed out waiting for $Label"
+    throw "Timed out waiting for $Action"
 }
 
 # Observe the actual mpv host without capturing the screen or injecting input.
@@ -111,7 +122,7 @@ function Test-Chrome {
     if (!$animationsEnabled) { Write-Warning 'SKIP animation check. Windows animations are disabled.' }
     elseif ($insets.Count -lt 3) { throw 'No intermediate clip observed between visible and hidden controls.' }
     else { Write-Host "PASS $CheckChrome auto-hide, $($insets.Count - 2) intermediate clip positions" }
-    $pause = Find-Transport '暂停  空格' 5
+    $pause = Find-Transport Pause 5
     $pause.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
     $clock.Restart()
     $last = 0
@@ -128,7 +139,7 @@ function Test-Chrome {
     } while ($last -lt $first.Inset)
     if ($animationsEnabled -and $stages -lt 2) { throw 'No intermediate reveal frames' }
     Write-Host "PASS $CheckChrome stable reveal on pause, $stages positions"
-    $play = Find-Transport '播放  空格' 5
+    $play = Find-Transport Play 5
     $play.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
 
@@ -141,20 +152,20 @@ try {
     $env:LUMAPLAYER_DIAGNOSTICS = '1'
     $env:LUMAPLAYER_CHECK_PLAYBACK = '1'
     $player = Start-Process -FilePath (Join-Path $folder 'LumaPlayer.exe') -WorkingDirectory $folder -PassThru
-    $pause = Find-Transport '暂停  空格' 20
+    $pause = Find-Transport Pause 20
     $pause.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-    $play = Find-Transport '播放  空格' 5
+    $play = Find-Transport Play 5
     if ($CheckChrome -eq 'FullScreen') {
-        $screen = Find-Transport '全屏  F11' 5
+        $screen = Find-Transport FullScreen 5
         $screen.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-        $null = Find-Transport '退出全屏  Esc' 5
-        $play = Find-Transport '播放  空格' 5
+        $null = Find-Transport ExitFullScreen 5
+        $play = Find-Transport Play 5
     }
     $play.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-    $null = Find-Transport '暂停  空格' 5
+    $null = Find-Transport Pause 5
     Write-Host 'PASS mpv sample playback, pause and resume'
     if ($CheckChrome) { Test-Chrome }
-    $null = Find-Transport '重新播放  空格' 35
+    $null = Find-Transport Replay 35
     Write-Host 'PASS end-of-file icon and command'
     if (!$player.CloseMainWindow() -or !$player.WaitForExit(10000) -or $player.ExitCode -ne 0) {
         throw 'Player did not shut down cleanly.'

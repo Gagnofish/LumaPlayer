@@ -26,43 +26,42 @@ echo LumaPlayer offline startup check. No upload. This can take 10 seconds.
  "  $file=Join-Path $log 'last-error.txt'; if(-not [IO.File]::Exists($file)){Note 'No last-error.txt.';return};" ^
  "  if([IO.File]::GetLastWriteTime($file) -lt $start){Note 'Older last-error.txt ignored.';return};" ^
  "  $text=(Get-Content -LiteralPath $file -Encoding UTF8 -TotalCount 32) -join ' ';" ^
- "  $pattern='\b(0x[0-9A-Fa-f]{8}|(?:System|Microsoft|WinRT|LumaPlayer|Luma)\.[\w.]+Exception|(?:LumaPlayer|Luma\.Compat)\.[\w.]+(?=\())\b';" ^
+ "  $pattern='\b(0x[0-9A-Fa-f]{8}|(?:System|Microsoft|WinRT|LumaPlayer|Luma)\.[\w.]+Exception|LumaPlayer\.[\w.]+(?=\())\b';" ^
  "  $tokens=[regex]::Matches($text,$pattern) | ForEach-Object {$_.Value} | Select-Object -Unique -First 10;" ^
  "  Note ('New last-error.txt (types and codes only): '+($tokens -join ' '));" ^
  "}" ^
  "try {" ^
  "  $arch=$env:PROCESSOR_ARCHITECTURE; if($env:PROCESSOR_ARCHITEW6432){$arch=$env:PROCESSOR_ARCHITEW6432};" ^
  "  Note ('Windows '+[Environment]::OSVersion.Version+' / '+$arch);" ^
- "  $name='LumaPlayer.exe'; if(-not [IO.File]::Exists((Join-Path $dir $name))){$name='LumaPlayer-Compat.exe'};" ^
- "  $exe=Join-Path $dir $name; if(-not [IO.File]::Exists($exe)){Note 'Place Diagnose.cmd next to LumaPlayer.exe or LumaPlayer-Compat.exe in the extracted folder.';return};" ^
+ "  $name='LumaPlayer.exe';" ^
+ "  $exe=Join-Path $dir $name; if(-not [IO.File]::Exists($exe)){Note 'Place Diagnose.cmd next to LumaPlayer.exe in the installation folder.';return};" ^
  "  $version=(Get-Item -LiteralPath $exe).VersionInfo.FileVersion; Note ('Version: '+$version);" ^
- "  if(-not $version){Note 'Invalid app file. Extract the complete ZIP into a new empty folder.';return};" ^
+ "  if(-not $version){Note 'Invalid app file. Download the latest installer.';return};" ^
  "  $size=(Get-Item -LiteralPath $exe).Length; Note ('Starting '+$name+' ('+$size+' bytes)');" ^
- "  if($name -eq 'LumaPlayer.exe' -and $size -lt 10MB){" ^
+ "  if($size -lt 10MB){" ^
  "    $required='hostfxr.dll','hostpolicy.dll','coreclr.dll','LumaPlayer.runtimeconfig.json','LumaPlayer.dll','Luma.Core.dll','Microsoft.ui.xaml.dll','Microsoft.WinUI.dll','Microsoft.WindowsAppRuntime.dll','Assets\Luma.ico';" ^
  "    if(-not [IO.File]::Exists((Join-Path $dir 'LumaPlayer.pri'))){$required+='resources.pri'};" ^
  "    $missing=$required | Where-Object {-not [IO.File]::Exists((Join-Path $dir $_))};" ^
- "    if($missing){Note ('Missing: '+($missing -join ', ')); Note 'Extract the full WinUI ZIP to a new folder, or use LumaPlayer-Compat.exe.';return};" ^
- "    foreach($part in 'LumaPlayer.dll','Luma.Core.dll','LumaPlayer-Compat.exe'){" ^
+ "    if($missing){Note ('Missing: '+($missing -join ', ')); Note 'Run the installer again to repair missing files.';return};" ^
+ "    foreach($part in 'LumaPlayer.dll','Luma.Core.dll'){" ^
  "      $file=Join-Path $dir $part; if([IO.File]::Exists($file) -and (Get-Item -LiteralPath $file).VersionInfo.FileVersion -ne $version){" ^
- "        Note ('Damaged or mismatched file: '+$part+'. Extract to a new empty folder.');return" ^
+ "        Note ('Damaged or mismatched file: '+$part+'. Reinstall Luma Player.');return" ^
  "      }" ^
  "    }; Note 'Core WinUI and .NET files present.';" ^
  "  }" ^
- "  if($name -eq 'LumaPlayer-Compat.exe'){[void][IO.Directory]::CreateDirectory($log);$env:DOTNET_BUNDLE_EXTRACT_BASE_DIR=Join-Path $log 'bundle-debug'};" ^
  "  $start=Get-Date; $proc=Start-Process -FilePath $exe -WorkingDirectory $dir -PassThru; $handle=$proc.Handle;" ^
  "  if($proc.WaitForExit(9000)){" ^
  "    $code='0x{0:X8}' -f $proc.ExitCode; Note ('Exit code: '+$code);" ^
  "    switch($code){" ^
  "      '0x00000000' {Note 'Closed normally or returned without opening a window.'}" ^
- "      '0xC0000135' {Note 'A required DLL was not found. Extract all files to a new folder.'}" ^
+ "      '0xC0000135' {Note 'A required DLL was not found. Reinstall Luma Player.'}" ^
  "      '0xC000007B' {Note 'Invalid binary or mixed architectures. Use a fresh x64 package.'}" ^
- "      '0xC000027B' {Note 'Windows UI runtime exception. Try the compatibility build.'}" ^
+ "      '0xC000027B' {Note 'Windows UI runtime exception. Check the Windows event log.'}" ^
  "      '0xE0434352' {Note '.NET exception. Check the exception type below.'}" ^
- "      default {Note 'Startup failed. Try the compatibility build in a clean local folder.'}" ^
+ "      default {Note 'Startup failed. Check the error details below.'}" ^
  "    }; Start-Sleep -Milliseconds 1000; CheckEvent $start $proc $name;" ^
  "  }else{" ^
- "    $proc.Refresh(); if($proc.MainWindowHandle -eq 0){Note 'Still running without a visible window after 9 s. Try the compatibility build.'}" ^
+ "    $proc.Refresh(); if($proc.MainWindowHandle -eq 0){Note 'Still running without a visible window after 9 s. Check the Windows event log.'}" ^
  "    else{Note ('Window detected. Responding: '+$proc.Responding+'. Check for a dialog.')}" ^
  "  }; CheckError $start;" ^
  "}catch{" ^

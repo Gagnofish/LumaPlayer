@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using static Luma.Core.UiText;
 
 [assembly: InternalsVisibleTo("Luma.DistributionTests")]
 
@@ -54,9 +55,18 @@ internal sealed class MpvStore(string appDirectory, string localData, HttpClient
     internal bool Custom => File.Exists(_adjacent);
     internal bool Installed => Custom || Candidates().Any(info => File.Exists(Cached(info, DllName)));
     internal Version CurrentVersion => Version.Parse(Candidates().First().Version);
-    internal string Description => Custom ? "mpv   自定义内核（手动管理）" : !Installed ?
-        "mpv   尚未安装" : _loadedVersion is { } loaded && loaded != CurrentVersion.ToString()
-            ? $"mpv   {loaded}（重启后使用 {CurrentVersion}）" : $"mpv   {CurrentVersion}";
+    internal string Description
+    {
+        get
+        {
+            if (Custom) return Pick("mpv   Custom engine (managed manually)", "mpv   自定义内核（手动管理）");
+            if (!Installed) return Pick("mpv   Not installed", "mpv   尚未安装");
+            var current = CurrentVersion.ToString();
+            return _loadedVersion is { } loaded && loaded != current
+                ? Pick($"mpv   {loaded} (restart to use {current})", $"mpv   {loaded}（重启后使用 {current}）")
+                : $"mpv   {current}";
+        }
+    }
 
     // The selector contains only version and digests. Never take an arbitrary
     // filename from disk, or use a selector to replace the pinned baseline.
@@ -119,7 +129,7 @@ internal sealed class MpvStore(string appDirectory, string localData, HttpClient
                 using var license = File.OpenRead(Cached(info, LicenseName));
                 if (Convert.ToHexStringLower(SHA256.HashData(license)) != info.License ||
                     Convert.ToHexStringLower(SHA256.HashData(dll)) != info.Dll)
-                    throw new InvalidDataException("播放内核校验失败，请重新下载。");
+                    throw new InvalidDataException(Pick("The mpv engine failed verification. Download it again.", "播放内核校验失败，请重新下载。"));
                 var module = load(path);
                 _loadedVersion = info.Version;
                 return module;
@@ -131,7 +141,7 @@ internal sealed class MpvStore(string appDirectory, string localData, HttpClient
                 if (info != Bundled) _failed.TryAdd(info.Version, 0);
             }
         }
-        throw problem ?? new DllNotFoundException("未找到播放内核。");
+        throw problem ?? new DllNotFoundException(Pick("The mpv engine was not found.", "未找到播放内核。"));
     }
 
     internal Task InstallAsync(IProgress<int>? progress = null, CancellationToken token = default) =>
@@ -140,12 +150,13 @@ internal sealed class MpvStore(string appDirectory, string localData, HttpClient
     internal async Task InstallVersionAsync(ReleaseAsset asset, IProgress<int>? progress, CancellationToken token)
     {
         if (!asset.Engine || asset.Version <= Baseline.Version && asset != Baseline)
-            throw new InvalidDataException("不支持的内核版本。");
+            throw new InvalidDataException(Pick("This version of mpv is unsupported.", "不支持的内核版本。"));
         await _installLock.WaitAsync(token).ConfigureAwait(false);
         try
         {
             progress?.Report(0);
-            if (Custom && asset != Baseline) throw new InvalidOperationException("自定义内核需手动管理。");
+            if (Custom && asset != Baseline)
+                throw new InvalidOperationException(Pick("Update your custom engine manually.", "自定义内核需手动管理。"));
             if (!await VerifyAsync(token).ConfigureAwait(false) || CurrentVersion < asset.Version)
             {
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -153,7 +164,8 @@ internal sealed class MpvStore(string appDirectory, string localData, HttpClient
                 try { await InstallCoreAsync(asset, progress, timeout.Token).ConfigureAwait(false); }
                 catch (OperationCanceledException e) when (!token.IsCancellationRequested)
                 {
-                    throw new HttpRequestException("播放内核下载超时，请检查网络后重试。", e);
+                    throw new HttpRequestException(Pick("The mpv download timed out. Check your connection and try again.",
+                        "播放内核下载超时，请检查网络后重试。"), e);
                 }
             }
             progress?.Report(100);
@@ -172,22 +184,24 @@ internal sealed class MpvStore(string appDirectory, string localData, HttpClient
             await asset.DownloadAsync(client, archive, progress, token).ConfigureAwait(false);
             await using var file = File.OpenRead(archive);
             if (Convert.ToHexStringLower(await SHA256.HashDataAsync(file, token).ConfigureAwait(false)) != asset.Hash)
-                throw new InvalidDataException("播放内核压缩包校验失败。");
+                throw new InvalidDataException(Pick("The mpv archive failed verification.", "播放内核压缩包校验失败。"));
             progress?.Report(85);
             file.Position = 0;
             using var zip = new ZipArchive(file, ZipArchiveMode.Read, leaveOpen: true);
-            if (zip.Entries.Count > 512) throw new InvalidDataException("压缩包文件数量异常。");
+            if (zip.Entries.Count > 512)
+                throw new InvalidDataException(Pick("The archive contains too many files.", "压缩包文件数量异常。"));
             var license = await ExtractAsync(zip, stage, LicenseName, 1024 * 1024, token).ConfigureAwait(false);
             var dll = await ExtractAsync(zip, stage, DllName, 384 * 1024 * 1024, token).ConfigureAwait(false);
             var info = new Record(version, await HashAsync(dll, token).ConfigureAwait(false),
                 await HashAsync(license, token).ConfigureAwait(false));
-            if (asset == Baseline && info != Bundled) throw new InvalidDataException("内核文件校验失败。");
+            if (asset == Baseline && info != Bundled)
+                throw new InvalidDataException(Pick("The mpv files failed verification.", "内核文件校验失败。"));
             ReleaseAsset.CheckBinary(dll, true);
             using (var header = new StreamReader(Entry(zip, "include/mpv/client.h", 1024 * 1024).Open()))
             {
                 var api = await header.ReadToEndAsync(token).ConfigureAwait(false);
                 if (!Regex.IsMatch(api, @"(?m)^#define[ \t]+MPV_CLIENT_API_VERSION[ \t]+MPV_MAKE_VERSION\(2,\s*\d+\)"))
-                    throw new InvalidDataException("内核 API 版本不兼容。");
+                    throw new InvalidDataException(Pick("The mpv API version is incompatible.", "内核 API 版本不兼容。"));
             }
             progress?.Report(98);
             token.ThrowIfCancellationRequested();
@@ -195,7 +209,7 @@ internal sealed class MpvStore(string appDirectory, string localData, HttpClient
             // stay mapped until the next player launch.
             using var gate = File.Open(Path.Combine(_root, "install.lock"), FileMode.OpenOrCreate,
                 FileAccess.ReadWrite, FileShare.None);
-            if (Custom) throw new InvalidOperationException("自定义内核需手动管理。");
+            if (Custom) throw new InvalidOperationException(Pick("Update your custom engine manually.", "自定义内核需手动管理。"));
             if (CurrentVersion > asset.Version) return;
             if (!await MatchesAsync(info, token).ConfigureAwait(false))
             {
@@ -223,7 +237,7 @@ internal sealed class MpvStore(string appDirectory, string localData, HttpClient
     {
         var found = zip.Entries.Where(e => e.FullName.Equals(name, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
         if (found.Length != 1 || found[0].FullName != name || found[0].Length <= 0 || found[0].Length > limit)
-            throw new InvalidDataException($"内核包中的 {name} 不兼容。");
+            throw new InvalidDataException(Pick($"The mpv package has a missing or invalid file ({name}).", $"内核包中的 {name} 不兼容。"));
         return found[0];
     }
 
@@ -236,7 +250,8 @@ internal sealed class MpvStore(string appDirectory, string localData, HttpClient
         await using var destination = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None,
             81920, FileOptions.Asynchronous);
         await source.CopyToAsync(destination, token).ConfigureAwait(false);
-        if (destination.Length != entry.Length) throw new InvalidDataException("解压数据不完整。");
+        if (destination.Length != entry.Length)
+            throw new InvalidDataException(Pick("The extracted file is incomplete.", "解压数据不完整。"));
         return path;
     }
 

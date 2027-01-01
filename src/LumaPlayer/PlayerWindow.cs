@@ -6,7 +6,7 @@ namespace LumaPlayer;
 
 internal sealed partial class PlayerWindow : Window
 {
-    private const string AppName = "媒体播放器";
+    private static string AppName => Pick("Media Player", "媒体播放器");
     private readonly nint _hwnd;
     private readonly Grid _root = new() { Background = Clear };
     private readonly Grid _main = Columns(0, -1);
@@ -27,12 +27,14 @@ internal sealed partial class PlayerWindow : Window
     private string[] _files = [];
     private string[] _additionalSubs = [];
     private int _index = -1;
+    private bool _pictureFile, _stillImage;
     private bool _closing, _shutdown, _full, _picking, _loading;
     private long _saveAt, _hideNoticeAt, _hideControlsAt;
     private string? CurrentFile => _index >= 0 ? _files[_index] : null;
 
     public PlayerWindow()
     {
+        _root.Language = UiText.LanguageTag;
         Title = AppName;
         _hwnd = WindowNative.GetWindowHandle(this);
         ExtendsContentIntoTitleBar = true;
@@ -89,7 +91,7 @@ internal sealed partial class PlayerWindow : Window
 
     private void SetupTitle()
     {
-        _back = ButtonOf(Icon("\uE72B", 12), "返回", Back, 40, 36);
+        _back = ButtonOf(Icon("\uE72B", 12), Pick("Back", "返回"), Back, 40, 36);
         _back.IsEnabled = false;
         _titleBar.Place(_back);
         _titleBar.Place(_brand, 1);
@@ -172,7 +174,7 @@ internal sealed partial class PlayerWindow : Window
             // Explorer "Open with" starts the video surface without displaying
             // a second home page or indexing the user's folders in the background.
             ShowVideo(true, opening: true);
-            _audioDetail.Text = "正在打开…";
+            _audioDetail.Text = Pick("Opening…", "正在打开…");
             await OpenFilesAsync(paths, null);
             if (_closing) return;
             if (CurrentFile == null) ShowVideo(false);
@@ -189,7 +191,7 @@ internal sealed partial class PlayerWindow : Window
             _audioImage.Source ??= mark;
             _heroImage.Source = await LoadAsset("Welcome.png");
         }
-        catch (Exception) { Notify("未能读取背景图片，请重新运行安装程序。", true); }
+        catch (Exception) { Notify(Pick("Couldn't load the background image. Run the installer again.", "未能读取背景图片，请重新运行安装程序。"), true); }
         if (StartupLog.Diagnostic && Environment.GetEnvironmentVariable("LUMAPLAYER_CHECK_VOLUME") == "1")
             await CheckVolumeAsync(testVideo);
         else StartUpdateCheck();
@@ -214,7 +216,7 @@ internal sealed partial class PlayerWindow : Window
             if (_surface.Frame is { } frame) player.SetSubtitleViewport(frame.Height, frame.Bottom);
             bool busy = _seeking || _picking || _otherFlyouts > 0 || _flyouts.ContainsValue(true);
             _surface.Pointer.Update(busy ? null : _surface.Frame,
-                !busy && _motion.Level == 0 && !_motion.Visible && !player.Paused && !player.Ended);
+                !busy && _motion.Level == 0 && !_motion.Visible && (_stillImage || !player.Paused && !player.Ended));
         }
         else _surface.Hide();
     }
@@ -247,8 +249,8 @@ internal sealed partial class PlayerWindow : Window
         catch (Exception ex)
         {
             Notify(ex is DllNotFoundException or BadImageFormatException
-                ? "无法加载播放内核。请检查自定义内核或在设置中检查更新。"
-                : $"播放器初始化失败。{ex.Message}", true);
+                ? Pick("Couldn't load the playback engine. Check your custom engine or check for updates in Settings.", "无法加载播放内核。请检查自定义内核或在设置中检查更新。")
+                : Pick($"Couldn't start the player. {ex.Message}", $"播放器初始化失败。{ex.Message}"), true);
             return false;
         }
     }
@@ -267,21 +269,24 @@ internal sealed partial class PlayerWindow : Window
                 if (StartupLog.Diagnostic || _closing) return false;
                 var prompt = new ContentDialog
                 {
-                    XamlRoot = _root.XamlRoot, Title = "准备播放内核",
-                    Content = "首次播放需要安装 mpv 内核。是否从 mpv 官方 GitHub 下载并校验 libmpv 0.42.0（约 54 MB）？安装后可在“版本与更新”中检查新版。",
-                    PrimaryButtonText = "下载并播放", CloseButtonText = "取消"
+                    Language = UiText.LanguageTag, RequestedTheme = _root.RequestedTheme,
+                    XamlRoot = _root.XamlRoot, Title = Pick("Set up the playback engine", "准备播放内核"),
+                    Content = Pick("To play media, Luma Player needs mpv. Download and verify libmpv 0.42.0 " +
+                        "(about 54 MB) from the official mpv repository on GitHub? You can check for newer versions under Version and updates.",
+                        "首次播放需要安装 mpv 内核。是否从 mpv 官方 GitHub 下载并校验 libmpv 0.42.0（约 54 MB）？安装后可在“版本与更新”中检查新版。"),
+                    PrimaryButtonText = Pick("Download and play", "下载并播放"), CloseButtonText = Pick("Cancel", "取消")
                 };
                 if (await prompt.ShowAsync() != ContentDialogResult.Primary || _closing) return false;
                 await MpvDistribution.InstallAsync(new Progress<int>(percent =>
                 {
-                    if (_installing && !_closing) Notify($"正在准备播放内核   {percent}%");
+                    if (_installing && !_closing) Notify(Pick($"Setting up the playback engine   {percent}%", $"正在准备播放内核   {percent}%"));
                 }), _shutdownToken.Token);
             }
             return !_closing && EnsureEngine();
         }
         catch (Exception e)
         {
-            if (!_closing) Notify($"无法准备播放内核。{e.GetBaseException().Message}", true);
+            if (!_closing) Notify(Pick($"Couldn't set up the playback engine. {e.GetBaseException().Message}", $"无法准备播放内核。{e.GetBaseException().Message}"), true);
             return false;
         }
         finally { _installing = false; }
@@ -299,20 +304,20 @@ internal sealed partial class PlayerWindow : Window
         if (_closing || _installing) return;
         if (first != null && !files.Contains(first, StringComparer.OrdinalIgnoreCase))
         {
-            Notify("找不到该文件。请检查路径或磁盘连接。", true);
+            Notify(Pick("File not found. Check the file path or drive connection.", "找不到该文件。请检查路径或磁盘连接。"), true);
             return;
         }
         var media = files.Where(p => !IsSubtitle(p)).ToArray();
         var subs = files.Where(IsSubtitle).ToArray();
         if (media.Length == 0)
         {
-            if (subs.Length == 0) Notify("找不到文件。请检查路径或磁盘连接。", true);
-            else if (_player?.Loaded == true)
+            if (subs.Length == 0) Notify(Pick("File not found. Check the file path or drive connection.", "找不到文件。请检查路径或磁盘连接。"), true);
+            else if (!_stillImage && _player?.Loaded == true)
             {
                 foreach (var file in subs) _player.AddSubtitle(file);
                 RevealControls();
             }
-            else Notify("请先打开视频，再添加字幕。", true);
+            else Notify(Pick("Open a video before adding subtitles.", "请先打开视频，再添加字幕。"), true);
             return;
         }
         if (!await PrepareEngine()) return;
@@ -329,6 +334,9 @@ internal sealed partial class PlayerWindow : Window
         if (index < 0 || index >= _files.Length || _player == null || _closing) return;
         SavePosition();
         _index = index;
+        // Keep the explicit queue intact. mpv will tell us if this is an
+        // animated picture after its asynchronous track information arrives.
+        _pictureFile = _stillImage = MediaLibrary.IsPicture(_files[index]);
         if (!advance) ShuffleRemaining();
         _loading = true;
         _surface!.Hide();
@@ -342,7 +350,7 @@ internal sealed partial class PlayerWindow : Window
         LoadArtwork(CurrentFile!);
         _nowButton.IsEnabled = true;
         Title = $"{_nowPlaying.Text} – {AppName}";
-        _audioDetail.Text = "正在打开…";
+        _audioDetail.Text = Pick("Opening…", "正在打开…");
         _seekDue = _holdSeekUntil = 0;
         _play.IsEnabled = _seek.IsEnabled = false;
         _player.Load(CurrentFile!);
@@ -358,27 +366,28 @@ internal sealed partial class PlayerWindow : Window
     {
         if (CurrentFile == null || _player == null) return;
         _loading = false;
-        if (_libraryStarted && !MpvPlayer.IsWebMedia(CurrentFile))
+        if (_libraryStarted && !_pictureFile && !MpvPlayer.IsWebMedia(CurrentFile))
         {
             _library.Remember(new[] { CurrentFile });
             if (MediaLibrary.IsAudio(CurrentFile) && !_songs.ContainsKey(CurrentFile)) LoadLibrary();
         }
         _progressRing.Visibility = Collapsed;
         _progressRing.IsActive = false;
-        var seconds = StartupLog.Diagnostic ? 0 : _history.ResumePosition(CurrentFile);
+        var seconds = StartupLog.Diagnostic || _pictureFile ? 0 : _history.ResumePosition(CurrentFile);
         if (seconds > 0)
         {
             _player.Seek(seconds);
-            Notify($"已从 {Clock(seconds)} 继续播放");
+            Notify(Pick($"Resumed at {Clock(seconds)}", $"已从 {Clock(seconds)} 继续播放"));
         }
         _saveAt = Environment.TickCount64 + 1500;
-        foreach (var file in _additionalSubs) _player.AddSubtitle(file);
+        if (!_pictureFile)
+            foreach (var file in _additionalSubs) _player.AddSubtitle(file);
         _additionalSubs = [];
     }
 
     private void SavePosition()
     {
-        if (StartupLog.Diagnostic || _player is not { Loaded: true } p || CurrentFile == null || _loading) return;
+        if (_pictureFile || StartupLog.Diagnostic || _player is not { Loaded: true } p || CurrentFile == null || _loading) return;
         _history.Record(CurrentFile, p.Ended ? p.Duration : p.Position, p.Duration);
         _saveAt = Environment.TickCount64 + 10000;
     }
@@ -392,7 +401,18 @@ internal sealed partial class PlayerWindow : Window
         if (_player == null || CurrentFile == null) return;
         if (_player.Loaded)
         {
-            if (!StartupLog.Diagnostic && now >= _saveAt)
+            if (_pictureFile)
+            {
+                // Still images can have a synthetic duration. Never pause mpv
+                // based on a filename; timed GIFs and APNGs play normally.
+                bool still = _player.IsStillImage || _player.Duration <= 0 || !double.IsFinite(_player.Duration);
+                if (_stillImage != still)
+                {
+                    _stillImage = still;
+                    FitTransport();
+                }
+            }
+            else if (!StartupLog.Diagnostic && now >= _saveAt)
             {
                 var last = _history.Entries.FirstOrDefault();
                 if (last?.Path != CurrentFile || Math.Abs(last.Position - _player.Position) > .1)
@@ -451,6 +471,7 @@ internal sealed partial class PlayerWindow : Window
         SavePosition();
         _index = -1;
         _loading = false;
+        _pictureFile = _stillImage = false;
         _additionalSubs = _files = [];
         ShuffleRemaining();
         _player?.Stop();

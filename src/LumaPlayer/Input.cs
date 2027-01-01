@@ -12,7 +12,7 @@ internal sealed partial class PlayerWindow
     private static readonly string[] SubtitleTypes = [".srt", ".ass", ".ssa", ".vtt", ".sub", ".sup", ".idx", ".smi", ".lrc"];
     private static bool IsSubtitle(string path) => !MpvPlayer.IsWebMedia(path) && SubtitleTypes.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
 
-    private async void Pick(bool subtitles = false, bool append = false, bool forceQueue = false)
+    private async void PickFiles(bool subtitles = false, bool append = false, bool forceQueue = false)
     {
         if (_picking || _closing) return;
         _picking = true;
@@ -20,6 +20,7 @@ internal sealed partial class PlayerWindow
         {
             var picker = new FileOpenPicker
             {
+                CommitButtonText = append ? Pick("Add", "添加") : Pick("Open", "打开"),
                 SuggestedStartLocation = PickerLocationId.VideosLibrary,
                 ViewMode = PickerViewMode.List
             };
@@ -32,7 +33,7 @@ internal sealed partial class PlayerWindow
             if (append) Append(files.Select(f => f.Path), playlist: !forceQueue && _page == Location.Playlist);
             else Accept(files.Select(f => f.Path));
         }
-        catch (Exception e) { Notify($"无法选择文件。{e.Message}", true); }
+        catch (Exception e) { Notify(Pick($"Couldn't select a file. {e.Message}", $"无法选择文件。{e.Message}"), true); }
         finally { _picking = false; }
     }
 
@@ -55,7 +56,7 @@ internal sealed partial class PlayerWindow
                 var items = await args.DataView.GetStorageItemsAsync();
                 Accept(items.OfType<StorageFile>().Select(f => f.Path));
             }
-            catch (Exception e) { Notify($"无法读取拖入的文件。{e.Message}", true); }
+            catch (Exception e) { Notify(Pick($"Couldn't read the dropped files. {e.Message}", $"无法读取拖入的文件。{e.Message}"), true); }
             finally { deferral.Complete(); }
         };
 
@@ -63,7 +64,7 @@ internal sealed partial class PlayerWindow
         {
             if (args.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Touch || !_playingView) return;
             if (!_motion.Visible) RevealControls();
-            else if (_player is { Paused: false, Width: > 0 }) _hideControlsAt = 0;
+            else if (_stillImage || _player is { Paused: false, Width: > 0 }) _hideControlsAt = 0;
         };
         _stage.DoubleTapped += (_, args) =>
         {
@@ -78,10 +79,10 @@ internal sealed partial class PlayerWindow
         };
 
         AddKey(VirtualKey.Left, Back, alt: true);
-        AddKey(VirtualKey.O, () => Pick(), ctrl: true);
+        AddKey(VirtualKey.O, () => PickFiles(), ctrl: true);
         AddKey(VirtualKey.O, () => PickFolder(play: true), ctrl: true, shift: true);
         AddKey(VirtualKey.U, () => OpenUrl(false), ctrl: true);
-        AddKey(VirtualKey.I, () => Pick(append: true, forceQueue: true), ctrl: true, shift: true);
+        AddKey(VirtualKey.I, () => PickFiles(append: true, forceQueue: true), ctrl: true, shift: true);
         AddKey(VirtualKey.D, () => PickFolder(append: true), ctrl: true, shift: true);
         AddKey(VirtualKey.U, () => OpenUrl(true), ctrl: true, shift: true);
         AddKey(VirtualKey.Escape, () =>
@@ -118,7 +119,7 @@ internal sealed partial class PlayerWindow
         Control(VirtualKey.V, VideoEnhancements, true);
         Control(VirtualKey.R, () => { if (_player?.Width > 0) RotateVideo(); }, true);
         Control(VirtualKey.Z, () => { if (_player?.Width > 0) ToggleFill(); }, true);
-        foreach (var (rate, key) in Speeds) Control(key, () => _player?.SetSpeed(rate), true);
+        foreach (var (rate, key) in Speeds) Control(key, () => { if (!_stillImage) _player?.SetSpeed(rate); }, true);
         AddKey(VirtualKey.Space, PlayPause, inPlayback: true);
         AddKey(VirtualKey.F11, ToggleFullScreen, inPlayback: true);
         AddKey(VirtualKey.F, ToggleFullScreen, inPlayback: true);

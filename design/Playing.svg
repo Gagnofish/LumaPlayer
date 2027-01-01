@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1776" height="1376" viewBox="0 0 1776 1376" font-family="Segoe UI Variable Text, Segoe UI, OpenAI Sans, sans-serif" fill="white">
-  <title>LumaPlayer · 正在播放设计稿</title>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1776" height="1376" viewBox="0 0 1776 1376" font-family="Segoe UI Variable Text, Segoe UI, Noto Sans, sans-serif" fill="white">
+  <title>Luma Player · Now playing</title>
   <defs>
     <linearGradient id="ring" x1=".08" y1=".35" x2=".88" y2=".84">
       <stop stop-color="#f67a1c"/><stop stop-color="#d64467" offset=".46"/>
@@ -16,7 +16,7 @@
     <rect x="1666" y="13.5" width="13" height="13" rx="2"/>
   </g>
   <image xlink:href="../src/LumaPlayer/Assets/Mark.png" x="85" y="8.2" width="25.5" height="25.5"/>
-  <text x="127" y="27.8" font-size="18" font-family="Microsoft YaHei UI, Noto Sans CJK SC, sans-serif">媒体播放器</text>
+  <text x="127" y="27.5" font-size="18">Media Player</text>
   <rect y="1207" width="1776" height="169" fill="#141414"/>
   <text x="20" y="1237.5" font-size="17.4" fill="#f1f1f1">0:10:19</text>
   <text x="1752" y="1237.5" font-size="17.4" text-anchor="end" fill="#f1f1f1">1:23:30</text>

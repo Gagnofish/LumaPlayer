@@ -1,3 +1,4 @@
+using System.Globalization;
 using Luma.Core;
 
 static void Check(bool condition, string description)
@@ -21,6 +22,25 @@ try
 
     Check((await MusicCatalog.ReadAsync([])).Count == 0, "empty catalog");
     var missingSong = Path.Combine(root, "遗失.现场版.mp3");
+    CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
+    foreach (var tag in new[] { "en-US", "zh-TW", "zh-Hans", "zh-HK", "fr-FR", "", "zh-CN" })
+    {
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(tag);
+        UiText.Initialize();
+        var chinese = tag.StartsWith("zh-", StringComparison.Ordinal);
+        Check(UiText.LanguageTag == (chinese ? "zh-CN" : "en-US") &&
+              CultureInfo.CurrentCulture.Name == "de-DE" &&
+              await Task.Run(() => UiText.Pick("Home", "主页")) == (chinese ? "主页" : "Home"),
+              $"UI culture {tag} selects the display language independently of regional formats");
+        var localizedSong = (await MusicCatalog.ReadAsync([missingSong]))[0];
+        Check(localizedSong.Title == "遗失.现场版" && localizedSong.Artist == (chinese ? "未知艺术家" : "Unknown artist") &&
+              localizedSong.Genre == (chinese ? "未知流派" : "Unknown genre"), $"localized missing metadata {tag}");
+    }
+    Check(MediaLibrary.IsPicture("holiday.JpG") && MediaLibrary.IsPicture("still.HEIC") &&
+        !MediaLibrary.IsMedia("cover.png") && !MediaLibrary.IsPicture("movie.MKV") &&
+        !MediaLibrary.IsPicture("caption.srt") && !MediaLibrary.IsPicture("a.zip") &&
+        MediaLibrary.IsAudio("sound.thd") && MediaLibrary.IsMedia("movie.ivf"),
+        "picture, music and video classification excludes covers from the video library");
     var tracks = await MusicCatalog.ReadAsync([song, missingSong, loose]);
     Check(tracks[1] == new SongMetadata(missingSong, "遗失.现场版", "未知艺术家", "未知专辑", "未知流派"),
           "missing tag fallback retains Unicode filename and metadata placeholders");

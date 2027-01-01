@@ -1,4 +1,5 @@
-"""Compile the per-user Windows installer from the two self-contained publishes."""
+"""Compile the per-user Windows installer from the self-contained WinUI build."""
+from file_associations import write_associations
 import hashlib
 import json
 import os
@@ -14,7 +15,6 @@ from xml.etree import ElementTree as ET
 root = Path(__file__).resolve().parents[1]
 artifacts = root / "artifacts"
 app = artifacts / "winui"
-compat = artifacts / "compat/LumaPlayer-Compat.exe"
 sample = artifacts / "Luma-test.mkv"
 dest = artifacts / "installer"
 version = ET.parse(root / "Directory.Build.props").findtext("PropertyGroup/Version")
@@ -23,9 +23,8 @@ if not version or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
 if os.getenv("GITHUB_REF_TYPE") == "tag" and os.getenv("GITHUB_REF_NAME") != "v" + version:
     sys.exit("Release tag must match Directory.Build.props")
 run([sys.executable, root / "tools/check-publish.py", app], check=True)
-run([sys.executable, root / "tools/check-compat.py", compat], check=True)
 
-assets = json.loads((root / "src/Luma.Compat/obj/project.assets.json").read_text(encoding="utf-8-sig"))
+assets = json.loads((root / "src/LumaPlayer/obj/project.assets.json").read_text(encoding="utf-8-sig"))
 config = json.loads((app / "LumaPlayer.runtimeconfig.json").read_text(encoding="utf-8-sig"))
 runtime_version = next(f["version"] for f in config["runtimeOptions"]["includedFrameworks"]
                        if f["name"] == "Microsoft.NETCore.App")
@@ -48,8 +47,7 @@ def stage(folder):
         shutil.copyfile(path, target)
     for name in ["LICENSE.TXT", "THIRD-PARTY-NOTICES.TXT"]:
         shutil.copyfile(pack("netcore") / name, folder / ("licenses/DotNet." + name))
-    shutil.copyfile(pack("windowsdesktop") / "LICENSE", folder / "licenses/WindowsDesktop.LICENSE.txt")
-    for path in [compat, root / "tools/Diagnose.cmd", sample]:
+    for path in [root / "tools/Diagnose.cmd", sample]:
         shutil.copyfile(path, folder / path.name)
 
 
@@ -90,9 +88,11 @@ with TemporaryDirectory(dir=artifacts, prefix="setup-") as temporary:
     workspace = Path(temporary)
     payload = workspace / "payload"
     stage(payload)
+    associations = workspace / "FileAssociations.iss"
+    write_associations(associations)
     messages = chinese_messages(compiler, workspace)
     run([compiler, "/Qp", f"/DPlayerVersion={version}", f"/DPayload={payload}",
-         f"/DChineseMessages={messages}", f"/O{workspace}", root / "tools/LumaPlayer.iss"], check=True)
+         f"/DChineseMessages={messages}", f"/DFileAssociations={associations}", f"/O{workspace}", root / "tools/LumaPlayer.iss"], check=True)
     setup = workspace / "LumaPlayer-Setup-x64.exe"
     with setup.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()

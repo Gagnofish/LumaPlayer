@@ -1,5 +1,6 @@
 using System.Reflection.PortableExecutable;
 using System.Security.Cryptography;
+using static Luma.Core.UiText;
 
 namespace Luma.Core;
 
@@ -31,11 +32,12 @@ internal sealed record ReleaseAsset(bool Engine, Version Version, long Size, str
                     redirect.Scheme != Uri.UriSchemeHttps || !redirect.IsDefaultPort || redirect.UserInfo.Length != 0 ||
                     redirect.Host is not ("release-assets.githubusercontent.com" or "objects.githubusercontent.com"
                         or "github-releases.githubusercontent.com"))
-                    throw new InvalidDataException("下载地址不属于 GitHub 发行服务。");
+                    throw new InvalidDataException(Pick("The download address is outside GitHub Releases.",
+                        "下载地址不属于 GitHub 发行服务。"));
                 next = redirect;
             }
         }
-        throw new InvalidDataException("下载重定向次数过多。");
+        throw new InvalidDataException(Pick("Too many download redirects.", "下载重定向次数过多。"));
     }
 
     internal async Task DownloadAsync(HttpClient client, string path, IProgress<int>? progress, CancellationToken token)
@@ -54,7 +56,7 @@ internal sealed record ReleaseAsset(bool Engine, Version Version, long Size, str
             int count = await source.ReadAsync(bytes, token).ConfigureAwait(false);
             if (count == 0) break;
             received += count;
-            if (received > Size) throw new InvalidDataException("下载大小异常。");
+            if (received > Size) throw new InvalidDataException(Pick("The download exceeds the expected size.", "下载大小异常。"));
             hash.AppendData(bytes, 0, count);
             await output.WriteAsync(bytes.AsMemory(0, count), token).ConfigureAwait(false);
             int percent = (int)(received * 80 / Size);
@@ -63,7 +65,8 @@ internal sealed record ReleaseAsset(bool Engine, Version Version, long Size, str
         }
         token.ThrowIfCancellationRequested();
         if (received != Size || Convert.ToHexStringLower(hash.GetHashAndReset()) != Hash)
-            throw new InvalidDataException("下载文件不完整或 SHA-256 校验失败。");
+            throw new InvalidDataException(Pick("The download is incomplete or failed SHA-256 verification.",
+                "下载文件不完整或 SHA-256 校验失败。"));
     }
 
     // Inno may use a 32-bit bootstrapper. The libmpv loaded into this process
@@ -76,6 +79,6 @@ internal sealed record ReleaseAsset(bool Engine, Version Version, long Size, str
         if (h.PEHeader == null || h.IsDll != engine || !h.CoffHeader.Characteristics.HasFlag(Characteristics.ExecutableImage)
             || h.CoffHeader.Machine is not (Machine.Amd64 or Machine.I386) ||
             engine && h.CoffHeader.Machine != Machine.Amd64)
-            throw new InvalidDataException("不兼容的 Windows 程序。");
+            throw new InvalidDataException(Pick("This Windows binary is incompatible.", "不兼容的 Windows 程序。"));
     }
 }

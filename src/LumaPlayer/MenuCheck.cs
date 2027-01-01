@@ -74,7 +74,9 @@ internal sealed partial class PlayerWindow
                     items = parent.Items;
                 }
                 Require(items.Count > 0 && items.All(i => i.IsLoaded && i.ActualHeight > 0), "Unmeasured " + string.Join("/", path));
-                if (path.LastOrDefault() is "速度" or "字幕样式" or "音频输出设备" or "章节") Rail(items);
+                if (path.LastOrDefault() is { } current &&
+                    new[] { Pick("Speed", "速度"), Pick("Caption style", "字幕样式"), Pick("Audio output device", "音频输出设备"), Pick("Chapters", "章节") }.Contains(current))
+                    Rail(items);
                 var first = items[0];
                 var presenter = VisualTreeHelper.GetParent(first) as FrameworkElement;
                 var scale = _root.XamlRoot.RasterizationScale;
@@ -96,35 +98,38 @@ internal sealed partial class PlayerWindow
         await Task.Delay(200);
         var tree = new MenuFlyout();
         MoreCommands(tree, true);
-        Labels(Sub(tree.Items, "速度").Items, "0.25 ×", "0.5 ×", "1 ×", "1.5 ×", "2 ×");
-        Labels(Sub(tree.Items, "视频设置").Items, "旋转视频", "缩放填充", "视频增强功能");
-        var extra = Sub(tree.Items, "播放选项").Items;
-        Labels(extra, "音频输出设备", "音画同步", "字幕同步", "章节", "更多速度", "画面缩放", "媒体信息");
-        var chapters = Sub(extra, "章节").Items;
+        Labels(Sub(tree.Items, Pick("Speed", "速度")).Items, "0.25 ×", "0.5 ×", "1 ×", "1.5 ×", "2 ×");
+        Labels(Sub(tree.Items, Pick("Video settings", "视频设置")).Items, Pick("Rotate video", "旋转视频"), Pick("Zoom to fill", "缩放填充"), Pick("Video enhancements", "视频增强功能"));
+        var extra = Sub(tree.Items, Pick("Playback options", "播放选项")).Items;
+        Labels(extra, Pick("Audio output device", "音频输出设备"), Pick("Audio sync", "音画同步"), Pick("Subtitle sync", "字幕同步"), Pick("Chapters", "章节"), Pick("Additional speeds", "更多速度"), Pick("Zoom", "画面缩放"), Pick("Media info", "媒体信息"));
+        var chapters = Sub(extra, Pick("Chapters", "章节")).Items;
         Require(chapters.Count == 6 && chapters[1] is ToggleMenuFlyoutItem
             { Text: "中置与低频", KeyboardAcceleratorTextOverride: "0:00:04" }, "Chapter labels");
-        Labels(Sub(extra, "更多速度").Items, "0.75 ×", "1.25 ×", "1.75 ×", "3 ×");
-        Require(Sub(extra, "音频输出设备").Items[0] is ToggleMenuFlyoutItem { Text: "系统默认设备" }, "No default device");
+        Labels(Sub(extra, Pick("Additional speeds", "更多速度")).Items, "0.75 ×", "1.25 ×", "1.75 ×", "3 ×");
+        Require(Sub(extra, Pick("Audio output device", "音频输出设备")).Items[0] is ToggleMenuFlyoutItem device &&
+            device.Text == Pick("System default device", "系统默认设备"), "No default device");
         var library = new MenuFlyout();
         FileCommands(library, CurrentFile!, () => { });
-        Labels(Sub(library.Items, "添加到").Items.Take(3).ToList(), "播放队列", "-", "新建播放列表");
+        Labels(Sub(library.Items, Pick("Add to", "添加到")).Items.Take(3).ToList(), Pick("Play queue", "播放队列"), "-", Pick("New playlist", "新建播放列表"));
         var tracks = new MenuFlyout();
         CaptionCommands(tracks.Items);
-        Labels(Sub(tracks.Items, "字幕样式").Items, "Default", "White on black", "Small caps", "Large text", "Yellow on blue", "字幕设置");
+        Labels(Sub(tracks.Items, Pick("Caption style", "字幕样式")).Items, Pick("Default", "默认"),
+            Pick("White on black", "黑底白字"), Pick("Small caps", "小型大写字母"),
+            Pick("Large text", "大号文本"), Pick("Yellow on blue", "蓝底黄字"), Pick("Caption settings", "字幕设置"));
         Require(tracks.Items.OfType<ToggleMenuFlyoutItem>().Count() == 1 + _player!.Tracks.Count, "Track list mismatch");
         StartupLog.Mark("PASS menu hierarchy");
-        await Inspect((MenuFlyout)_more.Flyout, _more, "速度");
-        await Inspect((MenuFlyout)_more.Flyout, _more, "视频设置");
+        await Inspect((MenuFlyout)_more.Flyout, _more, Pick("Speed", "速度"));
+        await Inspect((MenuFlyout)_more.Flyout, _more, Pick("Video settings", "视频设置"));
         await Inspect((MenuFlyout)_caption.Flyout, _caption);
-        await Inspect((MenuFlyout)_caption.Flyout, _caption, "字幕样式");
-        await Inspect((MenuFlyout)_stage.ContextFlyout, _more, "播放选项", "音频输出设备");
-        await Inspect((MenuFlyout)_stage.ContextFlyout, _more, "播放选项", "章节");
-        await Inspect((MenuFlyout)_stage.ContextFlyout, _more, "播放选项", "更多速度");
+        await Inspect((MenuFlyout)_caption.Flyout, _caption, Pick("Caption style", "字幕样式"));
+        await Inspect((MenuFlyout)_stage.ContextFlyout, _more, Pick("Playback options", "播放选项"), Pick("Audio output device", "音频输出设备"));
+        await Inspect((MenuFlyout)_stage.ContextFlyout, _more, Pick("Playback options", "播放选项"), Pick("Chapters", "章节"));
+        await Inspect((MenuFlyout)_stage.ContextFlyout, _more, Pick("Playback options", "播放选项"), Pick("Additional speeds", "更多速度"));
         await CheckTimingAsync(_player!);
         Stable();
-        await Inspect(library, _more, "添加到");
+        await Inspect(library, _more, Pick("Add to", "添加到"));
         _caption.Visibility = Collapsed;
-        try { await Inspect((MenuFlyout)_more.Flyout, _more, "语言和字幕", "字幕样式"); }
+        try { await Inspect((MenuFlyout)_more.Flyout, _more, Pick("Languages and captions", "语言和字幕"), Pick("Caption style", "字幕样式")); }
         finally { FitTransport(); }
 
         foreach (bool queue in new[] { false, true })
@@ -132,8 +137,8 @@ internal sealed partial class PlayerWindow
             var open = OpenCommands(queue);
             open.ShouldConstrainToRootBounds = false;
             await Inspect(open, _more);
-            if (queue) Labels(open.Items, "添加文件到播放队列", "添加文件夹到播放队列", "从 URL 将媒体添加到播放队列");
-            else Labels(open.Items, "打开文件", "打开文件夹", "打开 URL");
+            if (queue) Labels(open.Items, Pick("Add files to play queue", "添加文件到播放队列"), Pick("Add folder to play queue", "添加文件夹到播放队列"), Pick("Add media from URL to play queue", "从 URL 将媒体添加到播放队列"));
+            else Labels(open.Items, Pick("Open file", "打开文件"), Pick("Open folder", "打开文件夹"), Pick("Open URL", "打开 URL"));
         }
         var dialog = EqualizerDialog();
         _modal = true;
