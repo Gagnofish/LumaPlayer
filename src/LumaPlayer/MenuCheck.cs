@@ -104,7 +104,7 @@ internal sealed partial class PlayerWindow
         Labels(extra, Pick("Audio output device", "音频输出设备"), Pick("Audio sync", "音画同步"), Pick("Subtitle sync", "字幕同步"), Pick("Chapters", "章节"), Pick("Additional speeds", "更多速度"), Pick("Zoom", "画面缩放"), Pick("Media info", "媒体信息"));
         var chapters = Sub(extra, Pick("Chapters", "章节")).Items;
         Require(chapters.Count == 6 && chapters[1] is ToggleMenuFlyoutItem
-            { Text: "中置与低频", KeyboardAcceleratorTextOverride: "0:00:04" }, "Chapter labels");
+            { Text: "Center and LFE", KeyboardAcceleratorTextOverride: "0:00:04" }, "Chapter labels");
         Labels(Sub(extra, Pick("Additional speeds", "更多速度")).Items, "0.75 ×", "1.25 ×", "1.75 ×", "3 ×");
         Require(Sub(extra, Pick("Audio output device", "音频输出设备")).Items[0] is ToggleMenuFlyoutItem device &&
             device.Text == Pick("System default device", "系统默认设备"), "No default device");

@@ -16,7 +16,7 @@ $files = [ordered]@{
 
 function Assert-FileDigest([string]$Path, [string]$Expected) {
     if ((Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -ne $Expected) {
-        throw "SHA-256 校验失败，请检查文件并将其移出后重试。文件为 $Path"
+        throw "SHA-256 verification failed. Check this file and move it aside before retrying: $Path"
     }
 }
 
@@ -32,7 +32,7 @@ $missing = foreach ($name in $files.Keys) {
     }
 }
 if (!$missing) {
-    Write-Host "已验证 libmpv 0.42.0 x64，文件位于 $Destination"
+    Write-Host "Verified libmpv 0.42.0 x64 in $Destination"
     return
 }
 
@@ -41,7 +41,7 @@ $temp = Join-Path $Destination ([IO.Path]::GetRandomFileName())
 try {
     if (!$ArchivePath) {
         $ArchivePath = Join-Path $temp 'libmpv.zip'
-        Write-Host "正在从 mpv 官方发布页下载播放内核，约 54 MB。"
+        Write-Host "Downloading libmpv from the official mpv release (about 54 MB)."
         if ($PSVersionTable.PSEdition -eq 'Desktop') {
             $originalProtocol = [Net.ServicePointManager]::SecurityProtocol
             [Net.ServicePointManager]::SecurityProtocol = $originalProtocol -bor [Net.SecurityProtocolType]::Tls12
@@ -72,7 +72,7 @@ try {
     foreach ($name in $missing) {
         [IO.File]::Move((Join-Path $temp $name), (Join-Path $Destination $name))
     }
-    Write-Host "已安装并验证 libmpv 0.42.0 x64，文件位于 $Destination"
+    Write-Host "Installed and verified libmpv 0.42.0 x64 in $Destination"
 } finally {
     Remove-Item -LiteralPath $temp -Recurse -Force
 }
