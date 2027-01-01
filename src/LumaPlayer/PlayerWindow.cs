@@ -360,7 +360,7 @@ internal sealed partial class PlayerWindow : Window
         _loading = false;
         if (_libraryStarted && !MpvPlayer.IsWebMedia(CurrentFile))
         {
-            _library.Remember([CurrentFile]);
+            _library.Remember(new[] { CurrentFile });
             if (MediaLibrary.IsAudio(CurrentFile) && !_songs.ContainsKey(CurrentFile)) LoadLibrary();
         }
         _progressRing.Visibility = Collapsed;

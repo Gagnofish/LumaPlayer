@@ -137,7 +137,8 @@ internal sealed partial class PlayerWindow
         Packet(0x17, [1, 0, 1, 224, 2, 188, 1, 64, 0, 20]);
         Packet(0x14, [0, 0, 1, 235, 128, 128, 255]);
         var bitmap = new List<byte> { 0, 0, 0, 192, 0, 0, 124, 1, 64, 0, 20 };
-        for (int y = 0; y < 20; y++) bitmap.AddRange([0, 193, 64, 1, 0, 0]);
+        byte[] scanline = [0, 193, 64, 1, 0, 0];
+        for (int y = 0; y < 20; y++) bitmap.AddRange(scanline);
         Packet(0x15, [.. bitmap]);
         Packet(0x80, []);
         Packet(0x16, [5, 0, 2, 208, 32, 0, 1, 0, 0, 0, 0], 450000);

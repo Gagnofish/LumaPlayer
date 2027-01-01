@@ -572,8 +572,9 @@ internal sealed partial class PlayerWindow
         if (!await Confirm(queue ? "从 URL 将媒体添加到播放队列" : "打开 URL", input, queue ? "添加" : "打开")) return;
         var url = input.Text.Trim();
         if (!MpvPlayer.IsWebMedia(url)) { Notify("请输入 HTTP 或 HTTPS 媒体地址。", true); return; }
-        if (queue) Append([url]);
-        else Accept([url]);
+        string[] urls = [url];
+        if (queue) Append(urls);
+        else Accept(urls);
     }
 
     private async void NewPlaylist(string[] paths)
