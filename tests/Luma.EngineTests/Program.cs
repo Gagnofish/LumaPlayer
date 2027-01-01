@@ -91,12 +91,25 @@ try
     player.SetEqualizer(new int[9]);
     player.SetZoomToFill(false);
     player.SetVideo(0, 1, 0, 0, 0);
+    Expect("speaker glyphs at volume boundaries", () =>
+        VolumeDisplay.Glyph(0, false) == "\uE992" &&
+        VolumeDisplay.Glyph(1, false) == VolumeDisplay.Glyph(33, false) &&
+        VolumeDisplay.Glyph(33, false) != VolumeDisplay.Glyph(34, false) &&
+        VolumeDisplay.Glyph(34, false) == VolumeDisplay.Glyph(66, false) &&
+        VolumeDisplay.Glyph(66, false) != VolumeDisplay.Glyph(67, false) &&
+        VolumeDisplay.Glyph(67, false) == VolumeDisplay.Glyph(100, false));
+    Expect("mute takes priority over volume", () =>
+        Enumerable.Range(0, 101).All(volume => VolumeDisplay.Glyph(volume, true) == "\uE74F"));
+    player.SetVolume(0);
+    Expect("zero volume does not imply mpv mute", () => player.Volume == 0 && !player.Muted);
     player.SetVolume(30);
     player.SetMuted(true);
     player.SetSpeed(.25);
     Expect("quarter speed", () => player.Speed == .25);
     player.SetSpeed(1.5);
     Expect("speed, mute and volume", () => player.Muted && player.Volume == 30 && player.Speed == 1.5);
+    player.SetMuted(false);
+    Expect("unmute restores the slider value", () => !player.Muted && player.Volume == 30);
     var aac = player.Tracks.Single(t => t.Type == "audio" && t.Codec == "aac");
     player.SetAudioTrack(aac.Id);
     Expect("switch to AAC", () => player.AudioTrackId == aac.Id && player.AudioCodec == "aac");

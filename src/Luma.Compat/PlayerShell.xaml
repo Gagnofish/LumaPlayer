@@ -89,6 +89,11 @@
     </DataTemplate></Setter.Value>
    </Setter>
   </Style>
+  <Style x:Key="TransportGlyph" TargetType="Button" BasedOn="{StaticResource Tool}">
+   <Setter Property="Width" Value="36"/><Setter Property="Height" Value="36"/>
+   <Setter Property="Margin" Value="4,0"/>
+   <Setter Property="VerticalAlignment" Value="Center"/>
+  </Style>
   <Style x:Key="CaptionButton" TargetType="Button" BasedOn="{StaticResource Glyph}">
    <Setter Property="Width" Value="46"/><Setter Property="Height" Value="30"/><Setter Property="FontSize" Value="10"/>
   </Style>
@@ -257,21 +262,25 @@
       <Button x:Name="Next" Style="{StaticResource Tool}" Click="Following" ToolTip="下一项" IsEnabled="False"/>
       <Button x:Name="Repeat" Style="{StaticResource Glyph}" Content="&#xF5E7;" Click="RepeatClick" ToolTip="循环播放已关闭"/>
      </StackPanel>
-     <StackPanel x:Name="RightKeys" Orientation="Horizontal" HorizontalAlignment="Right">
-      <Button x:Name="Sub" Style="{StaticResource Glyph}" Content="&#xED1E;" Click="Captions" ToolTip="字幕和音频 (Ctrl+L)" Visibility="Collapsed"/>
-      <Button x:Name="Mute" Style="{StaticResource Glyph}" Content="&#xE767;" Click="VolumeClick" ToolTip="音量 (M 静音)"/>
-      <Button x:Name="Full" Style="{StaticResource Glyph}" Content="&#xE740;" Click="FullClick" ToolTip="全屏 (F11)" IsEnabled="False"/>
-      <Button x:Name="Mini" Style="{StaticResource Glyph}" Content="&#xEE47;" Click="MiniClick" ToolTip="迷你播放器" IsEnabled="False"/>
-      <Button x:Name="Options" Style="{StaticResource Glyph}" Content="&#xE712;" Click="More" ToolTip="更多选项"/>
+     <StackPanel x:Name="RightKeys" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+      <Button x:Name="Sub" AutomationProperties.AutomationId="TransportCaptions" Style="{StaticResource TransportGlyph}" Click="Captions" ToolTip="语言和字幕 (Ctrl+L)" AutomationProperties.Name="语言和字幕" Visibility="Collapsed"/>
+      <Button x:Name="Mute" AutomationProperties.AutomationId="TransportVolume" Style="{StaticResource TransportGlyph}" Click="VolumeClick" ToolTip="音量 (Ctrl+0 静音)" AutomationProperties.Name="音量"/>
+      <Button x:Name="Full" AutomationProperties.AutomationId="TransportFullscreen" Style="{StaticResource TransportGlyph}" Click="FullClick" ToolTip="全屏 (F11)" AutomationProperties.Name="全屏" IsEnabled="False"/>
+      <Button x:Name="Mini" AutomationProperties.AutomationId="TransportMini" Style="{StaticResource TransportGlyph}" Click="MiniClick" ToolTip="最小播放器" AutomationProperties.Name="最小播放器" IsEnabled="False"/>
+      <Button x:Name="Options" AutomationProperties.AutomationId="TransportMore" Style="{StaticResource TransportGlyph}" Click="More" ToolTip="更多选项" AutomationProperties.Name="更多选项"/>
      </StackPanel>
     </Grid>
-    <Popup x:Name="Sound" PlacementTarget="{Binding ElementName=Mute}" Placement="Top" StaysOpen="False" AllowsTransparency="True">
-     <Border Background="{DynamicResource Rest}" CornerRadius="8" Padding="9" BorderThickness="1" BorderBrush="#30888888">
-      <StackPanel Orientation="Horizontal">
-       <Button x:Name="MuteToggle" Style="{StaticResource Glyph}" Content="&#xE767;" Click="MuteClick" ToolTip="静音"/>
-       <Slider x:Name="Volume" Width="144" Style="{StaticResource Timeline}" Maximum="100" Value="100" ValueChanged="VolumeChanged" AutomationProperties.Name="音量"/>
-       <TextBlock x:Name="Level" Text="100" Width="36" FontSize="12" TextAlignment="Center" VerticalAlignment="Center"/>
-      </StackPanel>
+    <Popup x:Name="Sound" PlacementTarget="{Binding ElementName=Mute}" Placement="Custom" StaysOpen="False" AllowsTransparency="True">
+     <Border Background="{DynamicResource PopupBody}" CornerRadius="8" Padding="9" BorderThickness="1" BorderBrush="#30888888" UseLayoutRounding="True">
+      <Grid>
+       <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="42"/><ColumnDefinition Width="9"/><ColumnDefinition Width="182"/>
+        <ColumnDefinition Width="10"/><ColumnDefinition Width="23"/>
+       </Grid.ColumnDefinitions>
+       <Button x:Name="MuteToggle" AutomationProperties.AutomationId="VolumeMute" AutomationProperties.AcceleratorKey="Ctrl+0" Style="{StaticResource TransportGlyph}" Width="42" Height="42" Margin="0" Click="MuteClick"/>
+       <Slider x:Name="Volume" AutomationProperties.AutomationId="VolumeSlider" Grid.Column="2" Height="32" VerticalAlignment="Center" Style="{StaticResource Timeline}" Maximum="100" Value="100" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="VolumeChanged" AutomationProperties.Name="音量"/>
+       <TextBlock x:Name="Level" AutomationProperties.AutomationId="VolumeValue" Grid.Column="4" Text="100" FontSize="12" TextAlignment="Center" VerticalAlignment="Center"/>
+      </Grid>
      </Border>
     </Popup>
    </Grid>

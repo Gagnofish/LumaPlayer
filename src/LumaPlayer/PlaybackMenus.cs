@@ -117,11 +117,6 @@ internal sealed partial class PlayerWindow
         if (CurrentFile is not { } file || _player == null) return;
         bool video = _player.Width > 0;
         items.Add(Command("属性", CurrentProperties, "\uE946", "Ctrl+I"));
-        if (video && !MpvPlayer.IsWebMedia(file))
-        {
-            items.Add(new MenuFlyoutSeparator());
-            items.Add(Menu("使用 Clipchamp 进行编辑", EditInClipchamp, "\uE70F"));
-        }
         items.Add(new MenuFlyoutSeparator());
         items.Add(Command("均衡器", Equalizer, "\uF4C3", "Ctrl+Shift+E"));
         items.Add(SpeedMenu());
@@ -138,7 +133,7 @@ internal sealed partial class PlayerWindow
             items.Add(Command("后退 10 秒", () => Jump(-10), "\uED3C", "Ctrl+向左键"));
             items.Add(Command("快进 30 秒", () => Jump(30), "\uED3D", "Ctrl+向右键"));
         }
-        if (_volumeButton.Visibility == Collapsed) items.Add(Menu("切换静音", Mute, "\uE74F"));
+        if (_volumeButton.Visibility == Collapsed) items.Add(Command(MuteAction, Mute, VolumeDisplay.Glyph(_volume.Value, _muted), "Ctrl+0"));
         if (_screen.Visibility == Collapsed) items.Add(Command("全屏", ToggleFullScreen, "\uE740", "F11"));
         if (_compact.Visibility == Collapsed) items.Add(Command("最小播放器", MiniMode, "\uEE49", "Ctrl+M"));
         if (_shuffle.Visibility == Collapsed) items.Add(Command("随机播放", Shuffle, "\uE8B1", "Ctrl+H"));

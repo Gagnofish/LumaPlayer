@@ -73,7 +73,7 @@ internal sealed partial class PlayerWindow
         _stage.PointerWheelChanged += (_, args) =>
         {
             int delta = args.GetCurrentPoint(_stage).Properties.MouseWheelDelta;
-            if (delta != 0 && _player != null) SetVolume(_player.Volume + Math.Sign(delta) * 5);
+            if (delta != 0 && _player != null) SetVolume(_volume.Value + Math.Sign(delta) * 5);
             args.Handled = true;
         };
 
@@ -113,6 +113,7 @@ internal sealed partial class PlayerWindow
         AddKey(VirtualKey.F11, ToggleFullScreen, inPlayback: true);
         AddKey(VirtualKey.F, ToggleFullScreen, inPlayback: true);
         AddKey(VirtualKey.M, Mute, inPlayback: true);
+        AddKey(VirtualKey.Number0, Mute, ctrl: true);
         AddKey(VirtualKey.S, () => Toggle(PanelKind.Subs), inPlayback: true);
         AddKey(VirtualKey.A, () => Toggle(PanelKind.Audio), inPlayback: true);
         AddKey(VirtualKey.Left, () => Jump(-10), inPlayback: true);

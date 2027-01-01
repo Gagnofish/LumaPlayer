@@ -1,5 +1,6 @@
 using Luma.Controls;
 using Microsoft.UI.Xaml.Markup;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -19,10 +20,8 @@ internal sealed partial class PlayerWindow
     private readonly TextBlock _duration = Text("", 12);
     private readonly TextBlock _nowPlaying = Text("", 18, true);
     private readonly Slider _seek = new() { StepFrequency = .1 };
-    private readonly Slider _volume = new() { Maximum = 100, Value = 100, Width = 164 };
     private readonly FrameworkElement _playIcon = TransportIcon(FluentPaths.Play, "\uF5B0", 18, 19.5);
     private readonly FrameworkElement _pauseIcon = TransportIcon(FluentPaths.Pause, "\uF8AE", 19, 19.5);
-    private readonly FontIcon _muteIcon = Icon("\uE767");
     private readonly FontIcon _fullIcon = Icon("\uE740");
     private readonly FontIcon _miniIcon = Icon("\uEE49");
     private readonly FontIcon _repeatIcon = Icon("\uF5E7");
@@ -46,7 +45,7 @@ internal sealed partial class PlayerWindow
     private Button _play = null!, _previous = null!, _next = null!, _screen = null!, _compact = null!;
     private Button _shuffle = null!, _repeat = null!, _nowButton = null!, _caption = null!, _volumeButton = null!;
     private Button _backTen = null!, _forwardThirty = null!, _more = null!;
-    private bool _updating, _muted, _random, _overControls;
+    private bool _updating, _random, _overControls;
     private int _loop;
     private string _playAction = "播放";
     private long _seekDue, _holdSeekUntil;
@@ -156,12 +155,18 @@ internal sealed partial class PlayerWindow
             if (control != _play) control.Width = control.Height = 36;
             control.IsEnabledChanged += (_, _) => UpdateTransportInk();
         }
+        foreach (var button in _right.Children.OfType<Button>())
+        {
+            button.HorizontalContentAlignment = H.Center;
+            button.VerticalContentAlignment = V.Center;
+        }
+        AutomationProperties.SetAutomationId(_caption, "TransportCaptions");
+        AutomationProperties.SetAutomationId(_screen, "TransportFullscreen");
+        AutomationProperties.SetAutomationId(_compact, "TransportMini");
+        AutomationProperties.SetAutomationId(_more, "TransportMore");
         _right.HorizontalAlignment = H.Right;
         actions.Place(_right, 2);
-        InstallFlyout(_volumeButton, new Flyout
-        {
-            Content = Row(8, Tool("\uE74F", "切换静音  M", Mute), _volume), Placement = FlyoutPlacementMode.Top
-        });
+        SetupVolume();
         InstallFlyout(_more, DynamicMenu(menu => MoreCommands(menu, false)));
         InstallFlyout(_caption, DynamicMenu(menu => CaptionCommands(menu.Items)));
         var context = DynamicMenu(menu => MoreCommands(menu, true));
@@ -171,17 +176,12 @@ internal sealed partial class PlayerWindow
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_seek, "定位");
         _seek.ThumbToolTipValueConverter = new SeekTime();
         _seek.IsThumbToolTipEnabled = true;
-        Label(_volume, "音量");
         _seek.ValueChanged += (_, _) =>
         {
             if (_updating || _player?.Loaded != true) return;
             _position.Text = Clock(_seek.Value);
             _seekDue = Environment.TickCount64 + 100;
             _holdSeekUntil = _seekDue + 500;
-        };
-        _volume.ValueChanged += (_, _) =>
-        {
-            if (!_updating) SetVolume(_volume.Value);
         };
         // Slider thumbs handle these routed events themselves. Keep the transport present
         // even when a pointer captured by the thumb leaves the control bounds.
@@ -282,7 +282,7 @@ internal sealed partial class PlayerWindow
                 _position.Text = Clock(p.Position);
             }
             _duration.Text = Clock(p.Duration);
-            _volume.Value = p.Volume;
+            SyncVolume(p, now);
             var glyph = p.Ended || p.Paused ? _playIcon : _pauseIcon;
             if (glyph != _playCore.Child)
             {
@@ -312,8 +312,6 @@ internal sealed partial class PlayerWindow
                 _playAction = action;
                 Label(_play, action + "  空格");
             }
-            _muted = p.Muted;
-            _muteIcon.Glyph = p.Muted || p.Volume <= 0 ? "\uE74F" : "\uE767";
         }
         finally { _updating = false; }
     }
@@ -391,22 +389,6 @@ internal sealed partial class PlayerWindow
     {
         if (_player is not { Loaded: true, Duration: > 0 } p) return;
         _seek.Value = Math.Clamp(_seek.Value + seconds, 0, p.Duration);
-        RevealControls();
-    }
-
-    private void Mute()
-    {
-        _muted = !_muted;
-        _player?.SetMuted(_muted);
-        _muteIcon.Glyph = _muted ? "\uE74F" : "\uE767";
-        RevealControls();
-    }
-
-    private void SetVolume(double value)
-    {
-        if (_muted) Mute();
-        _player?.SetVolume(value);
-        if (_player == null) _muteIcon.Glyph = value <= 0 ? "\uE74F" : "\uE767";
         RevealControls();
     }
 

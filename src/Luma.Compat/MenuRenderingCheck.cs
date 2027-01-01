@@ -2,6 +2,7 @@ using Luma.Core;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Threading;
 
@@ -23,6 +24,7 @@ public partial class PlayerShell
         {
             Sub.Visibility = Visibility.Visible;
             UpdateLayout();
+            await CheckVolumeAsync();
             Popup(Sub, menu);
             await Dispatcher.InvokeAsync(menu.UpdateLayout, DispatcherPriority.ContextIdle);
             await Dispatcher.InvokeAsync(() => VerifyMenuGlyphs(menu), DispatcherPriority.ApplicationIdle);
@@ -32,6 +34,43 @@ public partial class PlayerShell
         {
             menu.IsOpen = false;
             Sub.Visibility = previous;
+        }
+    }
+
+    private async Task CheckVolumeAsync()
+    {
+        static double Center(FrameworkElement element) =>
+            element.PointToScreen(new Point(0, element.ActualHeight / 2)).Y;
+        static void Aligned(Button button, FrameworkElement reference)
+        {
+            if (button.Content is not FrameworkElement glyph || !glyph.IsVisible ||
+                Math.Abs(Center(glyph) - Center(reference)) > 1)
+                throw new InvalidOperationException($"图标位置异常 {button.Name}");
+        }
+
+        foreach (Button button in RightKeys.Children)
+            if (button.IsVisible) Aligned(button, RightKeys);
+        Sound.IsOpen = true;
+        try
+        {
+            await Dispatcher.InvokeAsync(Volume.UpdateLayout, DispatcherPriority.ContextIdle);
+            if (Volume.Template.FindName("PART_Track", Volume) is not Track track || !track.Thumb.IsVisible)
+                throw new InvalidOperationException("音量滑块未显示。");
+            Aligned(MuteToggle, track.Thumb);
+            Volume.Value = 30;
+            MuteClick(MuteToggle, new RoutedEventArgs());
+            if (!_muted || Level.Text != "30" || Mute.Content is not FrameworkElement speaker ||
+                MuteToggle.Content is not FrameworkElement toggle || !Equals(speaker.Tag, toggle.Tag))
+                throw new InvalidOperationException("音量图标未同步。");
+            Volume.Value = 0;
+            MuteClick(MuteToggle, new RoutedEventArgs());
+            if (_muted || Volume.Value != 30) throw new InvalidOperationException("无法恢复音量。");
+            StartupLog.Mark("音量图标检查通过");
+        }
+        finally
+        {
+            Sound.IsOpen = false;
+            Volume.Value = 100;
         }
     }
 

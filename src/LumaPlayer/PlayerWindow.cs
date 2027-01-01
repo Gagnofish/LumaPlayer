@@ -190,7 +190,9 @@ internal sealed partial class PlayerWindow : Window
             _heroImage.Source = await LoadAsset("Welcome.png");
         }
         catch (Exception) { Notify("未能读取背景图片。请完整解压程序文件夹。", true); }
-        StartUpdateCheck();
+        if (StartupLog.Diagnostic && Environment.GetEnvironmentVariable("LUMAPLAYER_CHECK_VOLUME") == "1")
+            await CheckVolumeAsync(testVideo);
+        else StartUpdateCheck();
     }
 
     private void UpdateLayout()

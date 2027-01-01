@@ -1,0 +1,99 @@
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls.Primitives;
+
+namespace LumaPlayer;
+
+internal sealed partial class PlayerWindow
+{
+    private readonly Slider _volume = new()
+    {
+        Minimum = 0, Maximum = 100, Value = 100, StepFrequency = 1,
+        Height = 32, Width = 182, VerticalAlignment = V.Center,
+        IsThumbToolTipEnabled = false
+    };
+    private readonly FontIcon _muteIcon = Icon(VolumeDisplay.Glyph(100, false));
+    private readonly FontIcon _popupSpeaker = Icon(VolumeDisplay.Glyph(100, false));
+    private readonly TextBlock _volumeValue = Text("100", 12);
+    private Button _muteButton = null!;
+    private bool _muted, _syncingVolume;
+    private double _lastAudible = 100;
+    private long _volumeDue;
+    private string MuteAction => _muted || _volume.Value <= 0 ? "取消静音" : "静音";
+
+    private void SetupVolume()
+    {
+        // A stretched WinUI Slider grows beyond its 32 DIP template, but the
+        // track stays at the top. Give it its measured height and center the
+        // three controls independently within the same 42 DIP row.
+        var row = Columns(42, 9, 182, 10, 23);
+        row.Height = 42;
+        _muteButton = row.Place(ButtonOf(_popupSpeaker, MuteAction, Mute, 42, 42));
+        _muteButton.HorizontalContentAlignment = H.Center;
+        _muteButton.VerticalContentAlignment = V.Center;
+        row.Place(_volume, 2);
+        row.Place(_volumeValue, 4);
+        _volumeValue.HorizontalAlignment = H.Center;
+        _volumeValue.TextTrimming = TextTrimming.None;
+        AutomationProperties.SetAutomationId(_volumeButton, "TransportVolume");
+        AutomationProperties.SetAutomationId(_muteButton, "VolumeMute");
+        AutomationProperties.SetAutomationId(_volume, "VolumeSlider");
+        AutomationProperties.SetAutomationId(_volumeValue, "VolumeValue");
+        AutomationProperties.SetAcceleratorKey(_muteButton, "Ctrl+0");
+        AutomationProperties.SetName(_volume, "音量");
+        var style = new Style(typeof(FlyoutPresenter));
+        style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(9)));
+        InstallFlyout(_volumeButton, new Flyout
+        {
+            Content = row, FlyoutPresenterStyle = style, Placement = FlyoutPlacementMode.Top
+        });
+        _volume.ValueChanged += (_, _) =>
+        {
+            if (!_syncingVolume) SetVolume(_volume.Value);
+        };
+    }
+
+    private void DisplayVolume(double value, bool muted)
+    {
+        _syncingVolume = true;
+        try { _volume.Value = value; }
+        finally { _syncingVolume = false; }
+        _muted = muted;
+        if (value > 0) _lastAudible = value;
+        _volumeValue.Text = $"{value:0}";
+        _muteIcon.Glyph = _popupSpeaker.Glyph = VolumeDisplay.Glyph(value, muted);
+        Label(_muteButton, MuteAction);
+    }
+
+    private void SyncVolume(MpvPlayer player, long now)
+    {
+        // mpv acknowledges volume and mute independently. Don't overwrite a
+        // gesture with the previous poll's state while those replies arrive.
+        if (now < _volumeDue || _volume.PointerCaptures is { Count: > 0 }) return;
+        double value = Math.Clamp(player.Volume, 0, 100);
+        if (_muted != player.Muted || Math.Abs(value - _volume.Value) > .001)
+            DisplayVolume(value, player.Muted);
+    }
+
+    private void Mute()
+    {
+        if (_volume.Value <= 0)
+        {
+            SetVolume(_lastAudible);
+            return;
+        }
+        _volumeDue = Environment.TickCount64 + 250;
+        DisplayVolume(_volume.Value, !_muted);
+        _player?.SetMuted(_muted);
+        RevealControls();
+    }
+
+    private void SetVolume(double value)
+    {
+        _volumeDue = Environment.TickCount64 + 250;
+        value = Math.Clamp(value, 0, 100);
+        if (_muted) _player?.SetMuted(false);
+        DisplayVolume(value, false);
+        _player?.SetVolume(value);
+        RevealControls();
+    }
+}

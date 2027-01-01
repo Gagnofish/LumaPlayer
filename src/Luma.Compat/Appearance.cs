@@ -41,6 +41,7 @@ public partial class PlayerShell
         _lastLight = light;
         Resources["Ink"] = light ? Solid("#191919") : Brushes.White;
         Resources["Hover"] = Solid(light ? "#0D000000" : "#10FFFFFF");
+        Resources["PopupBody"] = Solid(light ? "#F8F8F8" : "#2C2C2C");
         Resources["Knob"] = Solid(light ? "#FAFAFA" : "#414141");
         Resources["Rest"] = Solid(light ? "#F8F7F6" : "#2C2521");
         Resources["Body"] = light ? new LinearGradientBrush(Color.FromRgb(252,253,253), Color.FromRgb(250,248,246), 86)

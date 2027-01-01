@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Automation;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using static System.Windows.Visibility;
@@ -79,6 +80,12 @@ public partial class PlayerShell
     private void VolumeClick(object s, RoutedEventArgs e) => Sound.IsOpen = !Sound.IsOpen;
     private void MuteClick(object s, RoutedEventArgs e)
     {
+        if (_loudness <= 0)
+        {
+            Volume.Value = _lastAudible;
+            return;
+        }
+        _volumeDue = Environment.TickCount64 + 250;
         _muted = !_muted;
         _mpv?.SetMuted(_muted);
         UpdateVolume();
@@ -86,9 +93,14 @@ public partial class PlayerShell
 
     private void UpdateVolume()
     {
+        if (_loudness > 0) _lastAudible = _loudness;
         Level.Text = $"{_loudness:0}";
-        Mute.Content = MuteToggle.Content = _muted || _loudness == 0 ? "\uE74F" :
-            _loudness < 33 ? "\uE993" : _loudness < 66 ? "\uE994" : "\uE767";
+        var glyph = VolumeDisplay.Glyph(_loudness, _muted);
+        SetTransportGlyph(Mute, glyph);
+        SetTransportGlyph(MuteToggle, glyph);
+        string label = _muted || _loudness <= 0 ? "取消静音" : "静音";
+        MuteToggle.ToolTip = label + " (Ctrl+0)";
+        AutomationProperties.SetName(MuteToggle, label);
     }
 
     private void FullClick(object s, RoutedEventArgs e) => ToggleFull();
@@ -109,8 +121,10 @@ public partial class PlayerShell
         var dest = _mini ? new Rect(work.Right - 436, work.Bottom - 292, 416, 272) : _bounds;
         if (!dest.IsEmpty) { Width = dest.Width; Height = dest.Height; Left = dest.Left; Top = dest.Top; }
         if (!_mini) WindowState = _state;
-        Mini.ToolTip = _mini ? "退出迷你播放器" : "迷你播放器";
-        Mini.Content = _mini ? "\uEE49" : "\uEE47";
+        string label = _mini ? "退出最小播放器" : "最小播放器";
+        Mini.ToolTip = label;
+        AutomationProperties.SetName(Mini, label);
+        SetTransportGlyph(Mini, _mini ? "\uEE47" : "\uEE49");
         Adapt();
         Reveal();
     }
@@ -126,8 +140,9 @@ public partial class PlayerShell
         WindowStyle = _full ? WindowStyle.None : WindowStyle.SingleBorderWindow;
         ResizeMode = _full ? ResizeMode.NoResize : ResizeMode.CanResize;
         WindowState = _full ? WindowState.Maximized : _state;
-        Full.Content = _full ? "\uE73F" : "\uE740";
+        SetTransportGlyph(Full, _full ? "\uE73F" : "\uE740");
         Full.ToolTip = _full ? "退出全屏" : "全屏 (F11)";
+        AutomationProperties.SetName(Full, _full ? "退出全屏" : "全屏");
         Reveal();
         ArrangeChrome();
     }
@@ -143,6 +158,12 @@ public partial class PlayerShell
         if (e.Key == Key.Escape && (Back.IsEnabled || _full || _mini))
         {
             GoBack(sender, e);
+            e.Handled = true;
+            return;
+        }
+        if (e.Key is Key.D0 or Key.NumPad0 && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            MuteClick(sender, e);
             e.Handled = true;
             return;
         }
@@ -382,7 +403,7 @@ public partial class PlayerShell
                 Add(menu, "前进 30 秒", () => Seek.Value += 30, "Ctrl+Right");
             }
             if (Sub.Visibility != Visible)
-                AddTracks(Add(menu, "字幕和音频", icon: "\uED1E"), p);
+                AddTracks(Add(menu, "语言和字幕", icon: "\uED1F"), p);
             menu.Items.Add(new Separator());
             var other = Add(menu, "更多选项");
             AdditionalOptions(other, p);

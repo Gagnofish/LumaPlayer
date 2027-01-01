@@ -5,6 +5,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
@@ -29,9 +30,9 @@ public partial class PlayerShell : Window
     private int _repeat;
     private readonly List<int> _randomOrder = [];
     private readonly Stack<int> _played = new();
-    private double _loudness = 100;
+    private double _loudness = 100, _lastAudible = 100;
     private Rect _bounds;
-    private long _saveAt, _seekAt, _holdUntil, _hideAt, _messageUntil;
+    private long _saveAt, _seekAt, _holdUntil, _hideAt, _messageUntil, _volumeDue;
     private WindowState _state;
 
     public PlayerShell()
@@ -58,6 +59,15 @@ public partial class PlayerShell : Window
         HeaderPanel.SizeChanged += (_, _) => ArrangeChrome();
         Messages.SizeChanged += (_, _) => ArrangeChrome();
         Controls.SizeChanged += (_, _) => ArrangeChrome();
+        Sound.CustomPopupPlacementCallback = (popup, target, _) =>
+        {
+            double left = (target.Width - popup.Width) / 2;
+            return
+            [
+                new CustomPopupPlacement(new Point(left, -popup.Height - 4), PopupPrimaryAxis.Horizontal),
+                new CustomPopupPlacement(new Point(left, target.Height + 4), PopupPrimaryAxis.Horizontal)
+            ];
+        };
         Sound.Closed += (_, _) => { if (_playing) Reveal(); };
         MouseMove += (_, _) =>
         {
@@ -83,9 +93,14 @@ public partial class PlayerShell : Window
         if (StartupLog.Diagnostic)
         {
             Navigate("主页");
-            if (Environment.GetEnvironmentVariable("LUMAPLAYER_CHECK_MENUS") == "1")
+            bool checkVolume = Environment.GetEnvironmentVariable("LUMAPLAYER_CHECK_VOLUME") == "1";
+            if (checkVolume || Environment.GetEnvironmentVariable("LUMAPLAYER_CHECK_MENUS") == "1")
             {
-                try { await CheckMenuRenderingAsync(); }
+                try
+                {
+                    await CheckMenuRenderingAsync();
+                    if (checkVolume) Close();
+                }
                 catch (Exception error)
                 {
                     StartupLog.Report(error);
@@ -386,7 +401,34 @@ public partial class PlayerShell : Window
         Next.Content = Symbol(FluentPaths.Next);
         SkipBack.Content = Symbol(FluentPaths.Back10);
         SkipForward.Content = Symbol(FluentPaths.Forward30);
+        SetTransportGlyph(Sub, "\uED1F");
+        SetTransportGlyph(Full, "\uE740");
+        SetTransportGlyph(Mini, "\uEE49");
+        SetTransportGlyph(Options, "\uE712");
+        UpdateVolume();
         SetPlayIcon(true);
+    }
+
+    // Center the visible ink, independent of the ascent and side bearings
+    // of the selected Windows icon font and the glyph's individual shape.
+    private void SetTransportGlyph(Button button, string glyph)
+    {
+        if (button.Content is System.Windows.Shapes.Path existing && glyph == existing.Tag as string) return;
+        var typeface = new Typeface((FontFamily)Resources["Icons"], FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+        var ink = new FormattedText(glyph, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+            typeface, 16, Brushes.White, VisualTreeHelper.GetDpi(button).PixelsPerDip).BuildGeometry(new Point());
+        if (ink.Bounds.IsEmpty)
+        {
+            button.Content = new TextBlock { Text = glyph, FontFamily = typeface.FontFamily };
+            return;
+        }
+        var shape = new System.Windows.Shapes.Path
+        {
+            Data = ink, Width = ink.Bounds.Width, Height = ink.Bounds.Height, Stretch = Stretch.Fill, Tag = glyph,
+            UseLayoutRounding = false, IsHitTestVisible = false
+        };
+        shape.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Ink");
+        button.Content = shape;
     }
 
     private void SetPlayIcon(bool paused)
@@ -431,9 +473,16 @@ public partial class PlayerShell : Window
                 Position.Text = Time(p.Position);
             }
             Duration.Text = Time(p.Duration);
-            _loudness = Volume.Value = p.Volume;
-            _muted = p.Muted;
-            UpdateVolume();
+            // Mute and volume are acknowledged separately by mpv.
+            var volume = Math.Clamp(p.Volume, 0, 100);
+            if (now >= _volumeDue && !Volume.IsMouseCaptureWithin &&
+                (Math.Abs(_loudness - volume) > .001 || _muted != p.Muted))
+            {
+                Volume.Value = volume;
+                _loudness = Volume.Value;
+                _muted = p.Muted;
+                UpdateVolume();
+            }
             SetPlayIcon(p.Paused || p.Ended);
         }
         finally { _updating = false; }
@@ -473,6 +522,7 @@ public partial class PlayerShell : Window
     private void VolumeChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_updating || !IsLoaded) return;
+        _volumeDue = Environment.TickCount64 + 250;
         _loudness = e.NewValue;
         if (_muted) _mpv?.SetMuted(false);
         _muted = false;
