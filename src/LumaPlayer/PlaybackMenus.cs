@@ -1,3 +1,4 @@
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Windows.System;
 
@@ -36,7 +37,7 @@ internal sealed partial class PlayerWindow
         var choice = new ToggleMenuFlyoutItem
         {
             Text = text, IsChecked = selected, Language = "zh-CN", FontFamily = MenuFont,
-            KeyboardAcceleratorTextOverride = shortcut, MinHeight = 38.5, Margin = new(4, 2, 4, 2)
+            Padding = MenuPadding, KeyboardAcceleratorTextOverride = shortcut, MinHeight = 38.5, Margin = new(4, 2, 4, 2)
         };
         // Keep the native Toggle pattern for keyboard navigation and screen
         // readers. The track and speed pickers use a narrow accent rail in
@@ -66,7 +67,7 @@ internal sealed partial class PlayerWindow
 
     private MenuFlyoutSubItem SpeedMenu()
     {
-        var menu = Submenu("速度", "\uEC57");
+        var menu = Submenu("速度", _player?.Speed == 1 ? "\uEC57" : "\uEC58");
         foreach (var (rate, key) in Speeds)
             menu.Items.Add(Option(FormattableString.Invariant($"{rate:0.##} ×"), _player?.Speed == rate,
                 () => _player?.SetSpeed(rate), $"Ctrl+Shift+{key}"));
@@ -90,6 +91,7 @@ internal sealed partial class PlayerWindow
         var video = Submenu("视频设置", "\uE8B2");
         video.Items.Add(Command("旋转视频", RotateVideo, "\uE7AD", "Ctrl+Shift+R"));
         var fill = Option("缩放填充", _fill, ToggleFill, "Ctrl+Shift+Z", rail: false);
+        fill.Icon = Icon("\uE799");
         fill.MinHeight = 28;
         fill.Margin = new(0);
         video.Items.Add(fill);
@@ -100,8 +102,7 @@ internal sealed partial class PlayerWindow
     private void CurrentProperties()
     {
         if (CurrentFile is not { } file) return;
-        if (MpvPlayer.IsWebMedia(file)) OpenPanel(PanelKind.Info);
-        else Properties(file);
+        ShowMediaInfo(file, details: false);
     }
 
     private void MoreCommands(MenuFlyout menu, bool context)
@@ -110,7 +111,10 @@ internal sealed partial class PlayerWindow
         if (context || CurrentFile == null)
         {
             items.Add(Command("打开文件", () => Pick(), "\uE838", "Ctrl+O"));
-            items.Add(Command("显示播放队列", () => Navigate(Location.Queue), "\uEA37", "Ctrl+Q"));
+            var queue = Menu("显示播放队列", () => Navigate(Location.Queue));
+            queue.Icon = QueueIcon();
+            queue.KeyboardAcceleratorTextOverride = "Ctrl+Q";
+            items.Add(queue);
             if (CurrentFile == null) return;
             items.Add(new MenuFlyoutSeparator());
         }
@@ -134,59 +138,100 @@ internal sealed partial class PlayerWindow
             items.Add(Command("快进 30 秒", () => Jump(30), "\uED3D", "Ctrl+向右键"));
         }
         if (_volumeButton.Visibility == Collapsed) items.Add(Command(MuteAction, Mute, VolumeDisplay.Glyph(_volume.Value, _muted), "Ctrl+0"));
-        if (_screen.Visibility == Collapsed) items.Add(Command("全屏", ToggleFullScreen, "\uE740", "F11"));
+        if (_screen.Visibility == Collapsed)
+            items.Add(Command(_full ? "退出全屏" : "全屏", ToggleFullScreen, _fullIcon.Glyph, "F11"));
         if (_compact.Visibility == Collapsed) items.Add(Command("最小播放器", MiniMode, "\uEE49", "Ctrl+M"));
-        if (_shuffle.Visibility == Collapsed) items.Add(Command("随机播放", Shuffle, "\uE8B1", "Ctrl+H"));
-        if (_repeat.Visibility == Collapsed) items.Add(Command("重复播放", CycleRepeat, "\uE8EE", "Ctrl+T"));
+        if (_shuffle.Visibility == Collapsed)
+        {
+            var shuffle = Command(_random ? "关闭随机播放" : "随机播放", Shuffle, "\uE8B1", "Ctrl+H");
+            shuffle.IsEnabled = _shuffle.IsEnabled;
+            items.Add(shuffle);
+        }
+        if (_repeat.Visibility == Collapsed) items.Add(Command("重复播放", CycleRepeat, _repeatIcon.Glyph, "Ctrl+T"));
 
         // Keep mpv-specific controls out of the normal video overflow.
         if (context)
         {
             items.Add(new MenuFlyoutSeparator());
             if (!MpvPlayer.IsWebMedia(file)) items.Add(PlaylistMenu(file));
-            var extra = Submenu("播放选项", "\uE713");
-            extra.Items.Add(Menu("音频输出设备", () => Toggle(PanelKind.Audio)));
-            extra.Items.Add(Menu("字幕同步", () => Toggle(PanelKind.Subs)));
-            extra.Items.Add(Menu("更多速度", () => Toggle(PanelKind.Speed)));
-            if (video) extra.Items.Add(Menu("画面缩放", () => Toggle(PanelKind.Video)));
-            extra.Items.Add(Menu("媒体信息", () => Toggle(PanelKind.Info)));
-            items.Add(extra);
+            items.Add(PlaybackOptions(_player, video, file));
             items.Add(Menu("停止", StopPlayback, "\uE71A"));
         }
     }
 
-    private void CaptionCommands(IList<MenuFlyoutItemBase> items)
+    // A plain command in a mixed menu normally reserves space for the
+    // checkmark column. The caption picker has rails instead of checkmarks.
+    private static T CaptionRow<T>(T row) where T : MenuFlyoutItemBase
     {
-        if (_player is not { } p) return;
-        static MenuFlyoutItem Header(string text)
+        row.Resources["MenuFlyoutItemPlaceholderThemeThickness"] = new Thickness(4, 0, 0, 0);
+        return row;
+    }
+
+    private static MenuFlyoutItem GroupLabel(string text)
+    {
+        var line = CaptionRow(Menu(text, () => { }));
+        line.IsEnabled = line.IsTabStop = line.IsHitTestVisible = false;
+        line.FontSize = 12;
+        if (Application.Current.Resources.TryGetValue("TextFillColorSecondaryBrush", out object brush))
+            line.Resources["MenuFlyoutItemForegroundDisabled"] = brush;
+        AutomationProperties.SetAccessibilityView(line, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+        return line;
+    }
+
+    private static void TrackItems(IList<MenuFlyoutItemBase> items, MpvPlayer p, bool audio)
+    {
+        string group = audio ? "音频" : "字幕";
+        items.Add(GroupLabel(group));
+        void Track(string name, bool selected, Action action, string? details = null)
         {
-            var line = Menu(text, () => { });
-            line.IsEnabled = false;
-            line.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
-            return line;
+            var row = Option(name, selected, action);
+            AutomationProperties.SetName(row, $"{group}: {name}");
+            if (details != null)
+            {
+                ToolTipService.SetToolTip(row, details);
+                AutomationProperties.SetHelpText(row, details);
+            }
+            items.Add(row);
         }
-        items.Add(Header("字幕"));
-        items.Add(Option("关", p.SubtitleTrackId == null, () => p.SetSubtitleTrack(null)));
-        foreach (var track in p.Tracks.Where(t => t.Type == "sub"))
-            items.Add(Option(TrackName(track), p.SubtitleTrackId == track.Id, () => p.SetSubtitleTrack(track.Id)));
-        items.Add(Menu("选择字幕文件", () => Pick(true)));
-        var styles = Submenu("字幕样式");
+        if (!audio) Track("关", p.SubtitleTrackId == null, () => p.SetSubtitleTrack(null));
+        var tracks = p.Tracks.Where(t => t.Type == (audio ? "audio" : "sub")).ToArray();
+        if (audio && tracks.Length == 0)
+        {
+            var unavailable = Option("无可用音频", false, () => { });
+            unavailable.IsEnabled = false;
+            AutomationProperties.SetName(unavailable, "音频: 无可用音频");
+            items.Add(unavailable);
+        }
+        foreach (var t in tracks)
+            Track(TrackDisplay.Name(t, tracks), (audio ? p.AudioTrackId : p.SubtitleTrackId) == t.Id,
+                () => { if (audio) p.SetAudioTrack(t.Id); else p.SetSubtitleTrack(t.Id); }, TrackDisplay.Details(t));
+    }
+
+    private void SubtitleItems(IList<MenuFlyoutItemBase> items, MpvPlayer p)
+    {
+        TrackItems(items, p, audio: false);
+        var pick = CaptionRow(Menu("选择字幕文件", () => Pick(true)));
+        AutomationProperties.SetName(pick, "字幕: 选择字幕文件");
+        items.Add(pick);
+        var styles = CaptionRow(Submenu("字幕样式"));
+        AutomationProperties.SetName(styles, "字幕: 字幕样式");
         string[] names = ["Default", "White on black", "Small caps", "Large text", "Yellow on blue"];
         for (int i = 0; i < names.Length; i++)
         {
             int index = i;
             styles.Items.Add(Option(names[i], _subtitleStyle == i, () => p.SetSubtitleStyle(_subtitleStyle = index)));
         }
-        var settings = Menu("字幕设置", SubtitleSettings);
+        var settings = CaptionRow(Menu("字幕设置", SubtitleSettings));
         settings.Margin = new(0, 3.5, 0, 0);
         styles.Items.Add(settings);
         items.Add(styles);
-        items.Add(new MenuFlyoutSeparator());
-        items.Add(Header("音频"));
-        var audio = p.Tracks.Where(t => t.Type == "audio").ToArray();
-        if (audio.Length == 0) items.Add(Header("无可用音频"));
-        foreach (var track in audio)
-            items.Add(Option(TrackName(track), p.AudioTrackId == track.Id, () => p.SetAudioTrack(track.Id)));
+    }
+
+    private void CaptionCommands(IList<MenuFlyoutItemBase> items)
+    {
+        if (_player is not { } p) return;
+        SubtitleItems(items, p);
+        TrackItems(items, p, audio: true);
     }
 
     private async void SubtitleSettings()

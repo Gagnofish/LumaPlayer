@@ -23,8 +23,13 @@ internal static class View
             VerticalAlignment = V.Center, TextTrimming = TextTrimming.CharacterEllipsis
         };
 
-    public static FontIcon Icon(string glyph, double size = 16) =>
-        new() { Glyph = glyph, FontSize = size, FontFamily = new FontFamily("Segoe Fluent Icons") };
+    // Glyphs share fixed-size cells with paths. Text zoom can enlarge menu
+    // labels independently, while display scaling still applies to all icons.
+    public static FontIcon Icon(string glyph, double size = 16) => new()
+    {
+        Glyph = glyph, FontSize = size, FontFamily = new FontFamily("Segoe Fluent Icons"),
+        IsTextScaleFactorEnabled = false, HorizontalAlignment = H.Center, VerticalAlignment = V.Center
+    };
 
     public static void Label(FrameworkElement element, string text)
     {
@@ -103,9 +108,13 @@ internal static class View
 
     public static FontFamily MenuFont => new("Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, Microsoft YaHei, ms-appx:///Assets/LumaFallback.otf#Luma UI Fallback");
 
+    // Use WinUI's narrow desktop padding also when a submenu is opened by
+    // keyboard or automation, without shrinking the track pickers or split buttons.
+    public static Thickness MenuPadding => new(11, 4, 11, 5);
+
     public static MenuFlyoutSubItem Submenu(string text, string? glyph = null)
     {
-        var item = new MenuFlyoutSubItem { Text = text, FontFamily = MenuFont, Language = "zh-CN" };
+        var item = new MenuFlyoutSubItem { Text = text, FontFamily = MenuFont, Language = "zh-CN", Padding = MenuPadding };
         if (glyph != null) item.Icon = Icon(glyph);
         return item;
     }
@@ -114,7 +123,7 @@ internal static class View
     {
         var item = new MenuFlyoutItem
         {
-            Text = text, Language = "zh-CN",
+            Text = text, Language = "zh-CN", Padding = MenuPadding,
             FontFamily = MenuFont
         };
         if (glyph != null) item.Icon = Icon(glyph);

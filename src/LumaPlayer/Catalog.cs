@@ -15,21 +15,26 @@ internal sealed partial class PlayerWindow
     private FrameworkElement SortSelector()
     {
         var scope = _page;
-        var sort = new ComboBox
+        string[] orders = ["A - Z", "Z - A", "添加日期", "文件夹"];
+        var value = Text(orders[SortOrder], 13);
+        value.Foreground = Accent;
+        var sort = ButtonOf(Row(8, Text("排序依据", 13), value, Icon("\uE70D", 10)),
+            $"排序依据 {value.Text}", () => { }, double.NaN, 32);
+        sort.Padding = new(8, 0, 8, 0);
+        sort.Flyout = DynamicMenu(menu =>
         {
-            Items = { "标题 (升序)", "标题 (降序)", "添加日期", "文件夹" },
-            Width = 124, SelectedIndex = SortOrder, VerticalAlignment = V.Center
-        };
-        Label(sort, "排序依据");
-        sort.SelectionChanged += (_, _) =>
-        {
-            if (_page != scope || sort.SelectedIndex < 0 || sort.SelectedIndex == SortOrder) return;
-            if (scope == Location.Music) _musicOrder = sort.SelectedIndex;
-            else _videoOrder = sort.SelectedIndex;
-            _pageStart = 0;
-            RenderPage(false);
-        };
-        return Row(8, Text("排序依据", 13, opacity: .7), sort);
+            foreach (var (index, title) in orders.Index())
+                menu.Items.Add(Option(title, SortOrder == index, () =>
+                {
+                    if (_page != scope || index == SortOrder) return;
+                    if (scope == Location.Music) _musicOrder = index;
+                    else _videoOrder = index;
+                    _librarySelection.Clear();
+                    _pageStart = 0;
+                    RenderPage(false);
+                }));
+        });
+        return sort;
     }
 
     private string[] SortFiles(IEnumerable<string> paths)
@@ -117,11 +122,10 @@ internal sealed partial class PlayerWindow
         };
     }
 
-    private string[] MusicPage(StackPanel page)
+    private SelectorBar MusicSelector()
     {
-        var files = _library.Music;
-        var selector = new SelectorBar { Margin = new(0, 0, 0, 12) };
-        foreach (var title in new[] { "歌曲", "艺术家", "专辑", "流派" })
+        var selector = new SelectorBar { VerticalAlignment = V.Center };
+        foreach (var title in new[] { "歌曲", "专辑", "艺术家", "流派" })
         {
             var item = new SelectorBarItem { Text = title };
             selector.Items.Add(item);
@@ -133,7 +137,12 @@ internal sealed partial class PlayerWindow
             _group = null;
             Navigate(Location.Music, selected.Text == "歌曲" ? null : selected.Text);
         };
-        page.Children.Add(selector);
+        return selector;
+    }
+
+    private string[] MusicPage(StackPanel page)
+    {
+        var files = _library.Music;
         if (_detail == null || files.Count == 0)
             return SortFiles(files);
         var groups = files.Select(GroupName).Distinct().Order(StringComparer.CurrentCultureIgnoreCase).ToList();
@@ -143,10 +152,12 @@ internal sealed partial class PlayerWindow
             ItemsSource = groups, SelectedItem = _group, Width = 262,
             IsTextSearchEnabled = true, Margin = new(0, 0, 0, 10)
         };
+        Label(combo, _detail);
         combo.SelectionChanged += (_, _) =>
         {
             if (combo.SelectedItem is not string group || group == _group) return;
             _group = group;
+            _librarySelection.Clear();
             _pageStart = 0;
             RenderPage(false);
         };

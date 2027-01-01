@@ -121,7 +121,22 @@ try
     Check(!library.Music.Any() && library.Folders.SequenceEqual([sub]), "disconnected folder can be rescanned later");
 
     var second = new MediaLibrary(storage);
+    library.CreatePlaylist("Other");
+    Check(!second.RenamePlaylist("Road", " other ") && !second.RenamePlaylist("Road", " ") &&
+          !second.RenamePlaylist("Missing", "Other name") && second.Playlists["Road"].SequenceEqual([loose, song]) &&
+          !second.Playlists["Other"].Any(), "rename cannot replace a different playlist or create an empty name");
+    string latest = Path.Combine(root, "New.mp3");
+    File.WriteAllText(latest, "");
+    library.AddToPlaylist("Road", [latest]);
+    Check(second.RenamePlaylist("road", " 新名称 ") && !second.Playlists.ContainsKey("Road") &&
+          new MediaLibrary(storage).Playlists["新名称"].SequenceEqual([loose, song, latest]),
+          "rename keeps missing files, order and concurrent track additions");
+    Check(second.RenamePlaylist("新名称", "road") && second.RenamePlaylist("road", " Road ") &&
+          new MediaLibrary(storage).Playlists.Keys.Any(key => key == "Road"), "case-only playlist rename survives restart");
+    var stale = new MediaLibrary(storage);
+    library.DeletePlaylist("Other");
     library.DeletePlaylist("Road");
+    Check(!stale.RenamePlaylist("Road", "Restored"), "a stale rename cannot restore a deleted list");
     second.Theme = "System";
     library = new MediaLibrary(storage);
     Check(library.Theme == "System" && !library.Playlists.Any(), "stale writer doesn't resurrect removed playlists");

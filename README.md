@@ -2,6 +2,10 @@
 
 Windows 11 x64 影音播放器。WinUI 3 主版本和独立 WPF 兼容版共用 libmpv 播放内核、媒体库、播放列表、主题和播放记录。LumaPlayer 是独立项目，不会替换系统自带的媒体播放器。
 
+0.2.6 调整了二级和三级菜单、播放列表导航、随机播放图标与页面切换动画。右键视频，在“播放选项”中可直接展开音频设备或更多速度，字幕同步和画面缩放使用浮层。按 A 或 S 也能调出对应菜单。音轨和字幕的编码信息可在悬停提示中查看。
+
+在 WinUI 版音乐库或视频库中，右键媒体并选择“选择”，可以多选后播放或添加到播放列表。在侧栏展开“播放列表”，右键列表可以重命名。按 Esc 可退出多选。
+
 0.2.5 调整了音量弹窗和播放栏图标。音量数字、滑块和静音键垂直居中。弹窗与底栏同步显示当前音量状态。静音保留数值，音量调为零后可以用静音键恢复上一次的音量。已移除外部视频编辑入口。
 
 0.2.4 修复了视频播放栏自动隐藏时画面瞬间变大的问题。标题栏和播放栏按同一进度滑动和淡入淡出，视频保持原来的位置和尺寸。更新时请完整解压到新文件夹，避免混用不同版本的文件。
@@ -76,7 +80,9 @@ WinUI 版的播放菜单参照 Windows 11 媒体播放器 11.2610.16.0 中文界
 | 音轨和输出设备 | A |
 | 字幕选择、添加及同步 | S |
 | 语言和字幕 | Ctrl + L |
-| 播放队列 | Ctrl + Q |
+| 主页 | Ctrl + Shift + F |
+| 音乐库、视频库 | Ctrl + R、Ctrl + D |
+| 播放队列、播放列表、设置 | Ctrl + Q、Ctrl + Y、Ctrl + G |
 | 上一个或下一个 | Ctrl + B 或 Ctrl + F |
 | 后退 10 秒或快进 30 秒 | Ctrl + ← 或 Ctrl + → |
 | 0.25、0.5、1、1.5、2 倍速 | Ctrl + Shift + G、H、J、K、L |
@@ -99,14 +105,15 @@ WinUI 版的播放菜单参照 Windows 11 媒体播放器 11.2610.16.0 中文界
 
 ## 实现与验证范围
 
-- 视频使用独立子窗口嵌入 D3D11 输出。选项侧栏与控制栏为视频窗口预留空间。硬解使用自动选择，具体格式可回退到软件解码。
+- 视频使用独立子窗口嵌入 D3D11 输出。播放菜单浮在画面上方。播放栏滑动时，程序只调整视频窗口的可见范围，保持解码画面的宽高不变。硬解使用自动选择，具体格式可回退到软件解码。
 - WinUI 版接入系统媒体控制。兼容版使用 WPF 自绘标题栏、导航和置顶小窗，键盘控制、主题、弹出菜单和动画细节与 WinUI 版存在差别。
-- 参照微软发布的[媒体播放器介绍](https://blogs.windows.com/windows-insider/2021/11/16/new-media-player-for-windows-11-begins-rolling-out-to-windows-insiders/)、[页面切换](https://learn.microsoft.com/windows/apps/develop/motion/page-transitions)和[动画时序](https://learn.microsoft.com/windows/apps/design/motion/timing-and-easing)。参考实机进度条的位置和明暗变化估算动画时长与缓动曲线。系统动画关闭时会直接切换。并未逐项复刻微软播放器的所有界面与功能。例如 [CD 播放和抓轨](https://blogs.windows.com/windows-insider/2022/07/13/camera-app-refresh-and-media-player-update-for-windows-insiders/)、在线艺术家背景图、应用内完整标签编辑仍未提供。
+- 参照微软发布的[媒体播放器介绍](https://blogs.windows.com/windows-insider/2021/11/16/new-media-player-for-windows-11-begins-rolling-out-to-windows-insiders/)、[页面切换](https://learn.microsoft.com/windows/apps/develop/motion/page-transitions)和[动画时序](https://learn.microsoft.com/windows/apps/design/motion/timing-and-easing)。播放菜单、媒体库和均衡器布局也参考 [Windows Central 操作图](https://www.windowscentral.com/how-get-started-media-player-app-windows-11-preview) 和 [All Things How 快捷键及菜单示例](https://allthings.how/how-to-use-media-player-app-in-windows-11/)。参考实机进度条的位置和明暗变化估算动画时长与缓动曲线。系统动画关闭时会直接切换。并未逐项复刻微软播放器的所有界面与功能。例如 [CD 播放和抓轨](https://blogs.windows.com/windows-insider/2022/07/13/camera-app-refresh-and-media-player-update-for-windows-insiders/)、在线艺术家背景图、应用内完整标签编辑仍未提供。
 - 本地可在 Linux 交叉编译和执行无界面测试。仓库中的 GitHub Actions 工作流配置了 Windows 上的启动与退出检查。在托管运行器支持捕获窗口时，另保存两个首页截图供比较。HDR、硬件解码、实际音响输出及缩放仍需在目标设备上实测。
 - 视频控制栏覆盖画面边缘。静置约 3 秒后会露出完整画面。投放入口调用 Windows 无线显示器选择器。均衡器曲线与字幕样式由本应用通过 mpv 设置。字幕设置入口可打开 Windows 设置，系统自定义样式不会自动导入 mpv。
 - [播放内核来源与许可](docs/libmpv.md)列出了所用二进制的校验值和源码链接。完整包附有同名说明及相应许可文件。对外发布前需核对第三方分发条款。
 
 - 播放控件复用 [Microsoft Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) 1.1.348 的六个 SVG 路径，采用 MIT 许可证。菜单优先使用系统界面字体，再回退到按 SIL OFL 1.1 分发的 Noto Sans CJK SC 界面字符子集。用户自定义轨道名如包含罕见字符，仍取决于系统安装的字体。完整许可分别位于 `licenses/fluent`、`licenses/fonts`，源码中位于 `tools/licenses`，兼容版可在设置中查看。
+- 在有可用 libmpv 和内置试播片的完整程序目录中，同时设置环境变量 `LUMAPLAYER_DIAGNOSTICS`、`LUMAPLAYER_CHECK_PLAYBACK`、`LUMAPLAYER_CHECK_VOLUME` 和 `LUMAPLAYER_CHECK_MENUS` 为 `1`，再运行主程序，可执行静音控件检查。程序通过自身的 WinUI 自动化接口展开菜单，检查选中状态、均衡器和视频增强功能，并在控制栏的收放过程中读取视频子窗口尺寸。检查结果保存在 `%LOCALAPPDATA%\LumaPlayer\startup.txt`。请在专用测试桌面使用。
 - Windows 启动检查会在兼容版真实字幕菜单中检查中文、数字和拉丁字母对应的字形。它只在诊断检查时触发。正常播放不会打开测试菜单。
 
 ## 从源码构建
@@ -142,6 +149,6 @@ dotnet run -c Release --project tests/Luma.EngineTests -- --require-sample
 
 ## 发布维护
 
-每次推送到 `main` 或提出合并请求，工作流都会在 Windows 上构建，检查程序包，并实际启动两个入口。主分支成功时会保留可下载的测试包。正式发布时，先修改 `Directory.Build.props` 中的版本号并合入主分支。再为测试通过的提交创建同版本的轻量标签，如 `v0.2.5`，将标签推送到远端。工作流只在版本号匹配、全部测试及启动检查通过时创建 GitHub Release。
+每次推送到 `main` 或提出合并请求，工作流都会在 Windows 上构建，检查程序包，并实际启动两个入口。主分支成功时会保留可下载的测试包。正式发布时，先修改 `Directory.Build.props` 中的版本号并合入主分支。再为测试通过的提交创建同版本的轻量标签，如 `v0.2.6`，将标签推送到远端。工作流只在版本号匹配、全部测试及启动检查通过时创建 GitHub Release。
 
 本地打包使用 Python 3.11 或更新版本，先按上面的步骤发布两个程序并生成测试片，再运行 `python tools/package.py`。源码压缩包取自 Git 的 HEAD 提交。输出位于 `artifacts/release`。在 Windows 上可用 `pwsh -File tools/check-startup.ps1 -Archive artifacts/release/LumaPlayer-win-x64.zip` 检查刚解压的包。

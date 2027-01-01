@@ -63,20 +63,18 @@ internal sealed partial class PlayerWindow
         Add(Location.Playlists, "播放列表", "\uE93C");
         Add(Location.Settings, "设置", "\uE713", true);
 
-        // Queue has a leading play mark and three baselines at a 16 DIP icon size.
-        const string queue = "M0 1L5.4 4L0 7Z M6 3.5H16V4.5H6Z M0 8H16V9.2H0Z M0 12.6H16V13.8H0Z";
-        try
-        {
-            if (Microsoft.UI.Xaml.Markup.XamlBindingHelper.ConvertValue(typeof(Geometry), queue) is Geometry data)
-                _destinations[Location.Queue].Icon = new PathIcon { Data = data };
-        }
-        catch (Exception) { /* The system list glyph remains available. */ }
+        _destinations[Location.Queue].Icon = QueueIcon();
         _body.Margin = new(1, 0, 0, 0);
         _navigation.Content = _body;
         _body.Place(_content);
         _navigation.DisplayModeChanged += (_, _) => UpdateLayout();
         _navigation.ItemInvoked += (_, args) =>
         {
+            if (args.InvokedItemContainer is NavigationViewItem { Tag: string playlist })
+            {
+                Navigate(Location.Playlist, playlist);
+                return;
+            }
             foreach (var pair in _destinations)
                 if (pair.Value == args.InvokedItemContainer) { Navigate(pair.Key); break; }
         };
@@ -123,8 +121,12 @@ internal sealed partial class PlayerWindow
         }
         var changed = _page != target || _detail != detail;
         if (remember && changed) _trail.Push((_page, _detail));
-        if (changed) { _pageStart = 0; _group = null; }
-        if (group != null) { _group = group; _pageStart = 0; }
+        if (changed || group != null)
+        {
+            _pageStart = 0;
+            _group = group;
+            _librarySelection.Clear();
+        }
         _page = target;
         _detail = detail;
         if (target != Location.Results) _search.Text = "";
@@ -145,11 +147,10 @@ internal sealed partial class PlayerWindow
         {
             Location.Playlist => Location.Playlists, Location.History => Location.Queue, _ => _page
         };
-        _navigation.SelectedItem = _destinations.GetValueOrDefault(current);
+        _navigation.SelectedItem = PlaylistNavigation() ?? _destinations.GetValueOrDefault(current);
         _back.IsEnabled = _trail.Count > 0 || _selected != PanelKind.None;
-        _pageMotion?.Stop();
-        _pageMotion = null;
-        _content.IsHitTestVisible = true;
+        bool interrupted = _pageMotion != null;
+        if (interrupted) ResetPageMotion();
         var next = _page == Location.Home ? (FrameworkElement)_home : LibraryPage();
         if (!animate || !_accessibility.AnimationsEnabled || !_content.IsLoaded || ReferenceEquals(_content.Content, next))
         {
@@ -157,20 +158,37 @@ internal sealed partial class PlayerWindow
             return;
         }
 
-        // Mirror WinUI's EntranceNavigationTransitionInfo for code-created page content.
-        // The selection indicator and pane use NavigationView's own animation.
+        // Don't replay the outgoing animation or briefly restore a previous
+        // page if the user selects another destination mid-transition.
+        if (interrupted)
+        {
+            _content.Content = next;
+            _pageMotion = Motion(entering: true, back);
+            BeginMotion(_pageMotion, next);
+            return;
+        }
         _content.IsHitTestVisible = false;
         var leaving = _pageMotion = Motion(entering: false, back);
         leaving.Completed += (_, _) =>
         {
             if (_pageMotion != leaving || _closing) return;
-            leaving.Stop();
-            _content.IsHitTestVisible = true;
+            ResetPageMotion();
             _content.Content = next;
+            if (!_accessibility.AnimationsEnabled) return;
             _pageMotion = Motion(entering: true, back);
             BeginMotion(_pageMotion, next);
         };
         BeginMotion(leaving, next);
+    }
+
+    private void ResetPageMotion()
+    {
+        var previous = _pageMotion;
+        _pageMotion = null;
+        previous?.Stop();
+        _content.IsHitTestVisible = true;
+        _content.ClearValue(UIElement.RenderTransformProperty);
+        _content.Opacity = 1;
     }
 
     private void BeginMotion(Storyboard storyboard, FrameworkElement next)
@@ -179,35 +197,46 @@ internal sealed partial class PlayerWindow
         catch (Exception)
         {
             _pageMotion = null;
-            _content.IsHitTestVisible = true;
-            _content.RenderTransform = null;
-            _content.Opacity = 1;
+            ResetPageMotion();
             _content.Content = next;
         }
     }
 
     private Storyboard Motion(bool entering, bool back)
     {
-        var slide = entering != back;
-        var translate = new TranslateTransform();
-        _content.RenderTransform = translate;
-        var timeline = new DoubleAnimationUsingKeyFrames { FillBehavior = FillBehavior.HoldEnd };
-        var end = new SplineDoubleKeyFrame
+        // Microsoft Learn, "Motion in practice": exit in 150 ms, enter in
+        // 300 ms in either direction. Back reverses the slide, not the clock.
+        var motion = new Storyboard();
+        void Animate(DependencyObject target, string property, double from, double to)
         {
-            Value = slide ? (entering ? 0 : 140) : (entering ? 1 : 0),
-            KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(slide ? 300 : 150)),
-            KeySpline = slide
-                ? new KeySpline { ControlPoint1 = new(.1, .9), ControlPoint2 = new(.2, 1) }
-                : new KeySpline { ControlPoint1 = new(.7, 0), ControlPoint2 = new(1, .5) }
+            var timeline = new DoubleAnimationUsingKeyFrames();
+            timeline.KeyFrames.Add(new DiscreteDoubleKeyFrame
+            {
+                Value = from, KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero)
+            });
+            timeline.KeyFrames.Add(new SplineDoubleKeyFrame
+            {
+                Value = to,
+                KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(entering ? 300 : 150)),
+                KeySpline = entering
+                    ? new KeySpline { ControlPoint1 = new(0, 0), ControlPoint2 = new(0, 1) }
+                    : new KeySpline { ControlPoint1 = new(1, 0), ControlPoint2 = new(1, 1) }
+            });
+            Storyboard.SetTarget(timeline, target);
+            Storyboard.SetTargetProperty(timeline, property);
+            motion.Children.Add(timeline);
+        }
+        if (entering != back)
+        {
+            var translate = new TranslateTransform();
+            _content.RenderTransform = translate;
+            Animate(translate, "Y", entering ? 150 : 0, entering ? 0 : 150);
+        }
+        if (entering || !back) Animate(_content, "Opacity", entering ? 0 : 1, entering ? 1 : 0);
+        if (entering) motion.Completed += (_, _) =>
+        {
+            if (_pageMotion == motion && !_closing) ResetPageMotion();
         };
-        timeline.KeyFrames.Add(new DiscreteDoubleKeyFrame
-        {
-            Value = slide ? (entering ? 140 : 0) : (entering ? 0 : 1),
-            KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero)
-        });
-        timeline.KeyFrames.Add(end);
-        Storyboard.SetTarget(timeline, slide ? translate : _content);
-        Storyboard.SetTargetProperty(timeline, slide ? "Y" : "Opacity");
-        return new Storyboard { Children = { timeline } };
+        return motion;
     }
 }

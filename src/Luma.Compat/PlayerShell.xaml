@@ -10,9 +10,34 @@
  </WindowChrome.WindowChrome>
  <Window.Resources>
   <FontFamily x:Key="Icons">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+  <ControlTemplate x:Key="SwitchTemplate" TargetType="ToggleButton">
+   <Grid Background="Transparent">
+    <TextBlock x:Name="Caption" Text="关" Foreground="{DynamicResource Ink}" VerticalAlignment="Center"/>
+    <Border x:Name="Track" HorizontalAlignment="Right" Width="40" Height="20" BorderThickness="1"
+            Background="{DynamicResource Hover}" BorderBrush="{DynamicResource Ink}" CornerRadius="10">
+     <Ellipse x:Name="Dot" Fill="{DynamicResource Ink}" Width="12" Height="12" HorizontalAlignment="Left" Margin="3,0"/>
+    </Border>
+   </Grid>
+   <ControlTemplate.Triggers>
+    <Trigger Property="IsChecked" Value="True">
+     <Setter TargetName="Caption" Property="Text" Value="开"/>
+     <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+     <Setter TargetName="Track" Property="Background" Value="{DynamicResource Accent}"/>
+     <Setter TargetName="Dot" Property="Fill" Value="#111111"/>
+     <Setter TargetName="Dot" Property="HorizontalAlignment" Value="Right"/>
+    </Trigger>
+    <Trigger Property="IsPressed" Value="True">
+     <Setter TargetName="Dot" Property="Width" Value="16"/>
+    </Trigger>
+   </ControlTemplate.Triggers>
+  </ControlTemplate>
   <!-- Selected tracks and speeds use the narrow accent bar in Media Player. -->
+  <ControlTemplate x:Key="MenuHeading" TargetType="MenuItem">
+   <TextBlock Text="{TemplateBinding Header}" Padding="16,5,12,4" FontSize="12" Opacity=".72"
+              FontFamily="{TemplateBinding FontFamily}" Foreground="{DynamicResource Ink}"/>
+  </ControlTemplate>
   <ControlTemplate x:Key="MenuChoice" TargetType="MenuItem">
-   <Border x:Name="ChoiceRow" CornerRadius="4" MinHeight="34" Background="Transparent" Margin="3,1">
+   <Border x:Name="ChoiceRow" CornerRadius="4" MinHeight="34.5" Background="Transparent" Margin="4,4">
     <Grid>
      <Border x:Name="Indicator" Width="3" Height="16" CornerRadius="2" Margin="1,0,0,0"
              HorizontalAlignment="Left" Background="{DynamicResource Accent}" Visibility="Collapsed"/>
@@ -181,7 +206,7 @@
         <StackPanel Orientation="Horizontal" Height="28">
          <Button x:Name="OpenButton" Foreground="Black" Width="97" Padding="0" Click="Open" ToolTip="打开文件 (Ctrl+O)">
           <StackPanel Orientation="Horizontal">
-           <TextBlock FontFamily="{StaticResource Icons}" Text="&#xED25;" FontSize="13" Margin="0,0,8,0" VerticalAlignment="Center"/>
+           <TextBlock FontFamily="{StaticResource Icons}" Text="&#xE838;" FontSize="13" Margin="0,0,8,0" VerticalAlignment="Center"/>
            <TextBlock Text="打开文件"/>
           </StackPanel>
          </Button>
@@ -197,7 +222,7 @@
     </ScrollViewer>
    </Grid>
   </Grid>
-  <Grid Grid.Row="2" x:Name="Stage" Background="Black" Visibility="Hidden" MouseLeftButtonDown="StageClick">
+  <Grid Grid.Row="2" x:Name="Stage" Background="Black" Visibility="Hidden" MouseLeftButtonDown="StageClick" ContextMenuOpening="StageMenu">
    <StackPanel x:Name="AudioArt" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="32,0">
     <Grid>
      <Image Source="Assets/Mark.png" Width="96" Height="96" HorizontalAlignment="Center"/>
@@ -209,7 +234,7 @@
   </Grid>
   <!-- Keep mpv's render target fixed behind the bars. HwndHost clips the native
        child at the two animated edges, independently of its client size. -->
-  <Grid x:Name="Video" Grid.RowSpan="4" Visibility="Hidden" Background="Black" MouseLeftButtonDown="StageClick"/>
+  <Grid x:Name="Video" Grid.RowSpan="4" Visibility="Hidden" Background="Black" MouseLeftButtonDown="StageClick" ContextMenuOpening="StageMenu"/>
   <Grid x:Name="HeaderPanel" Height="36" Background="Transparent">
    <Grid.RenderTransform><TranslateTransform x:Name="HeaderShift"/></Grid.RenderTransform>
    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
@@ -246,7 +271,7 @@
      </Button>
      <StackPanel x:Name="CenterKeys" Orientation="Horizontal" HorizontalAlignment="Center">
       <Button x:Name="Shuffle" Style="{StaticResource Tool}" Click="ShuffleClick" ToolTip="随机播放" IsEnabled="False">
-       <Grid><TextBlock FontFamily="{StaticResource Icons}" Text="&#xE8B1;"/><Line x:Name="OffSlash" X1="1" X2="16" Y1="1" Y2="16" Stroke="{DynamicResource Ink}" StrokeThickness="1.3"/></Grid>
+       <Path x:Name="ShuffleIcon" Stretch="Uniform" Width="16" Height="16" Fill="{Binding Foreground, ElementName=Shuffle}" UseLayoutRounding="False"/>
       </Button>
       <Button x:Name="Prev" Style="{StaticResource Tool}" Click="Previous" ToolTip="上一项" IsEnabled="False"/>
       <Button x:Name="SkipBack" Style="{StaticResource Tool}" Click="Backward" ToolTip="后退 10 秒" Visibility="Collapsed"/>
@@ -260,7 +285,7 @@
       </Button>
       <Button x:Name="SkipForward" Style="{StaticResource Tool}" Click="Forward" ToolTip="快进 30 秒" Visibility="Collapsed"/>
       <Button x:Name="Next" Style="{StaticResource Tool}" Click="Following" ToolTip="下一项" IsEnabled="False"/>
-      <Button x:Name="Repeat" Style="{StaticResource Glyph}" Content="&#xF5E7;" Click="RepeatClick" ToolTip="循环播放已关闭"/>
+      <Button x:Name="Repeat" Style="{StaticResource Tool}" Click="RepeatClick" ToolTip="循环播放已关闭"/>
      </StackPanel>
      <StackPanel x:Name="RightKeys" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
       <Button x:Name="Sub" AutomationProperties.AutomationId="TransportCaptions" Style="{StaticResource TransportGlyph}" Click="Captions" ToolTip="语言和字幕 (Ctrl+L)" AutomationProperties.Name="语言和字幕" Visibility="Collapsed"/>
@@ -270,7 +295,7 @@
       <Button x:Name="Options" AutomationProperties.AutomationId="TransportMore" Style="{StaticResource TransportGlyph}" Click="More" ToolTip="更多选项" AutomationProperties.Name="更多选项"/>
      </StackPanel>
     </Grid>
-    <Popup x:Name="Sound" PlacementTarget="{Binding ElementName=Mute}" Placement="Custom" StaysOpen="False" AllowsTransparency="True">
+    <Popup x:Name="Sound" PopupAnimation="{DynamicResource {x:Static SystemParameters.ComboBoxPopupAnimationKey}}" PlacementTarget="{Binding ElementName=Mute}" Placement="Custom" StaysOpen="False" AllowsTransparency="True">
      <Border Background="{DynamicResource PopupBody}" CornerRadius="8" Padding="9" BorderThickness="1" BorderBrush="#30888888" UseLayoutRounding="True">
       <Grid>
        <Grid.ColumnDefinitions>

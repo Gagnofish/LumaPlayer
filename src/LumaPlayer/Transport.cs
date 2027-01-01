@@ -26,7 +26,12 @@ internal sealed partial class PlayerWindow
     private readonly FontIcon _miniIcon = Icon("\uEE49");
     private readonly FontIcon _repeatIcon = Icon("\uF5E7");
     private readonly FontIcon _shuffleIcon = Icon("\uE8B1");
+    private readonly FrameworkElement _shuffleOff = TransportIcon(FluentPaths.ShuffleOff, "\uE8B1", 16, 16);
     private readonly Border _playCore = new() { Width = 42, Height = 42, CornerRadius = new(21) };
+    private readonly Border _playFeedback = new()
+    {
+        Width = 42, Height = 42, CornerRadius = new(21), IsHitTestVisible = false, Background = Clear
+    };
     private readonly Border _ring = new() { Width = 50, Height = 50, CornerRadius = new(25) };
     private readonly LinearGradientBrush _gradient = new()
     {
@@ -82,15 +87,35 @@ internal sealed partial class PlayerWindow
     private void UpdateTransportInk()
     {
         bool dark = _playingView || _root.ActualTheme == ElementTheme.Dark;
-        void Paint(object element, bool enabled)
+        // The custom paths do not inherit the button template's foreground.
+        // Match WinUI's primary, secondary (pressed), and disabled text brushes.
+        var normal = Brush(dark ? 0xFFFFFFFF : 0xE4000000);
+        var pressed = Brush(dark ? 0xC5FFFFFF : 0x9E000000);
+        var disabled = Brush(dark ? 0x5DFFFFFFu : 0x5C000000u);
+        void Paint(object element, Button button)
         {
             if (element is Microsoft.UI.Xaml.Shapes.Path shape)
-                shape.Fill = Brush(dark ? (enabled ? 0xFFFFFFFF : 0x5DFFFFFF) : (enabled ? 0xE4000000 : 0x5C000000));
+                shape.Fill = !button.IsEnabled ? disabled : button.IsPressed ? pressed : normal;
         }
-        Paint(_playIcon, _play.IsEnabled);
-        Paint(_pauseIcon, _play.IsEnabled);
+        Paint(_playIcon, _play);
+        Paint(_pauseIcon, _play);
+        Paint(_shuffleOff, _shuffle);
         foreach (var button in new[] { _previous, _next, _backTen, _forwardThirty, _caption })
-            Paint(button.Content, button.IsEnabled);
+            Paint(button.Content, button);
+        UpdatePlayFeedback();
+    }
+
+    private void UpdatePlayFeedback()
+    {
+        // The opaque ring covers the Button's hover surface. Put the same
+        // subtle feedback inside it without scaling the ring or its hit area.
+        bool dark = _playingView || _root.ActualTheme == ElementTheme.Dark;
+        if (_accessibility.AnimationsEnabled)
+            _playFeedback.BackgroundTransition ??= new BrushTransition { Duration = TimeSpan.FromMilliseconds(83) };
+        else _playFeedback.BackgroundTransition = null;
+        _playFeedback.Background = !_play.IsEnabled ? Clear
+            : _play.IsPressed ? Brush(dark ? 0x0AFFFFFFu : 0x06000000u)
+            : _play.IsPointerOver ? Brush(dark ? 0x0FFFFFFFu : 0x09000000u) : Clear;
     }
 
     private void SetupTransport()
@@ -127,16 +152,18 @@ internal sealed partial class PlayerWindow
         _nowButton.Margin = new(0, 0, 16, 0);
         actions.Place(_nowButton);
 
-        _shuffle = ButtonOf(_shuffleIcon, "随机播放", Shuffle);
+        _shuffleIcon.Foreground = Accent;
+        _shuffle = ButtonOf(_shuffleOff, "随机播放", Shuffle);
         _previous = ButtonOf(TransportIcon(FluentPaths.Previous, "\uE892"), "上一个", () => Advance(-1));
         _next = ButtonOf(TransportIcon(FluentPaths.Next, "\uE893"), "下一个", () => Advance(1));
         _backTen = ButtonOf(TransportIcon(FluentPaths.Back10, "\uED3C"), "后退 10 秒", () => Jump(-10));
         _forwardThirty = ButtonOf(TransportIcon(FluentPaths.Forward30, "\uED3D"), "快进 30 秒", () => Jump(30));
         _repeat = ButtonOf(_repeatIcon, "重复播放已关闭", CycleRepeat);
         _playCore.Child = _playIcon;
-        _ring.Child = _playCore;
+        _ring.Child = new Grid { Children = { _playCore, _playFeedback } };
         _play = ButtonOf(_ring, "播放  空格", PlayPause, 50, 50);
         _play.CornerRadius = new(25);
+        _play.RegisterPropertyChangedCallback(ButtonBase.IsPointerOverProperty, (_, _) => UpdatePlayFeedback());
         _center = Row(8, _shuffle, _previous, _backTen, _play, _forwardThirty, _next, _repeat);
         _center.Margin = new(-10, 0, 0, 0);
         actions.Place(_center, 1);
@@ -153,13 +180,21 @@ internal sealed partial class PlayerWindow
         foreach (var control in _right.Children.Concat(_center.Children).OfType<Button>())
         {
             if (control != _play) control.Width = control.Height = 36;
+            control.HorizontalContentAlignment = H.Center;
+            control.VerticalContentAlignment = V.Center;
             control.IsEnabledChanged += (_, _) => UpdateTransportInk();
         }
-        foreach (var button in _right.Children.OfType<Button>())
-        {
-            button.HorizontalContentAlignment = H.Center;
-            button.VerticalContentAlignment = V.Center;
-        }
+        foreach (var button in new[] { _play, _shuffle, _previous, _next, _backTen, _forwardThirty, _caption })
+            button.RegisterPropertyChangedCallback(ButtonBase.IsPressedProperty, (_, _) => UpdateTransportInk());
+        AutomationProperties.SetAcceleratorKey(_shuffle, "Ctrl+H");
+        AutomationProperties.SetAcceleratorKey(_previous, "Ctrl+B");
+        AutomationProperties.SetAcceleratorKey(_next, "Ctrl+F");
+        AutomationProperties.SetAcceleratorKey(_backTen, "Ctrl+向左键");
+        AutomationProperties.SetAcceleratorKey(_forwardThirty, "Ctrl+向右键");
+        AutomationProperties.SetAcceleratorKey(_repeat, "Ctrl+T");
+        AutomationProperties.SetAcceleratorKey(_play, "Ctrl+P");
+        AutomationProperties.SetAcceleratorKey(_caption, "Ctrl+L");
+        AutomationProperties.SetAcceleratorKey(_compact, "Ctrl+M");
         AutomationProperties.SetAutomationId(_caption, "TransportCaptions");
         AutomationProperties.SetAutomationId(_screen, "TransportFullscreen");
         AutomationProperties.SetAutomationId(_compact, "TransportMini");
@@ -212,6 +247,7 @@ internal sealed partial class PlayerWindow
         flyout.ShouldConstrainToRootBounds = false;
         button.Flyout = flyout;
         _flyouts[button] = false;
+        flyout.Opening += (_, _) => RevealControls();
         flyout.Opened += (_, _) => _flyouts[button] = true;
         flyout.Closed += (_, _) => { _flyouts[button] = false; RevealControls(); };
     }
@@ -235,9 +271,11 @@ internal sealed partial class PlayerWindow
         _screen.Visibility = VisibleIf(width >= 580);
         _compact.Visibility = VisibleIf(_mini || width >= 680);
         _right.Spacing = _center.Spacing = width < 740 ? 2 : 8;
-        _compact.IsEnabled = _screen.IsEnabled = active;
+        _compact.IsEnabled = active || _mini;
+        _screen.IsEnabled = active || _full;
         _play.IsEnabled = active ? _player?.Loaded == true : _files.Length > 0;
-        _shuffle.IsEnabled = _files.Length > 1;
+        _shuffle.IsEnabled = _files.Length > 0;
+        if (_random) _shuffle.Content = _shuffle.IsEnabled ? _shuffleIcon : _shuffleOff;
         _back.IsEnabled = _playingView || _trail.Count > 0 || _selected != PanelKind.None;
     }
 
@@ -295,7 +333,7 @@ internal sealed partial class PlayerWindow
                     {
                         var fade = new DoubleAnimation
                         {
-                            From = .25, To = 1, Duration = TimeSpan.FromMilliseconds(100),
+                            From = .25, To = 1, Duration = TimeSpan.FromMilliseconds(83),
                             FillBehavior = FillBehavior.Stop
                         };
                         Storyboard.SetTarget(fade, glyph);
@@ -319,7 +357,7 @@ internal sealed partial class PlayerWindow
     private void Shuffle()
     {
         _random = !_random;
-        _shuffleIcon.Foreground = _random ? Accent : null;
+        _shuffle.Content = _random ? _shuffleIcon : _shuffleOff;
         Label(_shuffle, _random ? "关闭随机播放" : "随机播放");
         ShuffleRemaining();
     }
@@ -338,7 +376,8 @@ internal sealed partial class PlayerWindow
     {
         _loop = (_loop + 1) % 3;
         _repeatIcon.Glyph = _loop switch { 1 => "\uE8EE", 2 => "\uE8ED", _ => "\uF5E7" };
-        _repeatIcon.Foreground = _loop == 0 ? null : Accent;
+        if (_loop == 0) _repeatIcon.ClearValue(IconElement.ForegroundProperty);
+        else _repeatIcon.Foreground = Accent;
         Label(_repeat, _loop switch { 1 => "重复播放全部", 2 => "重复播放单个", _ => "重复播放已关闭" });
     }
 
@@ -394,7 +433,7 @@ internal sealed partial class PlayerWindow
 
     private void ToggleFullScreen()
     {
-        if (CurrentFile != null) SetFullScreen(!_full);
+        if (CurrentFile != null || _full) SetFullScreen(!_full);
     }
 
     private void SetFullScreen(bool enabled)
@@ -466,7 +505,9 @@ internal sealed partial class PlayerWindow
 
     private void RenderChrome(object? sender, object args)
     {
-        _motion.Tick(Environment.TickCount64);
+        long now = Environment.TickCount64;
+        if (_accessibility.AnimationsEnabled) _motion.Tick(now);
+        else _motion.Target(_motion.Visible, now, animate: false);
         DrawChrome();
     }
 
@@ -501,7 +542,7 @@ internal sealed partial class PlayerWindow
         if (!_playingView) return;
         // Native video and system caption buttons may consume pointer messages
         // before the XAML root receives them.
-        if (GetCursorPos(out var point) && _cursor != point)
+        if (!StartupLog.Diagnostic && GetCursorPos(out var point) && _cursor != point)
         {
             _cursor = point;
             var origin = AppWindow.Position;

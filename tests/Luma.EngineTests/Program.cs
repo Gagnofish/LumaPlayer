@@ -77,6 +77,20 @@ try
         player.Tracks.Any(t => t.Type == "audio" && t.Codec == "flac" && Language(t) == "zh") &&
         player.Tracks.Any(t => t.Type == "audio" && t.Codec == "aac" && t.Title == "原声") &&
         player.Tracks.Any(t => t.Type == "sub" && !t.External));
+    var same = new MediaTrack(2, "sub", "简体中文", "zh-CN", "subrip", true);
+    var other = same with { Id = 3, External = false };
+    Expect("track language and tooltip", () =>
+        TrackDisplay.Name(same, [same]) == "简体中文" &&
+        TrackDisplay.Name(same with { Title = "", Language = "chi" }, []) == "中文" &&
+        TrackDisplay.Name(same with { Title = "", Language = "und" }, []) == "轨道 2" &&
+        TrackDisplay.Details(same).Contains("SUBRIP") && TrackDisplay.Details(same).Contains("外挂"));
+    Expect("same-name tracks disambiguated only within their group", () =>
+        TrackDisplay.Name(same, [same, other]) != TrackDisplay.Name(other, [same, other]) &&
+        TrackDisplay.Name(same, [same, other with { Type = "audio" }]) == "简体中文");
+    Expect("all equalizer presets fit the nine available bands", () =>
+        PlaybackPresets.Equalizer[0].Gains.All(g => g == 0) &&
+        PlaybackPresets.Equalizer.All(item => item.Gains.Length == MpvPlayer.EqualizerBands.Count &&
+            item.Gains.All(g => g >= -12 && g <= 12)));
     Expect("enumerate default audio output", () =>
         player.AudioDevice == "auto" && player.AudioDevices.Any(device => device.Name == "auto"));
     player.TogglePause();

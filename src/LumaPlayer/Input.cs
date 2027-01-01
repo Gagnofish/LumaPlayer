@@ -89,8 +89,18 @@ internal sealed partial class PlayerWindow
             if (_selected != PanelKind.None) OpenPanel(PanelKind.None);
             else if (_full) SetFullScreen(false);
             else if (_mini) MiniMode();
+            else if (!_playingView && _librarySelection.Count > 0)
+            {
+                _librarySelection.Clear();
+                RenderSelection();
+            }
         });
+        AddKey(VirtualKey.F, () => Navigate(Location.Home), ctrl: true, shift: true);
+        AddKey(VirtualKey.R, () => Navigate(Location.Music), ctrl: true);
+        AddKey(VirtualKey.D, () => Navigate(Location.Videos), ctrl: true);
         AddKey(VirtualKey.Q, () => Navigate(Location.Queue), ctrl: true);
+        AddKey(VirtualKey.Y, () => Navigate(Location.Playlists), ctrl: true);
+        AddKey(VirtualKey.G, () => Navigate(Location.Settings), ctrl: true);
         void Control(VirtualKey key, Action action, bool shift = false) =>
             AddKey(key, action, ctrl: true, inPlayback: true, shift: shift);
         Control(VirtualKey.I, CurrentProperties);
@@ -114,8 +124,8 @@ internal sealed partial class PlayerWindow
         AddKey(VirtualKey.F, ToggleFullScreen, inPlayback: true);
         AddKey(VirtualKey.M, Mute, inPlayback: true);
         AddKey(VirtualKey.Number0, Mute, ctrl: true);
-        AddKey(VirtualKey.S, () => Toggle(PanelKind.Subs), inPlayback: true);
-        AddKey(VirtualKey.A, () => Toggle(PanelKind.Audio), inPlayback: true);
+        AddKey(VirtualKey.S, () => ShowTracks(audio: false), inPlayback: true);
+        AddKey(VirtualKey.A, () => ShowTracks(audio: true), inPlayback: true);
         AddKey(VirtualKey.Left, () => Jump(-10), inPlayback: true);
         AddKey(VirtualKey.Right, () => Jump(10), inPlayback: true);
         AddKey(VirtualKey.Up, () => SetVolume(_volume.Value + 5), inPlayback: true);
@@ -132,7 +142,9 @@ internal sealed partial class PlayerWindow
         accelerator.Invoked += (_, args) =>
         {
             if (_closing || _picking || _installing || (inPlayback && CurrentFile == null)) return;
-            if (FocusManager.GetFocusedElement(_root.XamlRoot) is TextBox or AutoSuggestBox && (inPlayback || !ctrl)) return;
+            var focused = FocusManager.GetFocusedElement(_root.XamlRoot);
+            if (focused is TextBox or AutoSuggestBox or NumberBox && (inPlayback || !ctrl || key == VirtualKey.Y)) return;
+            if (!ctrl && !alt && (_otherFlyouts > 0 || _flyouts.ContainsValue(true))) return;
             args.Handled = true;
             action();
         };

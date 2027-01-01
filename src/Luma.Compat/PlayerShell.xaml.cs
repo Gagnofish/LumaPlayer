@@ -162,12 +162,14 @@ public partial class PlayerShell : Window
     }
 
     private void Open(object sender, RoutedEventArgs e) => Pick(false);
-    private void Pick(bool subtitles)
+    private void Pick(bool subtitles, bool append = false)
     {
         if (_busy) return;
         var dialog = new OpenFileDialog { Multiselect = true, Filter = subtitles
             ? $"字幕文件|{string.Join(';', Subtypes.Select(ext => "*" + ext))}" : "媒体文件|*.*" };
-        if (dialog.ShowDialog(this) == true) Accept(dialog.FileNames);
+        if (dialog.ShowDialog(this) != true) return;
+        if (append) Append(dialog.FileNames);
+        else Accept(dialog.FileNames);
     }
 
     private void DropFiles(object sender, DragEventArgs e)
@@ -335,7 +337,7 @@ public partial class PlayerShell : Window
             RenderPage();
         }
         Reveal();
-        Enter(playing ? Lower : Page);
+        Enter(playing ? Lower : Page, back: !playing);
         Keyboard.ClearFocus();
     }
 
@@ -374,8 +376,8 @@ public partial class PlayerShell : Window
         if (_full) ToggleFull();
         else if (_mini) ToggleMini();
         else if (_playing) { Save(); SetView(false); }
-        else if (_playlist != null) Navigate("播放列表");
-        else Navigate("主页");
+        else if (_playlist != null) Navigate("播放列表", back: true);
+        else Navigate("主页", back: true);
     }
 
     private static string Time(double seconds) =>
@@ -384,6 +386,9 @@ public partial class PlayerShell : Window
     private readonly Geometry _playShape = Geometry.Parse(FluentPaths.Play);
     private readonly Geometry _pauseShape = Geometry.Parse(FluentPaths.Pause);
     private bool _paused;
+
+    private readonly Geometry _shuffleOff = Geometry.Parse(FluentPaths.ShuffleOff);
+    private Geometry? _shuffleOn;
 
     private void SetupTransportIcons()
     {
@@ -397,6 +402,9 @@ public partial class PlayerShell : Window
             path.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Ink");
             return path;
         }
+        ShuffleIcon.Data = _shuffleOff;
+        _shuffleOn = IconGeometry("\uE8B1");
+        SetTransportGlyph(Repeat, "\uF5E7");
         Prev.Content = Symbol(FluentPaths.Previous);
         Next.Content = Symbol(FluentPaths.Next);
         SkipBack.Content = Symbol(FluentPaths.Back10);
@@ -414,21 +422,35 @@ public partial class PlayerShell : Window
     private void SetTransportGlyph(Button button, string glyph)
     {
         if (button.Content is System.Windows.Shapes.Path existing && glyph == existing.Tag as string) return;
+        var icon = CenteredGlyph(glyph);
+        if (icon is System.Windows.Shapes.Path path)
+            path.SetBinding(System.Windows.Shapes.Shape.FillProperty,
+                new System.Windows.Data.Binding("Foreground") { Source = button });
+        button.Content = icon;
+    }
+
+    private Geometry IconGeometry(string glyph)
+    {
+        if (glyph == "\uEA37")
+            return Geometry.Parse("M0 1L5.4 4L0 7Z M6 3.5H16V4.5H6Z M0 8H16V9.2H0Z M0 12.6H16V13.8H0Z");
         var typeface = new Typeface((FontFamily)Resources["Icons"], FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
-        var ink = new FormattedText(glyph, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-            typeface, 16, Brushes.White, VisualTreeHelper.GetDpi(button).PixelsPerDip).BuildGeometry(new Point());
+        return new FormattedText(glyph, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+            typeface, 16, Brushes.White, VisualTreeHelper.GetDpi(this).PixelsPerDip).BuildGeometry(new Point());
+    }
+
+    private FrameworkElement CenteredGlyph(string glyph)
+    {
+        var ink = IconGeometry(glyph);
         if (ink.Bounds.IsEmpty)
-        {
-            button.Content = new TextBlock { Text = glyph, FontFamily = typeface.FontFamily };
-            return;
-        }
+            return new TextBlock { Text = glyph, FontFamily = (FontFamily)Resources["Icons"], Tag = glyph };
         var shape = new System.Windows.Shapes.Path
         {
             Data = ink, Width = ink.Bounds.Width, Height = ink.Bounds.Height, Stretch = Stretch.Fill, Tag = glyph,
-            UseLayoutRounding = false, IsHitTestVisible = false
+            UseLayoutRounding = false, IsHitTestVisible = false,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
         };
         shape.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Ink");
-        button.Content = shape;
+        return shape;
     }
 
     private void SetPlayIcon(bool paused)
@@ -488,7 +510,7 @@ public partial class PlayerShell : Window
         finally { _updating = false; }
         if (!_playing) return;
         if (!video || p.Paused || p.Ended || _busy || _openMenu?.IsOpen == true ||
-            Controls.IsMouseOver || HeaderPanel.IsMouseOver || Messages.IsMouseOver || Sound.IsOpen ||
+            Controls.IsMouseOver || HeaderPanel.IsMouseOver || Messages.IsMouseOver || Sound.IsOpen || _adjustments?.IsOpen == true ||
             Controls.IsMouseCaptureWithin)
         {
             Reveal();
@@ -536,6 +558,7 @@ public partial class PlayerShell : Window
         e.Cancel = true;
         if (_close.IsCancellationRequested) return;
         _close.Cancel();
+        if (_adjustments != null) _adjustments.IsOpen = false;
         _thumbnails.Cancel();
         _clock.Stop();
         IsEnabled = false;

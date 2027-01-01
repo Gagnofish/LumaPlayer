@@ -12,7 +12,7 @@ internal sealed partial class PlayerWindow : Window
     private readonly Grid _main = Columns(0, -1);
     private readonly Grid _titleBar = Columns(48, -1, 0, 138);
     private readonly TextBlock _title = Text(AppName, 12);
-    private readonly Grid _stage = new() { Background = Brush(0xFF000000), Visibility = Collapsed };
+    private readonly Grid _stage = new() { Background = Brush(0xFF000000), Visibility = Collapsed, RequestedTheme = ElementTheme.Dark };
     private readonly Grid _transport = new();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(80) };
     private readonly InfoBar _notice = new() { Margin = new(12, 0, 12, 0) };
@@ -303,7 +303,7 @@ internal sealed partial class PlayerWindow : Window
             else if (_player?.Loaded == true)
             {
                 foreach (var file in subs) _player.AddSubtitle(file);
-                OpenPanel(PanelKind.Subs);
+                RevealControls();
             }
             else Notify("请先打开视频，再添加字幕。", true);
             return;

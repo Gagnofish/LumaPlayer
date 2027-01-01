@@ -65,10 +65,12 @@ internal sealed partial class PlayerWindow
                 MenuFlyoutItem command => command.Text, MenuFlyoutSubItem sub => sub.Text, _ => "-"
             })));
             StartupLog.Mark("PASS volume test");
+            if (video && Environment.GetEnvironmentVariable("LUMAPLAYER_CHECK_MENUS") == "1")
+                await CheckPlaybackMenusAsync();
         }
         catch (Exception error)
         {
-            StartupLog.Mark("FAIL volume test " + error.Message);
+            StartupLog.Mark("FAIL controls test " + error.Message);
             Environment.ExitCode = 1;
         }
         finally { if (!_closing) Close(); }

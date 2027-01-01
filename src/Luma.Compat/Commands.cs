@@ -26,7 +26,7 @@ public partial class PlayerShell
         _shuffle = !_shuffle;
         _played.Clear();
         _randomOrder.Clear();
-        OffSlash.Visibility = _shuffle ? Collapsed : Visible;
+        ShuffleIcon.Data = _shuffle ? _shuffleOn : _shuffleOff;
         Shuffle.SetResourceReference(ForegroundProperty, _shuffle ? "Accent" : "Ink");
         UpdateKeys();
     }
@@ -34,7 +34,7 @@ public partial class PlayerShell
     private void RepeatClick(object s, RoutedEventArgs e)
     {
         _repeat = (_repeat + 1) % 3;
-        Repeat.Content = _repeat switch { 0 => "\uF5E7", 1 => "\uE8EE", _ => "\uE8ED" };
+        SetTransportGlyph(Repeat, _repeat switch { 0 => "\uF5E7", 1 => "\uE8EE", _ => "\uE8ED" });
         Repeat.ToolTip = _repeat switch { 0 => "循环播放已关闭", 1 => "全部循环", _ => "单曲循环" };
         Repeat.SetResourceReference(ForegroundProperty, _repeat > 0 ? "Accent" : "Ink");
         UpdateKeys();
@@ -155,6 +155,13 @@ public partial class PlayerShell
 
     private void Keys(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && (_adjustments?.IsOpen == true || Sound.IsOpen))
+        {
+            if (_adjustments != null) _adjustments.IsOpen = false;
+            Sound.IsOpen = false;
+            e.Handled = true;
+            return;
+        }
         if (e.Key == Key.Escape && (Back.IsEnabled || _full || _mini))
         {
             GoBack(sender, e);
@@ -167,16 +174,28 @@ public partial class PlayerShell
             e.Handled = true;
             return;
         }
-        if (e.Key == Key.O && Keyboard.Modifiers == ModifierKeys.Control)
+        const ModifierKeys ctrlShift = ModifierKeys.Control | ModifierKeys.Shift;
+        Action? command = (Keyboard.Modifiers, e.Key) switch
+        {
+            (ctrlShift, Key.F) => () => Navigate("主页"),
+            (ModifierKeys.Control, Key.R) => () => Navigate("音乐库"),
+            (ModifierKeys.Control, Key.D) => () => Navigate("视频库"),
+            (ModifierKeys.Control, Key.Y) => () => Navigate("播放列表"),
+            (ModifierKeys.Control, Key.G) => () => Navigate("设置"),
+            (ctrlShift, Key.O) => () => OpenFolder(),
+            (ctrlShift, Key.I) => () => Pick(false, append: true),
+            (ctrlShift, Key.D) => () => OpenFolder(append: true),
+            (ctrlShift, Key.U) => () => OpenUrl(append: true),
+            (ModifierKeys.Control, Key.O) => () => Pick(false),
+            (ModifierKeys.Control, Key.U) => () => OpenUrl(),
+            (ModifierKeys.Control, Key.L) when _mpv?.Loaded != true => () => Navigate("播放队列"),
+            (ModifierKeys.Control, Key.Q) => () => Navigate("播放队列"),
+            _ => null
+        };
+        if (command != null)
         {
             e.Handled = true;
-            Pick(false);
-            return;
-        }
-        if (e.Key == Key.L && Keyboard.Modifiers == ModifierKeys.Control && _mpv?.Loaded != true)
-        {
-            e.Handled = true;
-            Navigate("播放队列");
+            command();
             return;
         }
         if (Keyboard.FocusedElement is TextBox || _index < 0) return;
@@ -187,7 +206,14 @@ public partial class PlayerShell
             {
                 switch (e.Key)
                 {
-                    case Key.I: Properties(player); break;
+                    case Key.I: CurrentProperties(player); break;
+                    case Key.K: CastToDevice(); break;
+                    case Key.M: ToggleMini(); break;
+                    case Key.H: ShuffleClick(this, e); break;
+                    case Key.T: RepeatClick(this, e); break;
+                    case Key.B: Previous(this, e); break;
+                    case Key.F: Advance(); break;
+                    case Key.P: PlayClick(this, e); break;
                     case Key.L: Captions(Sub.IsVisible ? Sub : Options, e); break;
                     case Key.Left: Backward(this, e); break;
                     case Key.Right: Forward(this, e); break;
@@ -209,6 +235,7 @@ public partial class PlayerShell
                 return;
             }
         }
+        if (Keyboard.Modifiers != ModifierKeys.None) return;
         switch (e.Key)
         {
             case Key.Space or Key.MediaPlayPause: _mpv?.TogglePause(); break;
@@ -221,7 +248,21 @@ public partial class PlayerShell
             case Key.Down: Volume.Value -= 5; break;
             case Key.F11 or Key.F: ToggleFull(); break;
             case Key.M: MuteClick(this, e); break;
-            case Key.S or Key.A: Captions(Sub.IsVisible ? Sub : Options, e); break;
+            case Key.S or Key.A when _mpv is { Loaded: true } current:
+                var menu = NewMenu();
+                if (e.Key == Key.A)
+                {
+                    AddAudio(menu, current);
+                    menu.Items.Add(new Separator());
+                    AudioDevices(Add(menu, "音频输出设备"), current);
+                }
+                else
+                {
+                    AddSubtitles(menu, current);
+                    Add(menu, "字幕同步", () => SubtitleSync(current));
+                }
+                Popup(Sub.IsVisible ? Sub : Options, menu);
+                break;
             default: return;
         }
         e.Handled = true;
@@ -242,7 +283,12 @@ public partial class PlayerShell
             FontFamily = FontFamily, FontSize = 14, Language = Language,
             FontWeight = FontWeights.Normal
         };
-        menu.Opened += (_, _) => _openMenu = menu;
+        menu.Resources["Ink"] = Resources["Ink"];
+        menu.Opened += (_, _) =>
+        {
+            _openMenu = menu;
+            if (_playing) Reveal();
+        };
         menu.Closed += (_, _) =>
         {
             if (_openMenu != menu) return;
@@ -261,12 +307,9 @@ public partial class PlayerShell
             Header = label.Replace("_", "__"), InputGestureText = key,
             FontFamily = FontFamily, FontSize = 14, Language = Language
         };
-        if (icon.Length > 0)
-            entry.Icon = new TextBlock
-            {
-                FontFamily = (System.Windows.Media.FontFamily)Resources["Icons"],
-                FontSize = 16, Text = icon
-            };
+        if (icon.Length > 0) entry.Icon = CenteredGlyph(icon);
+        if (key.Length > 0) AutomationProperties.SetAcceleratorKey(entry, key);
+        AutomationProperties.SetName(entry, label);
         if (click != null) entry.Click += (_, _) => click();
         parent.Items.Add(entry);
         return entry;
@@ -289,19 +332,31 @@ public partial class PlayerShell
     {
         if (_playing) Reveal();
         menu.PlacementTarget = (UIElement)sender;
-        menu.Placement = PlacementMode.Top;
-        if (sender == Sub)
+        menu.Placement = PlacementMode.Custom;
+        menu.CustomPopupPlacementCallback = (size, target, _) =>
         {
-            menu.Placement = PlacementMode.Custom;
-            menu.CustomPopupPlacementCallback = (size, target, _) =>
-                [new(new Point((target.Width - size.Width) / 2, -size.Height - 4), PopupPrimaryAxis.Horizontal)];
-        }
+            double x = (target.Width - size.Width) / (sender == Sub ? 2 : 1);
+            return [new(new Point(x, -size.Height - 4), PopupPrimaryAxis.Horizontal),
+                    new(new Point(x, target.Height + 4), PopupPrimaryAxis.Horizontal)];
+        };
         menu.IsOpen = true;
     }
 
-    private static string TrackName(MediaTrack t) => string.Join("  ·  ",
-        new[] { t.Title.Length == 0 ? $"轨道 {t.Id}" : t.Title, t.Language, t.Codec.ToUpperInvariant(), t.External ? "外挂" : "" }
-            .Where(s => s.Length > 0));
+    private void AddTrack(ItemsControl parent, MediaTrack track, bool selected, Action click)
+    {
+        string name = TrackDisplay.Name(track, _mpv?.Tracks ?? [track]);
+        var option = Choice(parent, name, click, selected);
+        option.ToolTip = TrackDisplay.Details(track);
+        AutomationProperties.SetHelpText(option, TrackDisplay.Details(track));
+        AutomationProperties.SetName(option, (track.Type == "audio" ? "音频: " : "字幕: ") + name);
+    }
+
+    private void TrackHeader(ItemsControl parent, string title)
+    {
+        var header = Add(parent, title);
+        header.Template = (ControlTemplate)Resources["MenuHeading"];
+        header.IsEnabled = header.Focusable = false;
+    }
 
     private void Captions(object sender, RoutedEventArgs e)
     {
@@ -317,13 +372,21 @@ public partial class PlayerShell
 
     private void AddTracks(ItemsControl parent, MpvPlayer? p)
     {
-        Choice(parent, "字幕", null).FontSize = 12;
-        Choice(parent, "关", () => p?.SetSubtitleTrack(null), p?.SubtitleTrackId == null);
+        AddSubtitles(parent, p);
+        AddAudio(parent, p);
+    }
+
+    private void AddSubtitles(ItemsControl parent, MpvPlayer? p)
+    {
+        TrackHeader(parent, "字幕");
+        var off = Choice(parent, "关", () => p?.SetSubtitleTrack(null), p?.SubtitleTrackId == null);
+        AutomationProperties.SetName(off, "字幕: 关");
         if (p != null)
             foreach (var t in p.Tracks.Where(t => t.Type == "sub"))
-                Choice(parent, TrackName(t), () => p.SetSubtitleTrack(t.Id), p.SubtitleTrackId == t.Id);
-        Choice(parent, "选择字幕文件", () => Pick(true));
+                AddTrack(parent, t, p.SubtitleTrackId == t.Id, () => p.SetSubtitleTrack(t.Id));
+        AutomationProperties.SetName(Add(parent, "选择字幕文件", () => Pick(true)), "字幕: 选择字幕文件");
         var styles = Add(parent, "字幕样式");
+        AutomationProperties.SetName(styles, "字幕: 字幕样式");
         for (var i = 0; i < CaptionStyles.Length; ++i)
         {
             var index = i;
@@ -333,45 +396,58 @@ public partial class PlayerShell
                 p?.SetSubtitleStyle(index);
             }, _subtitleStyle == i);
         }
-        styles.Items.Add(new Separator());
         Add(styles, "字幕设置", () =>
         {
             try { Process.Start(new ProcessStartInfo("ms-settings:easeofaccess-closedcaptioning") { UseShellExecute = true }); }
             catch (Exception) { ShowMessage("无法打开 Windows 字幕设置。"); }
         });
-        Choice(parent, "音频", null).FontSize = 12;
+    }
+
+    private void AddAudio(ItemsControl parent, MpvPlayer? p)
+    {
+        TrackHeader(parent, "音频");
         if (p != null && p.Tracks.Any(t => t.Type == "audio"))
         {
             foreach (var t in p.Tracks.Where(t => t.Type == "audio"))
-                Choice(parent, TrackName(t), () => p.SetAudioTrack(t.Id), p.AudioTrackId == t.Id);
+                AddTrack(parent, t, p.AudioTrackId == t.Id, () => p.SetAudioTrack(t.Id));
         }
-        else Choice(parent, "无可用音频", null);
+        else AutomationProperties.SetName(Choice(parent, "无可用音频", null), "音频: 无可用音频");
+    }
+
+    private void AudioDevices(ItemsControl devices, MpvPlayer p)
+    {
+        Choice(devices, "系统默认设备", () => p.SetAudioDevice("auto"), p.AudioDevice == "auto");
+        foreach (var device in p.AudioDevices.Where(d => d.Name != "auto"))
+        {
+            string name = device.Description.Length > 0 ? device.Description : device.Name;
+            Choice(devices, name, () => p.SetAudioDevice(device.Name), device.Name == p.AudioDevice).ToolTip = name;
+        }
     }
 
     private void AdditionalOptions(MenuItem parent, MpvPlayer p)
     {
-        var devices = Add(parent, "音频设备");
-        Choice(devices, "系统默认设备", () => p.SetAudioDevice("auto"), p.AudioDevice == "auto");
-        foreach (var device in p.AudioDevices.Where(d => d.Name != "auto"))
-            Choice(devices, device.Description.Length > 0 ? device.Description : device.Name,
-                () => p.SetAudioDevice(device.Name), device.Name == p.AudioDevice);
-        var delay = Add(parent, "字幕延迟");
-        Add(delay, "提前 0.1 秒", () => p.SetSubtitleDelay(p.SubtitleDelay - .1));
-        Add(delay, "延后 0.1 秒", () => p.SetSubtitleDelay(p.SubtitleDelay + .1));
-        Add(delay, $"重置延迟  ({p.SubtitleDelay:0.0} 秒)", () => p.SetSubtitleDelay(0));
-        var speeds = Add(parent, "更多速度");
+        AudioDevices(Add(parent, "音频输出设备", icon: "\uE767"), p);
+        Add(parent, "字幕同步", () => SubtitleSync(p), icon: "\uED1F");
+        var speeds = Add(parent, "更多速度", icon: "\uEC58");
         foreach (double speed in new[] { .75, 1.25, 1.75, 3 })
-            Choice(speeds, $"{speed:0.##} ×", () => p.SetSpeed(speed), speed == p.Speed);
-        Add(parent, "停止", () => StopPlayback(), icon: "\uE71A");
-        parent.Items.Add(new Separator());
+            Choice(speeds, FormattableString.Invariant($"{speed:0.##} ×"), () => p.SetSpeed(speed), speed == p.Speed);
+        if (p.Width > 0) Add(parent, "画面缩放", Zoom, icon: "\uE71E");
+        Add(parent, "媒体信息", () => MediaInfo(p), icon: "\uE946");
     }
 
     private static string AudioInfo(MpvPlayer p) =>
         $"{p.AudioCodec.ToUpperInvariant()}   {p.AudioChannels}   {p.SampleRate / 1000d:0.##} kHz";
 
-    private void Properties(MpvPlayer p) => MessageBox.Show(this,
-        (p.Width == 0 ? "" : $"{p.Width} × {p.Height}   {p.VideoCodec}   {p.VideoTransfer}   硬解 {p.HardwareDecoder}\n")
-        + AudioInfo(p), "属性");
+    private void CurrentProperties(MpvPlayer p) => MediaInfo(p, details: false);
+
+    private void CastToDevice()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("ms-settings-connectabledevices:devicediscovery") { UseShellExecute = true });
+        }
+        catch (Exception) { ShowMessage("无法打开系统投放面板。请按 Win + K 选择无线显示器。"); }
+    }
 
     private void ToggleFill(MpvPlayer p)
     {
@@ -379,42 +455,68 @@ public partial class PlayerShell
         p.SetZoomToFill(_fill);
     }
 
-    private void More(object sender, RoutedEventArgs e)
+    private void More(object sender, RoutedEventArgs e) => Popup(sender, PlaybackMenu(context: false));
+
+    private void StageMenu(object sender, ContextMenuEventArgs e)
+    {
+        if (!_playing) return;
+        e.Handled = true;
+        var menu = PlaybackMenu(context: true);
+        menu.PlacementTarget = (UIElement)sender;
+        menu.Placement = e.CursorLeft < 0 ? PlacementMode.Center : PlacementMode.MousePoint;
+        menu.IsOpen = true;
+    }
+
+    private ContextMenu PlaybackMenu(bool context)
     {
         var menu = NewMenu();
-        ItemsControl tools = menu;
-        if (_mpv is { Loaded: true } p)
+        if (context || _index < 0 || _mpv?.Loaded != true)
         {
-            Add(menu, "属性", () => Properties(p), "Ctrl+I", "\uE946");
+            Add(menu, "打开文件", () => Pick(false), "Ctrl+O", "\uE838");
+            Add(menu, "显示播放队列", () => Navigate("播放队列"), "Ctrl+Q", "\uEA37");
+            if (_index < 0 || _mpv?.Loaded != true) return menu;
             menu.Items.Add(new Separator());
-            Add(menu, "均衡器", Equalizer, "Ctrl+Shift+E", "\uF4C3");
-            var speeds = Add(menu, "速度", icon: "\uEC57");
-            foreach (var speed in Speeds)
-                Choice(speeds, $"{speed.Value:0.##} ×", () => p.SetSpeed(speed.Value),
-                    speed.Value == p.Speed, $"Ctrl+Shift+{speed.Key}");
-            var video = Add(menu, "视频设置", icon: "\uE8B2");
-            video.IsEnabled = p.Width > 0;
-            Add(video, "旋转视频", RotateVideo, "Ctrl+Shift+R", "\uE7AD");
-            Add(video, "缩放填充", () => ToggleFill(p), "Ctrl+Shift+Z", "\uE9A6").IsChecked = _fill;
-            Add(video, "视频增强功能", VideoSettings, "Ctrl+Shift+V", "\uE790");
-            if (SkipBack.Visibility != Visible)
-            {
-                Add(menu, "后退 10 秒", () => Seek.Value -= 10, "Ctrl+Left");
-                Add(menu, "前进 30 秒", () => Seek.Value += 30, "Ctrl+Right");
-            }
-            if (Sub.Visibility != Visible)
-                AddTracks(Add(menu, "语言和字幕", icon: "\uED1F"), p);
-            menu.Items.Add(new Separator());
-            var other = Add(menu, "更多选项");
-            AdditionalOptions(other, p);
-            tools = other;
         }
-        Add(tools, "打开文件…", () => Pick(false), "Ctrl+O", "\uE8E5");
-        Add(tools, "打开文件夹…", OpenFolder, icon: "\uE8B7");
-        Add(tools, "打开 URL…", OpenUrl, icon: "\uE71B");
-        Add(tools, "播放队列", () => Navigate("播放队列"), icon: "\uEA37");
-        Add(tools, "设置", () => Navigate("设置"), icon: "\uE713");
-        Popup(sender, menu);
+        if (_index < 0 || _mpv is not { Loaded: true } p) return menu;
+        var file = _files[_index];
+        Add(menu, "属性", () => CurrentProperties(p), "Ctrl+I", "\uE946");
+        menu.Items.Add(new Separator());
+        Add(menu, "均衡器", Equalizer, "Ctrl+Shift+E", "\uF4C3");
+        var speeds = Add(menu, "速度", icon: p.Speed == 1 ? "\uEC57" : "\uEC58");
+        foreach (var speed in Speeds)
+            Choice(speeds, FormattableString.Invariant($"{speed.Value:0.##} ×"), () => p.SetSpeed(speed.Value),
+                speed.Value == p.Speed, $"Ctrl+Shift+{speed.Key}");
+        Add(menu, "投放到设备", CastToDevice, "Ctrl+K", "\uEC15");
+        if (p.Width > 0)
+        {
+            var video = Add(menu, "视频设置", icon: "\uE8B2");
+            Add(video, "旋转视频", RotateVideo, "Ctrl+Shift+R", "\uE7AD");
+            var fill = Add(video, "缩放填充", () => ToggleFill(p), "Ctrl+Shift+Z");
+            fill.IsCheckable = true;
+            fill.IsChecked = _fill;
+            Add(video, "视频增强功能", VideoSettings, "Ctrl+Shift+V", "\uE9E9");
+        }
+        if (Sub.Visibility != Visible) AddTracks(Add(menu, "语言和字幕", icon: "\uED1F"), p);
+        if (SkipBack.Visibility != Visible)
+        {
+            Add(menu, "后退 10 秒", () => Seek.Value -= 10, "Ctrl+向左键", "\uED3C");
+            Add(menu, "快进 30 秒", () => Seek.Value += 30, "Ctrl+向右键", "\uED3D");
+        }
+        if (Mute.Visibility != Visible)
+            Add(menu, _muted || _loudness <= 0 ? "取消静音" : "静音", () => MuteClick(this, new()), "Ctrl+0",
+                VolumeDisplay.Glyph(_loudness, _muted));
+        if (Full.Visibility != Visible) Add(menu, "全屏", ToggleFull, "F11", "\uE740");
+        if (Mini.Visibility != Visible) Add(menu, "最小播放器", ToggleMini, "Ctrl+M", "\uEE49");
+        if (Shuffle.Visibility != Visible) Add(menu, _shuffle ? "关闭随机播放" : "随机播放", () => ShuffleClick(this, new()), "Ctrl+H", "\uE8B1");
+        if (Repeat.Visibility != Visible) Add(menu, "重复播放", () => RepeatClick(this, new()), "Ctrl+T", "\uE8EE");
+        if (context)
+        {
+            menu.Items.Add(new Separator());
+            if (!MpvPlayer.IsWebMedia(file)) PlaylistTargets(menu, [file], offerQueue: true);
+            AdditionalOptions(Add(menu, "播放选项", icon: "\uEF58"), p);
+            Add(menu, "停止", () => StopPlayback(), icon: "\uE71A");
+        }
+        return menu;
     }
 
     private void ShowLicenses()

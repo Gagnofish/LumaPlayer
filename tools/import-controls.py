@@ -21,6 +21,7 @@ if sha512(archive.read_bytes()).digest() != base64.b64decode(integrity):
 icons = {
     "Play": "play_32_filled", "Pause": "pause_20_filled",
     "Back10": "skip_back_10_24_regular", "Forward30": "skip_forward_30_24_regular",
+    "ShuffleOff": "arrow_shuffle_off_24_regular",
     "Previous": "previous_20_filled", "Next": "next_20_filled"
 }
 output = [

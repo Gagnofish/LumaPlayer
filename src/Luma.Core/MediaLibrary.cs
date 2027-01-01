@@ -159,6 +159,24 @@ public sealed class MediaLibrary
         return created;
     }
 
+    public bool RenamePlaylist(string name, string replacement)
+    {
+        name = name.Trim();
+        replacement = replacement.Trim();
+        if (replacement.Length == 0) return false;
+        bool renamed = false;
+        Update(data =>
+        {
+            // Reuse the latest list under the same lock. Re-adding tracks here
+            // would discard unavailable media and edits from another window.
+            if (!Names.Equals(name, replacement) && data.Playlists.ContainsKey(replacement)) return;
+            if (!data.Playlists.Remove(name, out var entries)) return;
+            data.Playlists.Add(replacement, entries);
+            renamed = true;
+        });
+        return renamed;
+    }
+
     public void AddToPlaylist(string name, IEnumerable<string> paths)
     {
         var items = Media(paths).Where(File.Exists).ToList();

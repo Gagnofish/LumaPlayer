@@ -83,7 +83,7 @@ public partial class PlayerShell
         var inset = _playing && w < 1000 ? -4 : 0;
         SkipBack.Margin = SkipForward.Margin = new Thickness(inset, 0, inset, 0);
         Play.Margin = new Thickness(inset, 0, inset, 0);
-        SkipBack.Visibility = SkipForward.Visibility = _index >= 0 && !compact ? Visible : Collapsed;
+        SkipBack.Visibility = SkipForward.Visibility = _playing && _index >= 0 && !compact ? Visible : Collapsed;
         Sub.Visibility = _index >= 0 && w >= 800 && !_mini ? Visible : Collapsed;
         Prev.Visibility = Next.Visibility = _mini && w < 414 ? Collapsed : Visible;
         Shuffle.Visibility = Repeat.Visibility = compact ? Collapsed : Visible;
@@ -111,13 +111,13 @@ public partial class PlayerShell
         target.BeginAnimation(property, frames);
     }
 
-    private static void Enter(UIElement page)
+    private static void Enter(UIElement page, bool back = false)
     {
         if (!SystemParameters.ClientAreaAnimation) return;
         var shift = new TranslateTransform();
         page.RenderTransform = shift;
-        Motion(shift, TranslateTransform.YProperty, 140, 0, 300);
-        Fade(page, 0, 1, 167);
+        if (!back) Motion(shift, TranslateTransform.YProperty, 150, 0, 300);
+        Fade(page, 0, 1, back ? 300 : 167);
     }
 
     private static void Fade(UIElement target, double from, double to, int ms)
