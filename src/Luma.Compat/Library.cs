@@ -315,7 +315,7 @@ public partial class PlayerShell
         play.Click += (_, _) => start();
         var more = new Button { Content = "\uE712", Style = (Style)Resources["Glyph"], ToolTip = "更多选项" };
         DockPanel.SetDock(more, Dock.Right);
-        var menu = new ContextMenu();
+        var menu = NewMenu();
         Add(menu, "播放", start);
         if (_page != "播放队列") Add(menu, "添加到播放队列", () =>
         {

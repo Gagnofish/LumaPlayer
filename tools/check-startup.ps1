@@ -5,6 +5,7 @@ $target = Join-Path ([IO.Path]::GetTempPath()) ("Luma test " + [guid]::NewGuid()
 Expand-Archive -LiteralPath $Archive -DestinationPath $target
 $log = Join-Path $env:LOCALAPPDATA 'LumaPlayer/startup.txt'
 $previous = $env:LUMAPLAYER_DIAGNOSTICS
+$previousMenuCheck = $env:LUMAPLAYER_CHECK_MENUS
 
 function Save-HomePreview([int]$ProcessId) {
     if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows' -or
@@ -35,6 +36,8 @@ function Save-HomePreview([int]$ProcessId) {
 try {
     $env:LUMAPLAYER_DIAGNOSTICS = '1'
     foreach ($app in 'LumaPlayer-Compat.exe','LumaPlayer.exe') {
+        $testMenus = $app -eq 'LumaPlayer-Compat.exe'
+        $env:LUMAPLAYER_CHECK_MENUS = if ($testMenus) { '1' } else { '0' }
         $since = Get-Date
         $proc = Start-Process -PassThru -FilePath (Join-Path $target $app) -WorkingDirectory $target
         try {
@@ -45,12 +48,14 @@ try {
                 if ($proc.HasExited) { throw ('{0} quit early, exit code 0x{1:X8}' -f $app, $proc.ExitCode) }
                 if ((Test-Path $log) -and (Get-Item $log).LastWriteTime -ge $since -and
                     (Get-Content $log -Encoding UTF8 -Raw).Contains('窗口已加载') -and
+                    (!$testMenus -or (Get-Content $log -Encoding UTF8 -Raw).Contains('菜单字形检查通过')) -and
                     $proc.MainWindowHandle -ne 0 -and $proc.Responding) {
                     $loaded = $true
                     break
                 }
             }
             if (!$loaded) { throw "$app did not show a responsive main window" }
+            if ($testMenus) { Write-Host 'PASS WPF subtitle flyout rendered Chinese, Latin and numeric glyphs' }
             Start-Sleep 2
             Save-HomePreview -ProcessId $proc.Id
             if (!$proc.CloseMainWindow() -or !$proc.WaitForExit(10000) -or $proc.ExitCode -ne 0) {
@@ -67,5 +72,6 @@ try {
     }
 } finally {
     $env:LUMAPLAYER_DIAGNOSTICS = $previous
+    $env:LUMAPLAYER_CHECK_MENUS = $previousMenuCheck
     Remove-Item -LiteralPath $target -Recurse -Force
 }

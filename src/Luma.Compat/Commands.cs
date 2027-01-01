@@ -178,9 +178,21 @@ public partial class PlayerShell
         e.Handled = true;
     }
 
+    // Context menus open in a separate window. Always supply the UI typeface,
+    // including for menus opened from a symbol button or a keyboard shortcut.
+    private ContextMenu NewMenu() => new()
+    {
+        FontFamily = FontFamily, FontSize = 14, Language = Language,
+        FontWeight = FontWeights.Normal
+    };
+
     private static void Add(ContextMenu menu, string label, Action click, bool selected = false)
     {
-        var entry = new MenuItem { Header = label.Replace("_", "__"), IsChecked = selected };
+        var entry = new MenuItem
+        {
+            Header = label.Replace("_", "__"), IsChecked = selected,
+            FontFamily = menu.FontFamily, FontSize = menu.FontSize, Language = menu.Language
+        };
         entry.Click += (_, _) => click();
         menu.Items.Add(entry);
     }
@@ -199,7 +211,7 @@ public partial class PlayerShell
     private void Audio(object sender, RoutedEventArgs e)
     {
         if (_mpv is not { Loaded: true } p) return;
-        var menu = new ContextMenu();
+        var menu = NewMenu();
         foreach (var t in p.Tracks.Where(t => t.Type == "audio"))
             Add(menu, TrackName(t), () => p.SetAudioTrack(t.Id), t.Id == p.AudioTrackId);
         menu.Items.Add(new Separator());
@@ -212,22 +224,28 @@ public partial class PlayerShell
     private void Captions(object sender, RoutedEventArgs e)
     {
         if (_mpv is not { Loaded: true } p) return;
-        var menu = new ContextMenu();
+        Popup(sender, SubtitleMenu(p));
+    }
+
+    private ContextMenu SubtitleMenu(MpvPlayer? p)
+    {
+        var menu = NewMenu();
         Add(menu, "添加字幕文件…", () => Pick(true));
-        Add(menu, "关闭字幕", () => p.SetSubtitleTrack(null), p.SubtitleTrackId == null);
-        foreach (var t in p.Tracks.Where(t => t.Type == "sub"))
-            Add(menu, TrackName(t), () => p.SetSubtitleTrack(t.Id), p.SubtitleTrackId == t.Id);
+        Add(menu, "关闭字幕", () => p?.SetSubtitleTrack(null), p?.SubtitleTrackId == null);
+        if (p != null)
+            foreach (var t in p.Tracks.Where(t => t.Type == "sub"))
+                Add(menu, TrackName(t), () => p.SetSubtitleTrack(t.Id), p.SubtitleTrackId == t.Id);
         menu.Items.Add(new Separator());
-        Add(menu, "提前 0.1 秒", () => p.SetSubtitleDelay(p.SubtitleDelay - .1));
-        Add(menu, "延后 0.1 秒", () => p.SetSubtitleDelay(p.SubtitleDelay + .1));
-        Add(menu, $"重置延迟  ({p.SubtitleDelay:0.0} 秒)", () => p.SetSubtitleDelay(0));
-        Popup(sender, menu);
+        Add(menu, "提前 0.1 秒", () => p?.SetSubtitleDelay(p.SubtitleDelay - .1));
+        Add(menu, "延后 0.1 秒", () => p?.SetSubtitleDelay(p.SubtitleDelay + .1));
+        Add(menu, $"重置延迟  ({p?.SubtitleDelay ?? 0:0.0} 秒)", () => p?.SetSubtitleDelay(0));
+        return menu;
     }
 
     private void ChooseSpeed(object sender, RoutedEventArgs e)
     {
         if (_mpv is not { Loaded: true } p) return;
-        var menu = new ContextMenu();
+        var menu = NewMenu();
         foreach (double v in new[]{ .5, .75, 1, 1.25, 1.5, 1.75, 2, 3 })
             Add(menu, $"{v:0.##}×", () => p.SetSpeed(v), v == p.Speed);
         Popup(sender, menu);
@@ -238,7 +256,7 @@ public partial class PlayerShell
 
     private void More(object sender, RoutedEventArgs e)
     {
-        var menu = new ContextMenu();
+        var menu = NewMenu();
         Add(menu, "打开文件…", () => Pick(false));
         Add(menu, "打开 URL…", OpenUrl);
         Add(menu, "播放队列", () => Navigate("播放队列"));

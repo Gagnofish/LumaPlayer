@@ -2,7 +2,7 @@
 
 Windows 11 x64 影音播放器。WinUI 3 主版本和独立 WPF 兼容版共用 libmpv 播放内核、媒体库、播放列表、主题和播放记录。LumaPlayer 是独立项目，不会替换系统自带的媒体播放器。
 
-0.2.0 为界面重做预览版。两张图是布局设计稿，使用自绘插画和示例影片。实际效果受显示缩放、Windows 主题、显卡及系统动画设置影响。
+0.2.1 修复了兼容版菜单的字体继承问题，并让两个版本共用微软开源的 Fluent 播放图标。两张图是布局设计稿，使用自绘插画和示例影片。实际效果受显示缩放、Windows 主题、显卡及系统动画设置影响。
 
 [最新版本](https://github.com/Gagnofish/LumaPlayer/releases/latest) · [查看所有版本](https://github.com/Gagnofish/LumaPlayer/releases) · [播放内核与许可](docs/libmpv.md)
 
@@ -10,10 +10,18 @@ Windows 11 x64 影音播放器。WinUI 3 主版本和独立 WPF 兼容版共用 
 
 ![视频播放页设计稿](docs/playing.png)
 
+## 只用 mpv 播放特定文件
+
+保留 Windows 自带的媒体播放器作为默认程序。在资源管理器里右键单个文件，选择“打开方式”中的“选择其他应用”，找到已解压的 `LumaPlayer.exe` 或单文件版 `LumaPlayer-Compat.exe`，选择“仅一次”。也可以把文件拖到可执行程序图标上。
+
+这会直接进入独立的 mpv 播放窗口。播放时不会先显示第二个主页，也不会自动扫描系统媒体目录。只有返回浏览界面时才会加载媒体库。续播记录仍会保存在本地。不会修改原版应用、注入代码或改动系统默认关联。
+
+如需在系统播放器内播放，某些编码可以通过 Windows 可选编解码器扩展补充。请参阅[微软的格式支持表](https://learn.microsoft.com/windows/apps/develop/media-authoring-processing/supported-codecs)。这与把系统播放器的播放内核换为 mpv 是两件事。
+
 ## 打开和浏览
 
 - 在主页选择“打开文件”，右侧箭头提供打开文件夹和 HTTP 或 HTTPS 媒体直链。直接在文件管理器中拖入音视频文件也能播放。
-- 第一次正常启动时，程序在后台索引系统“音乐”和“视频”文件夹。音乐库可以按歌曲、专辑、艺术家或流派查看。文件标记和封面取决于 Windows 支持的格式。在“设置”中可以添加或移除文件夹，并选择浅色、深色、跟随系统或 Windows 强调色。
+- 第一次进入媒体库或主页时，程序在后台索引系统“音乐”和“视频”文件夹。音乐库可以按歌曲、专辑、艺术家或流派查看。文件标记和封面取决于 Windows 支持的格式。在“设置”中可以添加或移除文件夹，并选择浅色、深色、跟随系统或 Windows 强调色。
 - “播放队列”显示本次播放的内容，也提供“最近播放”入口。侧栏的“播放列表”保存命名列表。可在媒体行的“…”中添加文件、调整队列顺序或查看本地文件属性。受支持的标签可通过 Windows 属性中的“详细信息”编辑。
 - 播放时点击返回箭头可以继续浏览媒体库，点击底部当前文件名回到播放页。播放栏中间依次为随机、上一项、后退 10 秒、播放或暂停、快进 30 秒、下一项和循环。音量、全屏、迷你播放器和“…”位于右侧。小窗口会精简控件。
 
@@ -83,6 +91,9 @@ Windows 11 x64 影音播放器。WinUI 3 主版本和独立 WPF 兼容版共用 
 - 本地可在 Linux 交叉编译和执行无界面测试。仓库中的 GitHub Actions 工作流配置了 Windows 上的启动与退出检查。在托管运行器支持捕获窗口时，另保存两个首页截图供比较。HDR、硬件解码、实际音响输出及缩放仍需在目标设备上实测。
 - [播放内核来源与许可](docs/libmpv.md)列出了所用二进制的校验值和源码链接。完整包附有同名说明及相应许可文件。对外发布前需核对第三方分发条款。
 
+- 播放控件复用 [Microsoft Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) 1.1.348 的六个 SVG 路径，采用 MIT 许可证。菜单优先使用系统界面字体，再回退到按 SIL OFL 1.1 分发的 Noto Sans CJK SC 界面字符子集。用户自定义轨道名如包含罕见字符，仍取决于系统安装的字体。完整许可分别位于 `licenses/fluent`、`licenses/fonts`，源码中位于 `tools/licenses`，兼容版可在设置中查看。
+- Windows 启动检查会在兼容版真实字幕菜单中检查中文、数字和拉丁字母对应的字形。它只在诊断检查时触发。正常播放不会打开测试菜单。
+
 ## 从源码构建
 
 在 Windows 11 x64 上安装 .NET 10 SDK，然后从源码根目录运行 PowerShell 命令。可用 Visual Studio 2026 打开 `LumaPlayer.slnx`。源代码包不包含第三方 DLL，准备依赖时需要联网或提供本地压缩包。
@@ -111,6 +122,6 @@ dotnet run -c Release --project tests/Luma.EngineTests -- --require-sample
 
 ## 发布维护
 
-每次推送到 `main` 或提出合并请求，工作流都会在 Windows 上构建，检查程序包，并实际启动两个入口。主分支成功时会保留可下载的测试包。正式发布时，先修改 `Directory.Build.props` 中的版本号并合入主分支。再为测试通过的提交创建同版本的轻量标签，如 `v0.2.0`，将标签推送到远端。工作流只在版本号匹配、全部测试及启动检查通过时创建 GitHub Release。
+每次推送到 `main` 或提出合并请求，工作流都会在 Windows 上构建，检查程序包，并实际启动两个入口。主分支成功时会保留可下载的测试包。正式发布时，先修改 `Directory.Build.props` 中的版本号并合入主分支。再为测试通过的提交创建同版本的轻量标签，如 `v0.2.1`，将标签推送到远端。工作流只在版本号匹配、全部测试及启动检查通过时创建 GitHub Release。
 
 本地打包使用 Python 3.11 或更新版本，先按上面的步骤发布两个程序并生成测试片，再运行 `python tools/package.py`。源码压缩包取自 Git 的 HEAD 提交。输出位于 `artifacts/release`。在 Windows 上可用 `pwsh -File tools/check-startup.ps1 -Archive artifacts/release/LumaPlayer-win-x64.zip` 检查刚解压的包。

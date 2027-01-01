@@ -101,7 +101,11 @@ internal static class View
 
     public static MenuFlyoutItem Menu(string text, Action action, string? glyph = null)
     {
-        var item = new MenuFlyoutItem { Text = text };
+        var item = new MenuFlyoutItem
+        {
+            Text = text, Language = "zh-CN",
+            FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, Microsoft YaHei, ms-appx:///Assets/LumaFallback.otf#Luma UI Fallback")
+        };
         if (glyph != null) item.Icon = Icon(glyph);
         item.Click += (_, _) => action();
         return item;

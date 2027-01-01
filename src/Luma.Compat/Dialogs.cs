@@ -50,7 +50,7 @@ public partial class PlayerShell
 
     private void OpenChoices(object sender, RoutedEventArgs e)
     {
-        var menu = new ContextMenu();
+        var menu = NewMenu();
         Add(menu, "打开文件夹", OpenFolder);
         Add(menu, "打开 URL", OpenUrl);
         menu.PlacementTarget = OpenButton;

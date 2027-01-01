@@ -40,9 +40,10 @@ for _ in range(total):
         block = zlib.decompress(block, -15)
     assert len(block) == size, name
     if name == "LumaPlayer-Compat.dll":
-        for notice in ("Notices.DotNet.txt", "Notices.COPYING.LGPLv3", "Notices.libmpv.md"):
+        for notice in ("Notices.DotNet.txt", "Notices.COPYING.LGPLv3", "Notices.libmpv.md",
+                       "Notices.FluentSystemIcons.txt", "Notices.LumaFallback.txt"):
             assert notice.encode() in block, notice
-        for marker in ("playershell.baml", "assets/welcome.png", "assets/mark.png"):
+        for marker in ("playershell.baml", "assets/welcome.png", "assets/mark.png", "fonts/lumafallback.otf"):
             assert marker.encode("utf-16le") in block, marker
     if name == "LumaPlayer-Compat.runtimeconfig.json":
         frameworks = json.loads(block)["runtimeOptions"]["includedFrameworks"]

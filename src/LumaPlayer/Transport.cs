@@ -1,3 +1,5 @@
+using Luma.Controls;
+using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using System.Runtime.InteropServices;
@@ -17,7 +19,8 @@ internal sealed partial class PlayerWindow
     private readonly TextBlock _nowPlaying = Text("", 18, true);
     private readonly Slider _seek = new() { StepFrequency = .1, IsThumbToolTipEnabled = false };
     private readonly Slider _volume = new() { Maximum = 100, Value = 100, Width = 164 };
-    private readonly FontIcon _playIcon = Icon("\uF5B0", 19);
+    private readonly IconElement _playIcon = TransportIcon(FluentPaths.Play, "\uF5B0", 18, 19.5);
+    private readonly IconElement _pauseIcon = TransportIcon(FluentPaths.Pause, "\uF8AE", 19, 19.5);
     private readonly FontIcon _muteIcon = Icon("\uE767");
     private readonly FontIcon _fullIcon = Icon("\uE740");
     private readonly FontIcon _miniIcon = Icon("\uE93A");
@@ -25,7 +28,17 @@ internal sealed partial class PlayerWindow
     private readonly FontIcon _shuffleIcon = Icon("\uE8B1");
     private readonly Border _playCore = new() { Width = 42, Height = 42, CornerRadius = new(21) };
     private readonly Border _ring = new() { Width = 50, Height = 50, CornerRadius = new(25) };
-    private readonly LinearGradientBrush _gradient = Gradient(0xFFFF8510, 0xFF752C90, diagonal: true);
+    private readonly LinearGradientBrush _gradient = new()
+    {
+        StartPoint = new(.16, .29), EndPoint = new(.84, .71),
+        GradientStops =
+        {
+            new GradientStop { Offset = 0, Color = Brush(0xFFF37B1C).Color },
+            new GradientStop { Offset = .21, Color = Brush(0xFFF0731E).Color },
+            new GradientStop { Offset = .59, Color = Brush(0xFFD03680).Color },
+            new GradientStop { Offset = 1, Color = Brush(0xFF73298B).Color }
+        }
+    };
     private readonly Stack<int> _shuffled = new();
     private readonly Stack<int> _played = new();
     private readonly Dictionary<Button, bool> _flyouts = new();
@@ -38,9 +51,20 @@ internal sealed partial class PlayerWindow
     private System.Drawing.Point _cursor;
     private StackPanel _center = null!, _right = null!;
 
+    private static IconElement TransportIcon(string source, string fallback, double width = 14, double height = 14)
+    {
+        try
+        {
+            if (XamlBindingHelper.ConvertValue(typeof(Geometry), source) is Geometry data)
+                return new PathIcon { Data = data, Width = width, Height = height, HorizontalAlignment = H.Center, VerticalAlignment = V.Center };
+        }
+        catch (Exception) { /* Fall back to a system glyph if the XAML runtime cannot convert a path. */ }
+        return Icon(fallback, height);
+    }
+
     private void SetupTransport()
     {
-        _gradient.GradientStops.Insert(1, new GradientStop { Offset = .55, Color = Brush(0xFFDA396C).Color });
+        _playIcon.RenderTransform = new TranslateTransform { X = 1 };
         _stage.Place(_audio);
         _audioTitle.HorizontalAlignment = _audioDetail.HorizontalAlignment = H.Center;
         _audio.Place(new StackPanel
@@ -72,10 +96,10 @@ internal sealed partial class PlayerWindow
         actions.Place(_nowButton);
 
         _shuffle = ButtonOf(_shuffleIcon, "随机播放", Shuffle);
-        _previous = Tool("\uE892", "上一个", () => Advance(-1));
-        _next = Tool("\uE893", "下一个", () => Advance(1));
-        _backTen = Tool("\uED3C", "后退 10 秒", () => Jump(-10));
-        _forwardThirty = Tool("\uED3D", "前进 30 秒", () => Jump(30));
+        _previous = ButtonOf(TransportIcon(FluentPaths.Previous, "\uE892"), "上一个", () => Advance(-1));
+        _next = ButtonOf(TransportIcon(FluentPaths.Next, "\uE893"), "下一个", () => Advance(1));
+        _backTen = ButtonOf(TransportIcon(FluentPaths.Back10, "\uED3C"), "后退 10 秒", () => Jump(-10));
+        _forwardThirty = ButtonOf(TransportIcon(FluentPaths.Forward30, "\uED3D"), "前进 30 秒", () => Jump(30));
         _repeat = ButtonOf(_repeatIcon, "重复播放已关闭", CycleRepeat);
         _playCore.Child = _playIcon;
         _ring.Child = _playCore;
@@ -193,6 +217,9 @@ internal sealed partial class PlayerWindow
         _shuffle.Visibility = _repeat.Visibility = VisibleIf(width >= 620);
         _previous.Visibility = _next.Visibility = VisibleIf(width >= 390);
         _backTen.Visibility = _forwardThirty.Visibility = VisibleIf(active && width >= 740);
+        var tight = _playingView && width < 1000;
+        _play.Margin = new(tight ? -2 : 2, 0, tight ? -2 : 2, 0);
+        _backTen.Margin = _forwardThirty.Margin = new(tight ? -4 : 0, 0, tight ? -4 : 0, 0);
         _caption.Visibility = VisibleIf(active && width >= 830);
         _volumeButton.Visibility = VisibleIf(width >= 490);
         _screen.Visibility = VisibleIf(width >= 580);
@@ -208,7 +235,7 @@ internal sealed partial class PlayerWindow
     {
         _updating = true;
         _nowPlaying.Text = _duration.Text = "";
-        _playIcon.Glyph = "\uF5B0";
+        _playCore.Child = _playIcon;
         Label(_play, "播放  空格");
         _seek.Value = 0;
         _seekDue = _holdSeekUntil = 0;
@@ -244,10 +271,10 @@ internal sealed partial class PlayerWindow
             }
             _duration.Text = Clock(p.Duration);
             _volume.Value = p.Volume;
-            var glyph = p.Ended || p.Paused ? "\uF5B0" : "\uF8AE";
-            if (glyph != _playIcon.Glyph)
+            var glyph = p.Ended || p.Paused ? _playIcon : _pauseIcon;
+            if (glyph != _playCore.Child)
             {
-                _playIcon.Glyph = glyph;
+                _playCore.Child = glyph;
                 Label(_play, (p.Ended ? "重新播放" : p.Paused ? "播放" : "暂停") + "  空格");
             }
             _muted = p.Muted;

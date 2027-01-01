@@ -24,8 +24,12 @@
 
   <ItemGroup>
     <ProjectReference Include="../Luma.Core/Luma.Core.csproj" />
+    <Compile Include="../Shared/FluentPaths.cs" Link="FluentPaths.cs" />
     <Content Include="../../README.md" Link="README.md" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets/*" Exclude="Assets/Lake.png" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../Luma.Compat/Fonts/LumaFallback.otf" Link="Assets/LumaFallback.otf" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../tools/licenses/fonts/*" Link="licenses/fonts/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../tools/licenses/fluent/*" Link="licenses/fluent/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../tools/licenses/libmpv/*" Link="licenses/libmpv/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Condition="'$(IncludeLocalMpv)' == 'true'" Include="../../native/win-x64/*" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../docs/libmpv.md" Link="docs/libmpv.md" CopyToOutputDirectory="PreserveNewest" />

@@ -137,6 +137,14 @@ internal sealed partial class PlayerWindow : Window
         bar.ButtonForegroundColor = dark || _playingView ? Microsoft.UI.Colors.White : Microsoft.UI.Colors.Black;
     }
 
+    private bool _libraryStarted;
+    private void EnsureLibrary()
+    {
+        if (_libraryStarted || _closing || StartupLog.Diagnostic) return;
+        _libraryStarted = true;
+        LoadLibrary(discover: true);
+    }
+
     private async void Ready(object sender, RoutedEventArgs args)
     {
         _root.Loaded -= Ready;
@@ -145,9 +153,18 @@ internal sealed partial class PlayerWindow : Window
         TintChrome();
         UpdateLayout();
         _timer.Start();
-        if (!StartupLog.Diagnostic) LoadLibrary(discover: true);
         var paths = Environment.GetCommandLineArgs().Skip(1).ToArray();
-        if (paths.Length > 0) Accept(paths);
+        if (!StartupLog.Diagnostic && paths.Length > 0)
+        {
+            // Explorer "Open with" starts the video surface without displaying
+            // a second home page or indexing the user's folders in the background.
+            ShowVideo(true, opening: true);
+            _audioDetail.Text = "正在打开…";
+            await OpenFilesAsync(paths, null);
+            if (_closing) return;
+            if (CurrentFile == null) ShowVideo(false);
+        }
+        else EnsureLibrary();
         try
         {
             var mark = await LoadAsset("Mark.png");
@@ -244,7 +261,9 @@ internal sealed partial class PlayerWindow : Window
         finally { _installing = false; }
     }
 
-    private async void Accept(IEnumerable<string> paths, string? first = null)
+    private async void Accept(IEnumerable<string> paths, string? first = null) => await OpenFilesAsync(paths, first);
+
+    private async Task OpenFilesAsync(IEnumerable<string> paths, string? first)
     {
         if (_closing || _installing) return;
         var candidates = paths.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -313,7 +332,7 @@ internal sealed partial class PlayerWindow : Window
     {
         if (CurrentFile == null || _player == null) return;
         _loading = false;
-        if (!MpvPlayer.IsWebMedia(CurrentFile))
+        if (_libraryStarted && !MpvPlayer.IsWebMedia(CurrentFile))
         {
             _library.Remember([CurrentFile]);
             if (MediaLibrary.IsAudio(CurrentFile) && !_songs.ContainsKey(CurrentFile)) LoadLibrary();
@@ -375,9 +394,9 @@ internal sealed partial class PlayerWindow : Window
         else if (_trail.TryPop(out var route)) Navigate(route.Page, route.Detail, remember: false);
     }
 
-    private void ShowVideo(bool visible)
+    private void ShowVideo(bool visible, bool opening = false)
     {
-        if (visible && CurrentFile == null) return;
+        if (visible && !opening && CurrentFile == null) return;
         if (!visible && _full) SetFullScreen(false);
         if (!visible && _mini) MiniMode();
         _playingView = visible;
@@ -386,6 +405,7 @@ internal sealed partial class PlayerWindow : Window
         if (!visible)
         {
             _surface?.Hide();
+            EnsureLibrary();
             RenderPage(true);
         }
         OpenPanel(PanelKind.None);

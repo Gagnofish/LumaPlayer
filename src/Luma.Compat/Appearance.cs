@@ -80,6 +80,9 @@ public partial class PlayerShell
         Now.MaxWidth = Math.Max(0, w / 2 - 172);
         Now.Visibility = _index >= 0 && w >= 800 ? Visible : Collapsed;
         bool compact = _mini || w < 676;
+        var inset = _playing && w < 1000 ? -4 : 0;
+        SkipBack.Margin = SkipForward.Margin = new Thickness(inset, 0, inset, 0);
+        Play.Margin = new Thickness(inset, 0, inset, 0);
         SkipBack.Visibility = SkipForward.Visibility = _index >= 0 && !compact ? Visible : Collapsed;
         Sub.Visibility = _index >= 0 && w >= 800 && !_mini ? Visible : Collapsed;
         Prev.Visibility = Next.Visibility = _mini && w < 414 ? Collapsed : Visible;

@@ -1,3 +1,4 @@
+using Luma.Controls;
 using System.ComponentModel;
 using System.Windows.Media;
 using System.IO;
@@ -39,6 +40,7 @@ public partial class PlayerShell : Window
         Width = Math.Min(Width, SystemParameters.WorkArea.Width - 24);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height - 24);
         BuildNavigation();
+        SetupTransportIcons();
         ApplyTheme();
         SizeChanged += (_, _) => Adapt();
         StateChanged += (_, _) =>
@@ -68,15 +70,46 @@ public partial class PlayerShell : Window
     {
         Loaded -= OnReady;
         StartupLog.Mark("兼容版窗口已加载");
-        Navigate("主页");
         Adapt();
         _clock.Start();
-        if (StartupLog.Diagnostic) return;
+        if (StartupLog.Diagnostic)
+        {
+            Navigate("主页");
+            if (Environment.GetEnvironmentVariable("LUMAPLAYER_CHECK_MENUS") == "1")
+            {
+                try { await CheckMenuRenderingAsync(); }
+                catch (Exception error)
+                {
+                    StartupLog.Report(error);
+                    Application.Current.Shutdown(1);
+                }
+            }
+            return;
+        }
         var paths = Environment.GetCommandLineArgs().Skip(1).ToArray();
-        if (paths.Length > 0) Accept(paths);
-        _ = DiscoverLibrary();
+        if (paths.Length > 0)
+        {
+            // Explorer's "Open with" should go straight to the movie. Do not
+            // scan another music library just to open a single unsupported file.
+            SetView(true);
+            Track.Text = "正在打开…";
+            Accept(paths);
+        }
+        else
+        {
+            Navigate("主页");
+            EnsureLibrary();
+        }
         await Task.Delay(3000);
         if (!_close.IsCancellationRequested) CheckUpdates(true);
+    }
+
+    private bool _libraryStarted;
+    private void EnsureLibrary()
+    {
+        if (_libraryStarted || StartupLog.Diagnostic || _close.IsCancellationRequested) return;
+        _libraryStarted = true;
+        _ = DiscoverLibrary();
     }
 
     private async Task DiscoverLibrary()
@@ -168,7 +201,11 @@ public partial class PlayerShell : Window
         }
         catch (OperationCanceledException) when (_close.IsCancellationRequested) { }
         catch (Exception ex) { ShowMessage("打开失败。"+ ex.GetBaseException().Message); }
-        finally { _busy = false; }
+        finally
+        {
+            _busy = false;
+            if (!_close.IsCancellationRequested && _playing && _index < 0) SetView(false);
+        }
     }
 
     private void SetupPlayer()
@@ -184,7 +221,7 @@ public partial class PlayerShell : Window
         {
             if (_index < 0) return;
             var path = _files[_index];
-            if (!MpvPlayer.IsWebMedia(path)) _library.Remember([path]);
+            if (_libraryStarted && !MpvPlayer.IsWebMedia(path)) _library.Remember([path]);
             var resume = _history.ResumePosition(path);
             if (resume > 0)
             {
@@ -262,11 +299,15 @@ public partial class PlayerShell : Window
         HeaderPanel.Height = playing ? 30 : 36;
         HeaderPanel.Background = playing ? (Brush)Resources["Player"] : Brushes.Transparent;
         Controls.SetResourceReference(BackgroundProperty, playing ? "Player" : "Rest");
-        PlayDisc.SetResourceReference(BackgroundProperty, playing ? "Player" : "Rest");
+        PlayDisc.SetResourceReference(BackgroundProperty, playing ? "Disc" : "Rest");
         Back.IsEnabled = playing || _page != "主页";
         ApplyTheme();
         UpdateKeys();
-        if (!playing) RenderPage();
+        if (!playing)
+        {
+            EnsureLibrary();
+            RenderPage();
+        }
         Reveal();
         Enter(playing ? Lower : Page);
         Keyboard.ClearFocus();
@@ -314,16 +355,38 @@ public partial class PlayerShell : Window
     private static string Time(double seconds) =>
         $"{(long)seconds/3600}:{(long)seconds/60%60:00}:{(long)seconds%60:00}";
 
-    private bool _paused = true;
+    private readonly Geometry _playShape = Geometry.Parse(FluentPaths.Play);
+    private readonly Geometry _pauseShape = Geometry.Parse(FluentPaths.Pause);
+    private bool _paused;
+
+    private void SetupTransportIcons()
+    {
+        static System.Windows.Shapes.Path Symbol(string source)
+        {
+            var path = new System.Windows.Shapes.Path
+            {
+                Data = Geometry.Parse(source), Stretch = Stretch.Uniform,
+                Width = 14, Height = 14, UseLayoutRounding = false
+            };
+            path.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Ink");
+            return path;
+        }
+        Prev.Content = Symbol(FluentPaths.Previous);
+        Next.Content = Symbol(FluentPaths.Next);
+        SkipBack.Content = Symbol(FluentPaths.Back10);
+        SkipForward.Content = Symbol(FluentPaths.Forward30);
+        SetPlayIcon(true);
+    }
+
     private void SetPlayIcon(bool paused)
     {
         if (paused == _paused) return;
         _paused = paused;
-        PlayIcon.Data = Geometry.Parse(paused
-            ? "M2,2 Q2,0 4,1 L19,9 Q21,10 19,11 L4,19 Q2,20 2,18 Z"
-            : "M2,2 Q2,0 4,0 H7 Q9,0 9,2 V18 Q9,20 7,20 H4 Q2,20 2,18 Z M14,2 Q14,0 16,0 H19 Q21,0 21,2 V18 Q21,20 19,20 H16 Q14,20 14,18 Z");
+        PlayIcon.Data = paused ? _playShape : _pauseShape;
+        PlayIcon.Width = paused ? 18 : 19;
+        PlayIcon.RenderTransform = new TranslateTransform(paused ? 1 : 0, 0);
         Play.ToolTip = paused ? "播放 (空格)" : "暂停 (空格)";
-        Fade(PlayIcon, 0, 1, 100);
+        if (IsLoaded) Fade(PlayIcon, 0, 1, 83);
     }
 
     private void Tick()
