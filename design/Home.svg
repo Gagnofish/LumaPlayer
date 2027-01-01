@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1080 710" width="1080" height="710">
+ <title>Luma 播放器 · 首页设计稿</title>
+ <defs>
+   <clipPath id="art"><rect x="22" y="52" width="1036" height="636" rx="14"/></clipPath>
+   <linearGradient id="mica" x2="1" y2="1"><stop stop-color="#232332"/><stop offset="1" stop-color="#23212b"/></linearGradient>
+ </defs>
+ <rect x=".5" y=".5" width="1079" height="709" fill="url(#mica)" stroke="#686578" rx="10"/>
+ <image xlink:href="../src/LumaPlayer/Assets/Lake.png" x="22" y="52" width="1036" height="636" preserveAspectRatio="xMidYMid slice" clip-path="url(#art)"/>
+ <g font-family="Segoe UI, Noto Sans CJK SC, sans-serif" fill="white">
+  <image xlink:href="../src/LumaPlayer/Assets/Mark.png" x="16" y="13" width="21" height="21"/>
+  <text x="47" y="29" font-size="13" font-weight="500">Luma 播放器</text>
+  <g fill="none" stroke="#e6e5ef" stroke-linecap="round">
+   <path d="M1049 14l10 10m-10 0 10-10M952 19h10"/>
+   <rect x="1000" y="14" height="10" width="10" rx="1"/>
+   <circle cx="910" cy="24" r="8"/>
+   <path d="M910 19.5v.6m0 3v5"/>
+   <rect x="859" y="18" width="18" height="12" rx="2"/>
+   <path d="M862 21h.2m2.8 0h.2m2.8 0h.2m2.8 0h.2m2.8 0h.2M862 24h.2m2.8 0h.2m2.8 0h.2m2.8 0h.2m2.8 0h.2M865 27h6"/>
+  </g>
+  <image xlink:href="../src/LumaPlayer/Assets/Mark.png" x="86" y="292" height="52" width="52"/>
+  <text x="150" y="335" font-family="Segoe UI, DejaVu Sans, sans-serif" font-weight="600" font-size="48" letter-spacing="-2.5">Luma</text>
+  <text x="90" y="377" fill="#e1dfea" font-size="16">将视频或音乐拖到这里</text>
+  <rect x="90" y="406" width="190" height="43" rx="8" fill="#d1b9ff"/>
+  <g fill="#211333">
+   <path d="M111 433v-11h5l2 2h8v3m-15 6 3-6h14l-3 6z" fill="none" stroke="#211333" stroke-linejoin="round" stroke-width="1.4"/>
+   <text x="140" y="433" font-size="15" font-weight="600">打开文件</text>
+   <text x="212" y="432" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="12" opacity=".68">Ctrl + O</text>
+  </g>
+ </g>
+</svg>

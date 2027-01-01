@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.22621.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.22000.0</TargetPlatformMinVersion>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <WindowsPackageType>None</WindowsPackageType>
+    <UseWinUI>true</UseWinUI>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <ManifestTool Condition="'$(OS)' != 'Windows_NT'">$(MSBuildThisFileDirectory)../../tools/merge-manifests.py</ManifestTool>
+    <EnablePriGenTooling Condition="'$(OS)' != 'Windows_NT'">false</EnablePriGenTooling>
+    <AppxGeneratePriEnabled Condition="'$(OS)' != 'Windows_NT'">false</AppxGeneratePriEnabled>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <PlatformTarget>x64</PlatformTarget>
+    <SelfContained>true</SelfContained>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationIcon>Assets/Luma.ico</ApplicationIcon>
+    <EnableDefaultAssets>false</EnableDefaultAssets>
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Luma.Core/Luma.Core.csproj" />
+    <Content Include="../../README.md" Link="README.md" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets/*" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../native/win-x64/*" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../docs/libmpv.md" Link="docs/libmpv.md" CopyToOutputDirectory="PreserveNewest" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="1.8.260803003" GeneratePathProperty="true" />
+    <Content Include="$(PkgMicrosoft_Web_WebView2)/LICENSE.txt" Link="licenses/WebView2.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(PkgMicrosoft_Web_WebView2)/NOTICE.txt" Link="licenses/WebView2.NOTICE.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(PkgMicrosoft_WindowsAppSDK_WinUI)/license.txt" Link="licenses/WindowsAppSDK.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(PkgMicrosoft_WindowsAppSDK_WinUI)/NOTICE.txt" Link="licenses/WindowsAppSDK.NOTICE.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- The UI contains no app-specific XAML or PRI resources. On non-Windows hosts,
+       stage the matching framework's pre-merged XBF dictionary instead of running MakePri.exe. -->
+  <ItemGroup Condition="'$(OS)' != 'Windows_NT'">
+    <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" Version="1.8.260804001" ExcludeAssets="all"
+                      GeneratePathProperty="true" PrivateAssets="all" />
+    <Content Include="$(IntermediateOutputPath)framework/resources.pri" Link="resources.pri" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="ExtractFrameworkPri" BeforeTargets="PrepareForBuild" Condition="'$(OS)' != 'Windows_NT'">
+    <Unzip SourceFiles="$(PkgMicrosoft_WindowsAppSDK_Runtime)/tools/MSIX/win10-x64/Microsoft.WindowsAppRuntime.1.8.msix"
+           DestinationFolder="$(IntermediateOutputPath)framework" Include="resources.pri" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="256" height="256">
+ <defs>
+  <linearGradient id="band" x1=".2" y1="0" x2=".45" y2="1">
+   <stop stop-color="#ffcb85"/><stop offset=".34" stop-color="#ff7d80"/><stop offset=".67" stop-color="#f268ca"/><stop offset="1" stop-color="#9253ff"/>
+  </linearGradient>
+  <linearGradient id="shadow" x1=".6" y1=".13" x2=".7" y2=".95">
+   <stop stop-color="#603dd0"/><stop offset="1" stop-color="#31167e"/>
+  </linearGradient>
+  <linearGradient id="glint" x1=".75" y1=".36" x2=".14" y2=".62">
+   <stop stop-color="#fff"/><stop offset="1" stop-color="#edd8ff"/>
+  </linearGradient>
+ </defs>
+ <circle cx="64" cy="64" r="61" fill="url(#band)"/>
+ <ellipse cx="64" cy="69" rx="46" ry="47" fill="url(#shadow)"/>
+ <path d="M51 30C46 28 42 31 42 38V96C42 102 47 105 53 102L99 76Q110 69 99 62Z" fill="#290f66" opacity=".5"/>
+ <path d="M55 31C48 27 42 31 42 38V90C42 98 49 101 55 97L99 71C105 68 105 60 99 57Z" fill="url(#glint)"/>
+</svg>

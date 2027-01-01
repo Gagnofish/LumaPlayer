@@ -1,0 +1,329 @@
+using System.Globalization;
+using static Luma.Core.MpvNative;
+
+namespace Luma.Core;
+
+public sealed record MediaTrack(int Id, string Type, string Title, string Language, string Codec, bool External);
+public sealed record AudioOutput(string Name, string Description);
+
+/// <summary>
+/// Use from one UI thread. Once the player is initialized, no synchronous
+/// player queries are allowed on the HWND thread. The video thread may be
+/// waiting for that very thread to process window creation or resize messages.
+/// </summary>
+public sealed class MpvPlayer : IDisposable, IAsyncDisposable
+{
+    private nint _handle;
+    public bool IsDisposed => _handle == 0;
+    private Task? _shutdown;
+    private ulong _generation;
+    private bool _loadAccepted;
+    private bool _started;
+    private const ulong FileProperties = 1;
+    private enum Request : byte { Load, Stop, Control, Seek, Subtitle, AudioTrack, SubtitleTrack, Device }
+
+    public bool Loaded { get; private set; }
+    public bool Paused { get; private set; }
+    public bool Ended { get; private set; }
+    public bool Muted { get; private set; }
+    public double Position { get; private set; }
+    public double Duration { get; private set; }
+    public double Volume { get; private set; } = 100;
+    public double Speed { get; private set; } = 1;
+    public double SubtitleDelay { get; private set; }
+    public int Width { get; private set; }
+    public int Height { get; private set; }
+    public string VideoCodec { get; private set; } = "";
+    public string AudioCodec { get; private set; } = "";
+    public string VideoTransfer { get; private set; } = "";
+    // Source metadata only. HDR output also depends on the Windows display mode and GPU.
+    public bool IsHdr => VideoTransfer is "pq" or "hlg";
+    public string AudioChannels { get; private set; } = "";
+    public int SampleRate { get; private set; }
+    public string HardwareDecoder { get; private set; } = "";
+    public string AudioDevice { get; private set; } = "auto";
+    public int? AudioTrackId { get; private set; }
+    public int? SubtitleTrackId { get; private set; }
+    public IReadOnlyList<MediaTrack> Tracks { get; private set; } = [];
+    public IReadOnlyList<AudioOutput> AudioDevices { get; private set; } = [];
+
+    public event Action? FileLoaded;
+    public event Action? PlaybackEnded;
+    public event Action<string>? Error;
+
+    public MpvPlayer(nint windowHandle, bool headless = false)
+    {
+        if (!headless && windowHandle == 0)
+            throw new ArgumentException("需要有效的视频窗口句柄。", nameof(windowHandle));
+
+        _handle = mpv_create();
+        if (_handle == 0)
+            throw new InvalidOperationException("无法创建 libmpv 播放内核。");
+        try
+        {
+            Option("config", "no");
+            Option("load-scripts", "no");
+            Option("osc", "no");
+            Option("osd-level", "0");
+            Option("input-default-bindings", "no");
+            Option("input-vo-keyboard", "no");
+            Option("input-cursor", "no");
+            Option("drag-and-drop", "no");
+            Option("idle", "yes");
+            Option("keep-open", "yes");
+            Option("reset-on-next-file", "aid,sid,sub-delay");
+            Option("sub-auto", "exact");
+            if (headless)
+            {
+                Option("vo", "null");
+                Option("ao", "null");
+            }
+            else
+            {
+                // Win32 HWNDs are 32-bit values, even in 64-bit applications.
+                Option("wid", unchecked((uint)windowHandle).ToString(CultureInfo.InvariantCulture));
+                Option("vo", "gpu-next,gpu");
+                Option("gpu-api", "d3d11");
+                Option("hwdec", "auto-safe");
+                Option("target-colorspace-hint", "auto");
+            }
+            Check(mpv_initialize(_handle), "初始化");
+            Observe(0, "pause", "mute", "volume", "speed", "audio-device", "audio-device-list");
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
+    }
+
+    private void Option(string name, string value) => Check(mpv_set_option_string(_handle, name, value), name);
+    private void Observe(ulong group, params string[] names)
+    {
+        foreach (var name in names)
+            Check(mpv_observe_property(_handle, group, name, Format.Node), name);
+    }
+
+    private static void Check(int status, string context)
+    {
+        if (status < 0)
+            throw new InvalidOperationException($"libmpv（{context}）{ErrorText(status)}");
+    }
+
+    public void Load(string path)
+    {
+        var file = Path.GetFullPath(path);
+        ResetFile();
+        Send(Request.Load, "loadfile", file, "replace");
+        SetPaused(false);
+    }
+
+    public void Stop()
+    {
+        ResetFile();
+        Send(Request.Stop, "stop");
+    }
+
+    private void ResetFile()
+    {
+        ObjectDisposedException.ThrowIf(_handle == 0, this);
+        _generation++;
+        _loadAccepted = _started = Loaded = Ended = false;
+        Position = Duration = SubtitleDelay = 0;
+        Width = Height = SampleRate = 0;
+        VideoCodec = AudioCodec = VideoTransfer = AudioChannels = HardwareDecoder = "";
+        AudioTrackId = SubtitleTrackId = null;
+        Tracks = [];
+        // Register fresh observations on FileLoaded even if the new file has
+        // identical dimensions, duration and tracks to the old one.
+        mpv_unobserve_property(_handle, FileProperties);
+    }
+
+    public void TogglePause()
+    {
+        if (!Loaded) return;
+        if (Ended) SetPaused(false);
+        else Send(Request.Control, "cycle", "pause");
+    }
+
+    public void SetPaused(bool paused)
+    {
+        if (Ended && !paused) Seek(0);
+        Send(Request.Control, "set", "pause", paused ? "yes" : "no");
+    }
+
+    public void Seek(double seconds)
+    {
+        if (!Loaded) return;
+        Send(Request.Seek, "seek", Number(Math.Max(0, seconds)), "absolute+exact");
+    }
+
+    public void SetVolume(double volume) => Send(Request.Control, "set", "volume", Number(Math.Clamp(volume, 0, 100)));
+    public void SetMuted(bool muted) => Send(Request.Control, "set", "mute", muted ? "yes" : "no");
+    public void SetSpeed(double speed) => Send(Request.Control, "set", "speed", Number(speed));
+    public void SetSubtitleDelay(double seconds) => Send(Request.Control, "set", "sub-delay", Number(seconds));
+    public void SetAudioTrack(int id) => Send(Request.AudioTrack, "set", "aid", Number(id));
+    public void SetSubtitleTrack(int? id) => Send(Request.SubtitleTrack, "set", "sid", id.HasValue ? Number(id.Value) : "no");
+    public void SetAudioDevice(string name) => Send(Request.Device, "set", "audio-device", name);
+
+    public void AddSubtitle(string path)
+    {
+        if (!Loaded)
+        {
+            Error?.Invoke("请先打开媒体文件，再添加字幕。");
+            return;
+        }
+        Send(Request.Subtitle, "sub-add", Path.GetFullPath(path), "cached", Path.GetFileName(path));
+    }
+
+    private static string Number(double value) => value.ToString(CultureInfo.InvariantCulture);
+
+    private void Send(Request request, params string[] args)
+    {
+        ObjectDisposedException.ThrowIf(_handle == 0, this);
+        // Old replies must not interrupt a new file selected in quick succession.
+        var status = Command(_handle, (_generation << 8) | (byte)request, args);
+        if (status < 0) ReportFailure(request, status);
+    }
+
+    private void ReportFailure(Request request, int status) => Error?.Invoke(request switch
+    {
+        Request.Load => "无法打开文件，请检查文件格式和读取权限。",
+        Request.Subtitle => "无法加载字幕，请检查文件格式和内容。",
+        Request.AudioTrack => "无法切换音轨。",
+        Request.SubtitleTrack => "无法切换字幕。",
+        Request.Device => "无法切换音频输出，请检查设备连接。",
+        Request.Seek => "此媒体暂时无法跳转。",
+        _ => $"播放操作失败（{ErrorText(status)}）。"
+    });
+
+    /// <summary>Drain pending notifications from a UI timer without waiting for the decoder.</summary>
+    public unsafe void Poll()
+    {
+        for (int i = 0; i < 128 && _handle != 0; i++)
+        {
+            var ev = *mpv_wait_event(_handle, 0);
+            switch (ev.Id)
+            {
+                case EventId.None:
+                    return;
+                case EventId.CommandReply when ev.UserData >> 8 == _generation:
+                    var request = (Request)(byte)ev.UserData;
+                    if (ev.Error < 0) ReportFailure(request, ev.Error);
+                    else if (request == Request.Load) _loadAccepted = true;
+                    break;
+                case EventId.StartFile when _loadAccepted:
+                    _started = true;
+                    break;
+                case EventId.FileLoaded when _started:
+                    Loaded = true;
+                    Observe(FileProperties, "time-pos", "duration", "width", "height",
+                        "video-params/gamma", "audio-params/hr-channels", "audio-params/samplerate",
+                        "hwdec-current", "sub-delay", "track-list", "eof-reached");
+                    FileLoaded?.Invoke();
+                    break;
+                case EventId.PropertyChange:
+                    var property = *(Property*)ev.Data;
+                    Update(Text(property.Name), property.Format == Format.Node ? *property.Data : default);
+                    break;
+                case EventId.EndFile when _started:
+                    var end = *(EndFile*)ev.Data;
+                    if (end.Reason == 4) // MPV_END_FILE_REASON_ERROR
+                    {
+                        ResetFile();
+                        Error?.Invoke(end.Error switch
+                        {
+                            -13 => "无法打开媒体，请确认文件存在且有读取权限。",
+                            -14 => "音频输出初始化失败，请检查音频设备。",
+                            -15 => "视频输出初始化失败，请检查显卡驱动。",
+                            -16 or -17 => "没有可播放的音视频流，请检查文件格式或文件是否损坏。",
+                            _ => $"无法播放文件（{ErrorText(end.Error)}）。"
+                        });
+                    }
+                    break;
+                case EventId.QueueOverflow:
+                    Error?.Invoke("播放事件过多，请重新打开文件。");
+                    break;
+                case EventId.Shutdown:
+                    Dispose();
+                    Error?.Invoke("播放内核已退出，请重新启动播放器。");
+                    return;
+            }
+        }
+    }
+
+    private void Update(string name, Node value)
+    {
+        switch (name)
+        {
+            case "pause": Paused = value.Flag; break;
+            case "mute": Muted = value.Flag; break;
+            case "volume": Volume = value.Number; break;
+            case "speed": Speed = value.Number; break;
+            case "time-pos": Position = value.Number; break;
+            case "duration": Duration = value.Number; break;
+            case "width": Width = (int)value.Number; break;
+            case "height": Height = (int)value.Number; break;
+            case "video-params/gamma": VideoTransfer = value.String; break;
+            case "audio-params/hr-channels": AudioChannels = value.String; break;
+            case "audio-params/samplerate": SampleRate = (int)value.Number; break;
+            case "hwdec-current": HardwareDecoder = value.String; break;
+            case "sub-delay": SubtitleDelay = value.Number; break;
+            case "audio-device": AudioDevice = value.String; break;
+            case "audio-device-list":
+                var devices = new List<AudioOutput>();
+                foreach (var device in value.Items)
+                    devices.Add(new AudioOutput(device["name"].String, device["description"].String));
+                AudioDevices = devices;
+                break;
+            case "track-list":
+                UpdateTracks(value);
+                break;
+            case "eof-reached":
+                var reached = value.Flag && !Ended;
+                Ended = value.Flag;
+                if (reached) PlaybackEnded?.Invoke();
+                break;
+        }
+    }
+
+    private void UpdateTracks(Node value)
+    {
+        var tracks = new List<MediaTrack>();
+        AudioTrackId = SubtitleTrackId = null;
+        VideoCodec = AudioCodec = "";
+        foreach (var item in value.Items)
+        {
+            var type = item["type"].String;
+            var id = (int)item["id"].Number;
+            var codec = item["codec"].String;
+            if (item["selected"].Flag)
+            {
+                switch (type)
+                {
+                    case "video": VideoCodec = codec; break;
+                    case "audio": AudioTrackId = id; AudioCodec = codec; break;
+                    case "sub": SubtitleTrackId = id; break;
+                }
+            }
+            if (type is "audio" or "sub")
+                tracks.Add(new MediaTrack(id, type, item["title"].String, item["lang"].String,
+                    codec, item["external"].Flag));
+        }
+        Tracks = tracks;
+    }
+
+    public void Dispose() => _ = DisposeAsync();
+
+    public ValueTask DisposeAsync()
+    {
+        if (_shutdown is null)
+        {
+            var handle = _handle;
+            _handle = 0;
+            // mpv must destroy its own child HWND while the UI thread pumps messages.
+            _shutdown = Task.Run(() => mpv_terminate_destroy(handle));
+        }
+        return new ValueTask(_shutdown);
+    }
+}

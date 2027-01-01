@@ -1,0 +1,105 @@
+using Microsoft.UI.Xaml.Input;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Storage;
+using Windows.Storage.Pickers;
+using Windows.System;
+using WinRT.Interop;
+
+namespace LumaPlayer;
+
+internal sealed partial class PlayerWindow
+{
+    private static readonly string[] SubtitleTypes = [".srt", ".ass", ".ssa", ".vtt", ".sub", ".sup", ".idx", ".smi", ".lrc"];
+    private static bool IsSubtitle(string path) => SubtitleTypes.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
+
+    private async void Pick(bool subtitles = false)
+    {
+        if (_picking || _closing) return;
+        _picking = true;
+        try
+        {
+            var picker = new FileOpenPicker
+            {
+                SuggestedStartLocation = PickerLocationId.VideosLibrary,
+                ViewMode = PickerViewMode.List
+            };
+            InitializeWithWindow.Initialize(picker, _hwnd);
+            if (subtitles)
+                foreach (var extension in SubtitleTypes) picker.FileTypeFilter.Add(extension);
+            else picker.FileTypeFilter.Add("*");
+            var files = await picker.PickMultipleFilesAsync();
+            if (files.Count > 0) Accept(files.Select(f => f.Path));
+        }
+        catch (Exception e) { Notify($"无法选择文件。{e.Message}", true); }
+        finally { _picking = false; }
+    }
+
+    private void SetupInput()
+    {
+        _root.AllowDrop = true;
+        _root.DragOver += (_, args) =>
+        {
+            args.AcceptedOperation = args.DataView.Contains(StandardDataFormats.StorageItems)
+                ? DataPackageOperation.Copy : DataPackageOperation.None;
+            args.Handled = true;
+        };
+        _root.Drop += async (_, args) =>
+        {
+            if (!args.DataView.Contains(StandardDataFormats.StorageItems)) return;
+            var deferral = args.GetDeferral();
+            try
+            {
+                args.Handled = true;
+                var items = await args.DataView.GetStorageItemsAsync();
+                Accept(items.OfType<StorageFile>().Select(f => f.Path));
+            }
+            catch (Exception e) { Notify($"无法读取拖入的文件。{e.Message}", true); }
+            finally { deferral.Complete(); }
+        };
+
+        _stage.DoubleTapped += (_, args) =>
+        {
+            args.Handled = true;
+            ToggleFullScreen();
+        };
+        _stage.PointerWheelChanged += (_, args) =>
+        {
+            int delta = args.GetCurrentPoint(_stage).Properties.MouseWheelDelta;
+            if (delta != 0 && _player != null) SetVolume(_player.Volume + Math.Sign(delta) * 5);
+            args.Handled = true;
+        };
+
+        AddKey(VirtualKey.O, () => Pick(), ctrl: true);
+        AddKey(VirtualKey.Escape, () =>
+        {
+            if (_selected != PanelKind.None) OpenPanel(PanelKind.None);
+            else if (_full) SetFullScreen(false);
+        });
+        AddKey(VirtualKey.L, () => Toggle(PanelKind.Queue), ctrl: true, inPlayback: true);
+        AddKey(VirtualKey.Space, PlayPause, inPlayback: true);
+        AddKey(VirtualKey.F11, ToggleFullScreen, inPlayback: true);
+        AddKey(VirtualKey.F, ToggleFullScreen, inPlayback: true);
+        AddKey(VirtualKey.M, Mute, inPlayback: true);
+        AddKey(VirtualKey.S, () => Toggle(PanelKind.Subs), inPlayback: true);
+        AddKey(VirtualKey.A, () => Toggle(PanelKind.Audio), inPlayback: true);
+        AddKey(VirtualKey.Left, () => Jump(-10), inPlayback: true);
+        AddKey(VirtualKey.Right, () => Jump(10), inPlayback: true);
+        AddKey(VirtualKey.Up, () => SetVolume(_volume.Value + 5), inPlayback: true);
+        AddKey(VirtualKey.Down, () => SetVolume(_volume.Value - 5), inPlayback: true);
+    }
+
+    private void AddKey(VirtualKey key, Action action, bool ctrl = false, bool inPlayback = false)
+    {
+        var accelerator = new KeyboardAccelerator
+        {
+            Key = key, Modifiers = ctrl ? VirtualKeyModifiers.Control : VirtualKeyModifiers.None
+        };
+        accelerator.Invoked += (_, args) =>
+        {
+            if (_closing || _picking || (inPlayback && CurrentFile == null)) return;
+            args.Handled = true;
+            action();
+        };
+        _root.KeyboardAccelerators.Add(accelerator);
+    }
+}

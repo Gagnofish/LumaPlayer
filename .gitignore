@@ -1,0 +1,8 @@
+.vs/
+**/obj/
+**/bin/
+artifacts/
+native/win-x64/
+*.user
+*.suo
+**/.mono/
