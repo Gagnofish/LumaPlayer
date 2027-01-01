@@ -1,4 +1,4 @@
-using Windows.System;
+using System.Runtime.InteropServices;
 
 namespace LumaPlayer;
 
@@ -6,8 +6,13 @@ internal sealed partial class PlayerWindow
 {
     private readonly ReleaseCheck _updates = new(typeof(PlayerWindow).Assembly.GetName().Version!);
     private InfoBar? _updateBar;
-    private bool _checking, _hasUpdate;
+    private bool _checking;
+    private UpdateReport? _updateReport;
     private string _updateStatus = "";
+    private CancellationTokenSource? _updateDownload;
+    private TextBlock? _downloadText;
+    private UpdateOutcome? _pendingInstaller;
+    private bool _launchingInstaller;
 
     private async void StartUpdateCheck()
     {
@@ -19,74 +24,200 @@ internal sealed partial class PlayerWindow
 
     private void UpdateSection()
     {
-        Heading($"Luma 播放器   {_updates.Installed}");
-        var check = ButtonOf(Text(_checking ? "正在检查…" : "检查更新"), "检查更新",
-            () => CheckUpdates(automatic: false), 100);
-        check.Background = Brush(0x17FFFFFF);
-        check.IsEnabled = !_checking;
-        _options.Children.Add(_hasUpdate ? Row(8, check, ReleaseButton()) : check);
-        if (_updateStatus.Length > 0) Detail(_updateStatus);
+        Heading("播放器和播放内核");
+        Detail(_updateReport?.PlayerText ?? $"Luma Player   {_updates.Installed}");
+        Detail(_updateReport?.EngineText ?? MpvDistribution.CurrentDescription);
+        _downloadText = null;
+        if (_launchingInstaller)
+        {
+            Detail("正在验证安装程序…");
+        }
+        else if (_updateDownload != null)
+        {
+            _downloadText = Text(_updateStatus, 13);
+            _downloadText.TextWrapping = TextWrapping.Wrap;
+            _options.Children.Add(_downloadText);
+            _options.Children.Add(CommandButton("取消下载", () => _updateDownload?.Cancel()));
+        }
+        else
+        {
+            if (_updateStatus.Length > 0) Detail(_updateStatus);
+            var check = CommandButton(_checking ? "正在检查…" : "检查更新", () => CheckUpdates(automatic: false));
+            check.IsEnabled = !_checking;
+            if (!_checking && _pendingInstaller != null)
+            {
+                var launch = ActionButton(Text("启动安装程序", 14, true), "启动安装程序", LaunchPending, 118, 36);
+                _options.Children.Add(Row(8, launch, check));
+            }
+            else if (!_checking && _updateReport is { HasUpdate: true } report)
+            {
+                var apply = ActionButton(Text(report.ActionLabel, 14, true), report.ActionLabel, ApplyUpdates, 118, 36);
+                _options.Children.Add(Row(8, apply, check));
+            }
+            else _options.Children.Add(check);
+        }
         var automatic = new CheckBox { Content = "每天自动检查更新", IsChecked = _updates.Automatic };
         automatic.Click += (_, _) =>
         {
-            if (_updates.SetAutomatic(automatic.IsChecked == true)) return;
+            if (_updates.SetAutomatic(automatic.IsChecked == true))
+            {
+                if (!_updates.Automatic && _updateBar != null) _updateBar.IsOpen = false;
+                return;
+            }
             automatic.IsChecked = _updates.Automatic;
-            _updateStatus = "无法保存设置，请检查本机写入权限。";
-            RefreshUpdates();
+            Notify("无法保存设置，请检查本机写入权限。", true);
         };
         _options.Children.Add(automatic);
-        Detail("通过 GitHub 检查版本，不会自动下载或安装。");
+        Detail("同时检查 Luma Player 和 mpv 官方 GitHub 的正式版。确认后才会下载更新。");
     }
 
     private async void CheckUpdates(bool automatic)
     {
-        if (_checking || _closing) return;
+        if (_checking || _launchingInstaller || _updateDownload != null || _closing || StartupLog.Diagnostic) return;
+        if (automatic && _pendingInstaller != null) return;
         _checking = true;
-        RefreshUpdates();
-        var result = await Task.Run(() => _updates.CheckAsync(automatic));
-        _checking = false;
-        if (_closing) return;
-        if (!automatic || _updates.Automatic)
+        if (!automatic)
         {
-            _updateStatus = result.Status switch
-            {
-                ReleaseStatus.Available => $"发现新版本 {result.Version}",
-                ReleaseStatus.Current => "已是最新版本。",
-                ReleaseStatus.Unpublished => "暂无可下载的正式版。",
-                ReleaseStatus.Failed when !automatic => "检查失败，请稍后重试。",
-                _ => _updateStatus
-            };
-            if (result.Status != ReleaseStatus.Skipped)
-                _hasUpdate = result.Status == ReleaseStatus.Available;
-            if (!_hasUpdate && _updateBar != null) _updateBar.IsOpen = false;
-            if (automatic && result.Status == ReleaseStatus.Available)
-            {
-                // A separate row on Home keeps messages out of the video and error bar.
-                _home.RowDefinitions.Add(new() { Height = GridLength.Auto });
-                _updateBar = _home.Place(new InfoBar
-                {
-                    Message = _updateStatus, ActionButton = ReleaseButton(),
-                    Margin = new(0, 10, 0, 0), IsOpen = true
-                }, row: _home.RowDefinitions.Count - 1);
-            }
+            _updateStatus = "";
+            _pendingInstaller = null;
         }
         RefreshUpdates();
+        try
+        {
+            var report = await Task.Run(() => _updates.CheckAllAsync(automatic, _shutdownToken.Token));
+            if (_closing || report.Skipped || (automatic && !_updates.Automatic)) return;
+            _updateReport = report;
+            _updateStatus = "";
+            if (_updateBar != null) _updateBar.IsOpen = false;
+            if (automatic && report.HasUpdate)
+            {
+                // Keep automatic notices on Home, outside the video viewport.
+                if (_updateBar == null)
+                {
+                    _home.RowDefinitions.Add(new() { Height = GridLength.Auto });
+                    _updateBar = _home.Place(new InfoBar
+                    {
+                        ActionButton = CommandButton("查看更新", () =>
+                        {
+                            OpenPanel(PanelKind.Info);
+                            if (_updateBar != null) _updateBar.IsOpen = false;
+                        }),
+                        Margin = new(0, 10, 0, 0)
+                    }, row: _home.RowDefinitions.Count - 1);
+                }
+                _updateBar.Message = report.Summary;
+                _updateBar.IsOpen = true;
+            }
+        }
+        catch (OperationCanceledException) when (_closing) { }
+        catch (Exception)
+        {
+            _updateReport = null;
+            _updateStatus = "暂时无法检查更新，请稍后重试。";
+        }
+        finally
+        {
+            _checking = false;
+            RefreshUpdates();
+        }
     }
 
-    private Button ReleaseButton() => ActionButton(Text("查看新版", 14, true), "在 GitHub 查看新版", async () =>
+    private async void ApplyUpdates()
     {
-        try { if (await Launcher.LaunchUriAsync(ReleaseCheck.ReleasePage)) return; }
-        catch (Exception) { /* Show a selectable address when no browser is available. */ }
-        if (_closing) return;
-        _updateStatus = $"请在浏览器中打开 {ReleaseCheck.ReleasePage}";
-        if (_updateBar != null) _updateBar.Message = _updateStatus;
+        if (_closing || _checking || _launchingInstaller || _updateDownload != null || _updateReport is not { HasUpdate: true } report) return;
+        if (_installing) { Notify("正在准备播放内核，请稍后重试。"); return; }
+        if (!await Confirm("安装更新", report.Confirmation, report.ActionLabel) || _closing) return;
+        if (_updateBar != null) _updateBar.IsOpen = false;
+        using var download = CancellationTokenSource.CreateLinkedTokenSource(_shutdownToken.Token);
+        _updateDownload = download;
+        _updateStatus = "正在准备更新…";
         RefreshUpdates();
-    }, 102, 36);
+        try
+        {
+            var progress = new Progress<string>(message =>
+            {
+                if (_closing || _updateDownload != download) return;
+                _updateStatus = message;
+                if (_downloadText != null) _downloadText.Text = message;
+            });
+            var outcome = await Task.Run(() => _updates.ApplyAsync(report, progress, download.Token));
+            if (_closing) return;
+            _updateStatus = outcome.Message;
+            if (outcome.InstallerPath != null)
+            {
+                _pendingInstaller = outcome;
+                _updateDownload = null;
+                if (!download.IsCancellationRequested && CanLaunchAutomatically)
+                    await LaunchInstallerAsync(outcome, automatic: true);
+            }
+        }
+        catch (OperationCanceledException) when (download.IsCancellationRequested)
+        {
+            _updateStatus = "下载已取消。可重新检查更新。";
+        }
+        catch (Exception) { _updateStatus = "更新未完成，请重新检查更新。"; }
+        finally
+        {
+            _updateDownload = null;
+            _downloadText = null;
+            // An individual component may have succeeded. Do not offer stale versions.
+            _updateReport = null;
+            RefreshUpdates();
+            if (!_closing && !_playingView && _selected != PanelKind.Info) Notify(_updateStatus);
+        }
+    }
 
     private void RefreshUpdates()
     {
-        if (_selected != PanelKind.Info) return;
+        if (_closing || _selected != PanelKind.Info) return;
         _panelState = null;
         RefreshPanel();
+    }
+
+    [DllImport("user32")]
+    private static extern nint GetForegroundWindow();
+
+    private bool CanLaunchAutomatically => _selected == PanelKind.Info && !_playingView &&
+        !_modal && !_picking && !_loading && GetForegroundWindow() == _hwnd &&
+        _player is not { Loaded: true, Paused: false, Ended: false };
+
+    private async void LaunchPending()
+    {
+        if (_pendingInstaller is { } outcome)
+            await LaunchInstallerAsync(outcome, automatic: false);
+    }
+
+    private async Task LaunchInstallerAsync(UpdateOutcome outcome, bool automatic)
+    {
+        if (_closing || _launchingInstaller || _checking || _updateDownload != null) return;
+        _launchingInstaller = true;
+        RefreshUpdates();
+        using var launch = CancellationTokenSource.CreateLinkedTokenSource(_shutdownToken.Token);
+        // Rechecking the downloaded EXE can take time. If the user starts
+        // watching or switches away, leave the installer ready for later.
+        var guard = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+        guard.Tick += (_, _) => { if (!CanLaunchAutomatically) launch.Cancel(); };
+        try
+        {
+            if (automatic)
+            {
+                if (!CanLaunchAutomatically) return;
+                guard.Start();
+            }
+            await outcome.LaunchInstallerAsync(launch.Token);
+            _pendingInstaller = null;
+        }
+        catch (OperationCanceledException) when (launch.IsCancellationRequested) { }
+        catch (Exception)
+        {
+            _pendingInstaller = null;
+            _updateStatus += "\n无法验证或启动安装程序，请重新检查更新。";
+        }
+        finally
+        {
+            guard.Stop();
+            _launchingInstaller = false;
+            RefreshUpdates();
+        }
     }
 }

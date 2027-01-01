@@ -130,6 +130,7 @@ public partial class PlayerShell
         }
         Hint.Visibility = Find.Text.Length == 0 && Find.Visibility == Visible ? Visible : Collapsed;
         Welcome.Visibility = _page == "主页" ? Visible : Collapsed;
+        RefreshUpdateNotice();
         Listing.Visibility = _page != "主页" ? Visible : Collapsed;
         Rows.Children.Clear();
         switch (_page)
@@ -496,16 +497,8 @@ public partial class PlayerShell
         }
         Head("播放历史记录");
         ActionButton(Bar(), "最近播放", () => Navigate("最近播放"));
-        Head("关于");
-        Rows.Children.Add(new TextBlock { Text = $"LumaPlayer   {_updates.Installed}   ·   兼容版   ·   libmpv", Opacity = .72 });
-        var updates = Bar();
-        ActionButton(updates, "检查更新", () => CheckUpdates(false));
-        ActionButton(updates, _updates.Automatic ? "每天自动检查更新  ·  开" : "每天自动检查更新  ·  关", () =>
-        {
-            if (!_updates.SetAutomatic(!_updates.Automatic)) ShowMessage("无法保存设置。");
-            RenderPage();
-        });
-        ActionButton(updates, "第三方许可", ShowLicenses);
+        Head("版本与更新");
+        UpdateSection();
     }
 
     private async void Scan(bool choose)

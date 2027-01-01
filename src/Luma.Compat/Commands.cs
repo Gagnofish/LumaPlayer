@@ -547,34 +547,4 @@ public partial class PlayerShell
             }
         }.ShowDialog();
     }
-
-    private bool _checking;
-    private async void CheckUpdates(bool automatic)
-    {
-        if (_checking || StartupLog.Diagnostic) return;
-        _checking = true;
-        if (!automatic) ShowMessage("正在检查更新…");
-        var result = await _updates.CheckAsync(automatic, _close.Token);
-        _checking = false;
-        if (_close.IsCancellationRequested) return;
-        if (result.Status == ReleaseStatus.Available && (!automatic || _updates.Automatic))
-        {
-            NewVersion.Content = $"查看新版 {result.Version}";
-            NewVersion.Visibility = Visible;
-            if (!automatic) ShowMessage("有新版本可用。");
-        }
-        else if (!automatic)
-            ShowMessage(result.Status switch
-            {
-                ReleaseStatus.Current => "已是最新版本。",
-                ReleaseStatus.Unpublished => "目前还没有公开的正式版。",
-                _ => "暂时无法检查更新。"
-            });
-    }
-
-    private void ViewRelease(object sender, RoutedEventArgs e)
-    {
-        try { Process.Start(new ProcessStartInfo(ReleaseCheck.ReleasePage.AbsoluteUri) { UseShellExecute = true }); }
-        catch (Exception) { ShowMessage($"请打开 {ReleaseCheck.ReleasePage}"); }
-    }
 }

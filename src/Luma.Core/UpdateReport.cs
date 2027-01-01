@@ -1,0 +1,146 @@
+namespace Luma.Core;
+
+public sealed class UpdateReport
+{
+    private readonly MpvStore _store;
+
+    internal UpdateReport(Version version, MpvStore store, ReleaseResult player, ReleaseResult engine)
+    {
+        Player = player;
+        Engine = engine;
+        PlayerText = Describe($"Luma Player   {version}", player);
+        _store = store;
+    }
+
+    public ReleaseResult Player { get; }
+    public ReleaseResult Engine { get; }
+    public string PlayerText { get; }
+    public string EngineText => Describe(_store.Description, Engine);
+    private bool App => Player.Status == ReleaseStatus.Available;
+    private bool Mpv => Engine.Status == ReleaseStatus.Available;
+    public bool Skipped => Player.Status == ReleaseStatus.Skipped && Engine.Status == ReleaseStatus.Skipped;
+    public bool HasUpdate => App || Mpv;
+    public string ActionLabel => App && Mpv ? "全部更新" : App ? "更新播放器" : "更新内核";
+    public string Summary => App && Mpv ? $"可更新 Luma Player {Player.Version} 和 mpv {Engine.Version}" :
+        App ? $"可更新 Luma Player {Player.Version}" : Mpv ? $"可更新 mpv {Engine.Version}" : "";
+
+    public string Confirmation => Summary + "。将从 GitHub 下载并校验文件。" +
+        (Mpv ? "\n\nmpv 会安装到新目录，重启播放器后生效。原内核会保留。" : "") +
+        (App ? "\n\n在更新页面等待下载完成可直接打开安装程序，也可稍后从此页启动。请按提示关闭播放器并完成安装。" : "");
+
+    private static string Describe(string current, ReleaseResult result) => result.Status switch
+    {
+        ReleaseStatus.Available => $"{current}   →   {result.Version}",
+        ReleaseStatus.Current when current.Contains("尚未安装") => $"{current}，首次播放可安装 {result.Version}",
+        ReleaseStatus.Current => current + "   ·   已是最新版本",
+        ReleaseStatus.Custom => current + (result.Version == null ? "" : $"   ·   官方版本 {result.Version}"),
+        ReleaseStatus.Incompatible => current + $"   ·   {result.Version} 暂无可验证的兼容安装包",
+        ReleaseStatus.Unpublished => current + "   ·   暂无正式版",
+        ReleaseStatus.Failed => current + "   ·   检查失败，请稍后重试",
+        _ => current
+    };
+}
+
+public sealed class UpdateOutcome
+{
+    private readonly string? _hash;
+    public string Message { get; }
+    public string? InstallerPath { get; }
+
+    internal UpdateOutcome(string message, string? path, string? hash)
+    {
+        Message = message;
+        InstallerPath = path;
+        _hash = hash;
+    }
+
+    public async Task LaunchInstallerAsync(CancellationToken token)
+    {
+        if (InstallerPath == null || _hash == null) throw new InvalidOperationException();
+        // A deferred launch may come much later than the original download.
+        // Keep the verified file open through handoff to the Windows shell.
+        using var input = File.OpenRead(InstallerPath);
+        var hash = await System.Security.Cryptography.SHA256.HashDataAsync(input, token).ConfigureAwait(false);
+        if (Convert.ToHexStringLower(hash) != _hash) throw new InvalidDataException("安装程序已更改。");
+        token.ThrowIfCancellationRequested();
+        using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(InstallerPath)
+            { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(InstallerPath)! });
+    }
+}
+
+public sealed partial class ReleaseCheck
+{
+    private sealed class DownloadProgress(IProgress<string> target, string product) : IProgress<int>
+    {
+        public void Report(int value) => target.Report(value < 80 ?
+            $"正在下载{product}   {value * 100 / 80}%" : $"正在校验{product}…");
+    }
+
+    // Only the confirmation click calls this. A failure in one repository
+    // must not prevent a valid, independent update of the other product.
+    public async Task<UpdateOutcome> ApplyAsync(UpdateReport report, IProgress<string> progress,
+        CancellationToken cancellation = default)
+    {
+        string? path = null;
+        var messages = new List<string>();
+        if (report.Engine is { Status: ReleaseStatus.Available, Package: { Engine: true } engine })
+        {
+            try
+            {
+                await _engine.InstallVersionAsync(engine, new DownloadProgress(progress, "mpv 内核"), cancellation)
+                    .ConfigureAwait(false);
+                messages.Add($"mpv {engine.Version} 已安装，重启播放器后生效。");
+            }
+            catch (Exception e) when (UpdateFailure(e, cancellation))
+            {
+                messages.Add("mpv 更新失败，已保留原内核。请重新检查更新。");
+            }
+        }
+        if (report.Player is { Status: ReleaseStatus.Available, Package: { Engine: false } app } && app.Version > Installed)
+        {
+            try
+            {
+                path = await DownloadInstallerAsync(app, new DownloadProgress(progress, "播放器安装程序"), cancellation)
+                    .ConfigureAwait(false);
+                messages.Add($"Luma Player {app.Version} 安装包已校验，请按安装程序提示完成更新。");
+            }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested && messages.Count > 0)
+            {
+                messages.Add("已取消播放器下载。");
+            }
+            catch (Exception e) when (UpdateFailure(e, cancellation))
+            {
+                messages.Add("播放器安装包下载或校验失败，请重新检查更新。");
+            }
+        }
+        return new(string.Join(Environment.NewLine, messages), path, report.Player.Package?.Hash);
+    }
+
+    private static bool UpdateFailure(Exception e, CancellationToken token) =>
+        !token.IsCancellationRequested && e is IOException or UnauthorizedAccessException
+            or HttpRequestException or InvalidDataException or BadImageFormatException or InvalidOperationException
+            or OperationCanceledException or NotSupportedException;
+
+    private async Task<string> DownloadInstallerAsync(ReleaseAsset asset, IProgress<int> progress, CancellationToken token)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromMinutes(10));
+        var directory = Directory.CreateDirectory(Path.Combine(_folder, "Updates", asset.Version.ToString())).FullName;
+        var path = Path.Combine(directory, InstallerName);
+        string stage = Path.Combine(directory, Path.GetRandomFileName());
+        try
+        {
+            progress.Report(0);
+            await asset.DownloadAsync(_download, stage, progress, timeout.Token).ConfigureAwait(false);
+            ReleaseAsset.CheckBinary(stage, false);
+            timeout.Token.ThrowIfCancellationRequested();
+            File.Move(stage, path, overwrite: true);
+            return path;
+        }
+        finally
+        {
+            try { File.Delete(stage); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+    }
+}

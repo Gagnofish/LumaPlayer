@@ -189,7 +189,7 @@ internal sealed partial class PlayerWindow : Window
             _audioImage.Source ??= mark;
             _heroImage.Source = await LoadAsset("Welcome.png");
         }
-        catch (Exception) { Notify("未能读取背景图片。请完整解压程序文件夹。", true); }
+        catch (Exception) { Notify("未能读取背景图片，请重新运行安装程序。", true); }
         if (StartupLog.Diagnostic && Environment.GetEnvironmentVariable("LUMAPLAYER_CHECK_VOLUME") == "1")
             await CheckVolumeAsync(testVideo);
         else StartUpdateCheck();
@@ -247,7 +247,7 @@ internal sealed partial class PlayerWindow : Window
         catch (Exception ex)
         {
             Notify(ex is DllNotFoundException or BadImageFormatException
-                ? "无法加载播放内核。请完整解压 x64 版，并确认 libmpv-2.dll 位于程序旁。"
+                ? "无法加载播放内核。请检查自定义内核或在设置中检查更新。"
                 : $"播放器初始化失败。{ex.Message}", true);
             return false;
         }
@@ -268,7 +268,7 @@ internal sealed partial class PlayerWindow : Window
                 var prompt = new ContentDialog
                 {
                     XamlRoot = _root.XamlRoot, Title = "准备播放内核",
-                    Content = "首次播放需要 libmpv 0.42.0。可以从 mpv 官方 GitHub 下载并校验约 54 MB 的内核，或将现有的 libmpv-2.dll 放在播放器旁边。",
+                    Content = "首次播放需要安装 mpv 内核。是否从 mpv 官方 GitHub 下载并校验 libmpv 0.42.0（约 54 MB）？安装后可在“版本与更新”中检查新版。",
                     PrimaryButtonText = "下载并播放", CloseButtonText = "取消"
                 };
                 if (await prompt.ShowAsync() != ContentDialogResult.Primary || _closing) return false;

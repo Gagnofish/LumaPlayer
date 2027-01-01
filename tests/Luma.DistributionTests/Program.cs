@@ -5,6 +5,7 @@ using Luma.Core;
 var temp = Directory.CreateTempSubdirectory("Luma-distribution-");
 try
 {
+    await UpdateInstall.Run(temp.CreateSubdirectory("updates").FullName, Check);
     string app = temp.CreateSubdirectory("便携 目录").FullName;
     string portable = Path.Combine(app, "libmpv-2.dll");
     string cache = Path.Combine(temp.FullName, "LumaPlayer", "Engines", "0.42.0");

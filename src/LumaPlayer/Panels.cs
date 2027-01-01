@@ -96,7 +96,7 @@ internal sealed partial class PlayerWindow
     {
         UpdateSection();
         Detail("WinUI 3   ·   x64   ·   libmpv + FFmpeg");
-        Detail("推荐内核为 libmpv 0.42.0（LGPLv3）。许可与源码见 docs/libmpv.md。");
+        Detail("官方 LGPL 内核的许可与源码见 docs/libmpv.md。");
         Detail("最近播放记录只保存在本机。可在播放队列中移除最近播放记录。");
     }
 

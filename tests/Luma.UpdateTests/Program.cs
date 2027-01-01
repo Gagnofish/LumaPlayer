@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Luma.Core;
 using static Luma.Core.ReleaseStatus;
 
@@ -9,71 +10,169 @@ static void Check(bool condition, string test)
     Console.WriteLine($"PASS {test}");
 }
 
-static string Release(string tag, bool draft = false, bool prerelease = false,
-    string name = "LumaPlayer-win-x64.zip", string state = "uploaded") => JsonSerializer.Serialize(new
+const string playerRepo = "Gagnofish/LumaPlayer";
+const string engineRepo = "mpv-player/mpv";
+const string installer = "LumaPlayer-Setup-x64.exe";
+const string engineZip = "libmpv-v0.43.0-x86_64-w64-mingw32-lgpl.zip";
+const string pinnedDigest = "sha256:8e5f77430efc53ef175804ba6618527e3af0448a0dcabf04d3cc72659d1a6fce";
+const string digest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+// Real release responses contain unrelated assets too. Never fetch an asset,
+// trust html_url, or infer one product's version from the other repository.
+static string Release(string repo, string tag, string? name = null, string? state = "uploaded",
+    string? hash = digest, long? size = null, string? url = null, bool draft = false, bool prerelease = false)
+{
+    name ??= repo == playerRepo ? installer : $"libmpv-{tag}-x86_64-w64-mingw32-lgpl.zip";
+    size ??= repo == playerRepo ? 132_000_000 : 56_277_779;
+    url ??= $"https://github.com/{repo}/releases/download/{tag}/{name}";
+    return JsonSerializer.Serialize(new
     {
         tag_name = tag, draft, prerelease, html_url = "https://example.invalid/",
-        assets = new[] { new { name, state } }
-    });
+        assets = new object[]
+        {
+            new { name = "SHA256SUMS.txt", state = "uploaded" },
+            new { name, state, digest = hash, size, browser_download_url = url }
+        }
+    }, new JsonSerializerOptions { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull });
+}
 
 var folder = Directory.CreateTempSubdirectory("luma-updates-");
 try
 {
-    var fixture = new Fixture { Json = Release("v0.10.0") };
+    using var fixture = new Fixture();
     using var client = new HttpClient(fixture);
-    ReleaseCheck NewCheck() => new(new Version(0, 2, 0, 0), folder.FullName, client);
+    ReleaseCheck NewCheck() => new(new Version(0, 2, 8, 0), folder.FullName, client);
     var check = NewCheck();
-    var update = await check.CheckAsync(true);
-    Check(update.Status == Available && update.Version == new Version(0, 10, 0), "numeric stable version comparison");
+    var player = fixture.Player;
+    var engine = fixture.Engine;
+    var newPlayer = Release(playerRepo, "v0.10.0");
+    var newEngine = Release(engineRepo, "v0.43.0");
+    var currentPlayer = Release(playerRepo, "v0.2.8");
+    var currentEngine = Release(engineRepo, "v0.42.0", hash: pinnedDigest);
+    player.Json = newPlayer;
+    engine.Json = newEngine;
+    var both = await check.CheckAllAsync(true);
+    Check(!both.Skipped && both.HasUpdate && both.Player.Status == Available && both.Engine.Status == Available &&
+        both.Player.Version == new Version(0, 10, 0) && both.Engine.Version == new Version(0, 43, 0) &&
+        player.Count == 1 && engine.Count == 1, "one automatic check compares both independent stable releases numerically");
     Check(ReleaseCheck.ReleasePage.AbsoluteUri == "https://github.com/Gagnofish/LumaPlayer/releases/latest",
         "fixed browser link ignores release JSON URLs");
-    Check((await NewCheck().CheckAsync(true)).Status == Skipped && fixture.Count == 1, "cross-launch daily limit");
+    Check((await NewCheck().CheckAllAsync(true)).Skipped && player.Count == 1 && engine.Count == 1,
+        "one cross-launch daily limit covers both repositories");
     var stamp = Path.Combine(folder.FullName, "update-check");
     File.SetLastWriteTimeUtc(stamp, DateTime.UtcNow.AddDays(-2));
-    Check(check.SetAutomatic(false) && !NewCheck().Automatic &&
-          (await NewCheck().CheckAsync(true)).Status == Skipped && fixture.Count == 1, "persist opt-out");
-    fixture.Json = Release("v0.2.0");
-    Check((await check.CheckAsync(false)).Status == Current && fixture.Count == 2, "manual check while opted out");
+    Check(check.SetAutomatic(false) && !NewCheck().Automatic && (await NewCheck().CheckAllAsync(true)).Skipped &&
+        player.Count == 1 && engine.Count == 1, "persist opt-out for both repositories");
+    player.Json = currentPlayer;
+    engine.Json = currentEngine;
+    var current = await check.CheckAllAsync(false);
+    Check(!current.Skipped && !current.HasUpdate && current.Player.Status == Current && current.Engine.Status == Current &&
+        player.Count == 2 && engine.Count == 2, "manual check while opted out compares both installed versions");
     Check(check.SetAutomatic(true) && NewCheck().Automatic, "re-enable automatic checks");
-    fixture.Json = Release("v0.1.9");
-    Check((await check.CheckAsync(false)).Status == Current, "no downgrade");
+
+    player.Json = newPlayer;
+    var playerOnly = await check.CheckAllAsync(false);
+    Check(playerOnly.HasUpdate && playerOnly.Player.Status == Available && playerOnly.Engine.Status == Current,
+        "new installer with current mpv");
+    player.Json = Release(playerRepo, "v0.2.7");
+    engine.Json = newEngine;
+    var engineOnly = await check.CheckAllAsync(false);
+    Check(engineOnly.HasUpdate && engineOnly.Player.Status == Current && engineOnly.Engine.Status == Available,
+        "new mpv with no player downgrade");
+    var engineRequests = engine.Count;
+    Check((await check.CheckAsync(false)).Status == Current && engine.Count == engineRequests,
+        "legacy player check remains player-only");
+
     foreach (var tag in new[] { "v1.0.0-beta.1", "v1.2", "v2.0.0.1", "v01.2.0", "2.0.0" })
     {
-        fixture.Json = Release(tag);
-        Check((await check.CheckAsync(false)).Status == Unpublished, $"skip non-stable tag {tag}");
+        player.Json = Release(playerRepo, tag);
+        engine.Json = Release(engineRepo, tag);
+        var invalid = await check.CheckAllAsync(false);
+        Check(!invalid.HasUpdate && invalid.Player.Status == Unpublished && invalid.Engine.Status == Unpublished,
+            $"reject non-stable tag {tag} for both products");
     }
-    foreach (var invalid in new[] { Release("v1.0.0", draft: true), Release("v1.0.0", prerelease: true),
-        Release("v1.0.0", name: "other.zip"), Release("v1.0.0", state: "starter") })
+    player.Json = Release(playerRepo, "v1.0.0", draft: true);
+    engine.Json = Release(engineRepo, "v1.0.0", prerelease: true);
+    var unreleased = await check.CheckAllAsync(false);
+    Check(!unreleased.HasUpdate && unreleased.Player.Status == Unpublished && unreleased.Engine.Status == Unpublished,
+        "ignore drafts and prereleases");
+
+    foreach (var (reason, app, mpv) in new[]
     {
-        fixture.Json = invalid;
-        Check((await check.CheckAsync(false)).Status == Unpublished, $"skip unavailable package {invalid}");
+        ("old portable ZIP and standalone mpv", Release(playerRepo, "v0.10.0", "LumaPlayer-win-x64.zip"),
+            Release(engineRepo, "v0.43.0", "mpv-v0.43.0-x86_64-w64-mingw32.zip")),
+        ("wrong architecture or license", Release(playerRepo, "v0.10.0", "LumaPlayer-Setup-arm64.exe"),
+            Release(engineRepo, "v0.43.0", engineZip.Replace("-lgpl", "-gpl"))),
+        ("missing or unfinished upload state", Release(playerRepo, "v0.10.0", state: null),
+            Release(engineRepo, "v0.43.0", state: "starter")),
+        ("missing digest", Release(playerRepo, "v0.10.0", hash: null), Release(engineRepo, "v0.43.0", hash: null)),
+        ("invalid SHA-256", Release(playerRepo, "v0.10.0", hash: "sha256:abcd"),
+            Release(engineRepo, "v0.43.0", hash: digest[..^1] + "z")),
+        ("invalid size", Release(playerRepo, "v0.10.0", size: 0), Release(engineRepo, "v0.43.0", size: long.MaxValue)),
+        ("wrong host", Release(playerRepo, "v0.10.0", url: $"https://github.com.example.invalid/{playerRepo}/releases/download/v0.10.0/{installer}"),
+            Release(engineRepo, "v0.43.0", url: $"https://example.invalid/{engineRepo}/releases/download/v0.43.0/{engineZip}")),
+        ("wrong repository or release path", Release(playerRepo, "v0.10.0", url: $"https://github.com/other/LumaPlayer/releases/download/v0.10.0/{installer}"),
+            Release(engineRepo, "v0.43.0", url: $"https://github.com/{engineRepo}/releases/download/v0.44.0/{engineZip}"))
+    })
+    {
+        player.Json = app;
+        engine.Json = mpv;
+        var bad = await check.CheckAllAsync(false);
+        Check(!bad.HasUpdate && bad.Player.Status == Incompatible && bad.Engine.Status == Incompatible, $"reject {reason}");
     }
-    fixture.Json = "{";
-    Check((await check.CheckAsync(false)).Status == Failed, "malformed response");
-    fixture.Status = HttpStatusCode.NotFound;
-    Check((await check.CheckAsync(false)).Status == Unpublished, "repository without releases");
-    fixture.Status = HttpStatusCode.Forbidden;
-    Check((await check.CheckAsync(false)).Status == Failed, "rate-limited request");
+
+    player.Json = "{";
+    engine.Json = newEngine;
+    var badPlayer = await check.CheckAllAsync(false);
+    Check(badPlayer.HasUpdate && badPlayer.Player.Status == Failed && badPlayer.Engine.Status == Available,
+        "malformed player response does not hide a valid mpv update");
+    player.Json = newPlayer;
+    engine.Status = HttpStatusCode.Forbidden;
+    var badEngine = await check.CheckAllAsync(false);
+    Check(badEngine.HasUpdate && badEngine.Player.Status == Available && badEngine.Engine.Status == Failed,
+        "rate-limited mpv response does not hide a valid installer");
+    player.Status = engine.Status = HttpStatusCode.NotFound;
+    var empty = await check.CheckAllAsync(false);
+    Check(!empty.HasUpdate && empty.Player.Status == Unpublished && empty.Engine.Status == Unpublished,
+        "repositories without releases");
+
     File.SetLastWriteTimeUtc(stamp, DateTime.UtcNow.AddDays(-2));
-    fixture.Offline = true;
-    Check((await check.CheckAsync(true)).Status == Failed && (await NewCheck().CheckAsync(true)).Status == Skipped,
-        "expired check can retry once while offline");
+    var before = (player.Count, engine.Count);
+    player.Offline = engine.Offline = true;
+    var offline = await check.CheckAllAsync(true);
+    Check(!offline.HasUpdate && offline.Player.Status == Failed && offline.Engine.Status == Failed &&
+        (await NewCheck().CheckAllAsync(true)).Skipped && (player.Count, engine.Count) == (before.Item1 + 1, before.Item2 + 1),
+        "expired automatic check can retry each source once while offline");
 }
 finally { folder.Delete(recursive: true); }
 
 sealed class Fixture : HttpMessageHandler
 {
-    public string Json = "";
-    public HttpStatusCode Status = HttpStatusCode.OK;
-    public bool Offline;
-    public int Count;
+    public sealed class Source
+    {
+        public string Json = "";
+        public HttpStatusCode Status = HttpStatusCode.OK;
+        public bool Offline;
+        public int Count;
+    }
+
+    public Source Player { get; } = new();
+    public Source Engine { get; } = new();
+
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        if (request.Method != HttpMethod.Get || request.Headers.UserAgent.ToString() != "LumaPlayer/0.2.0" ||
-            request.RequestUri?.AbsoluteUri != "https://api.github.com/repos/Gagnofish/LumaPlayer/releases/latest")
-            throw new InvalidOperationException("Unexpected release request");
-        Count++;
-        if (Offline) throw new HttpRequestException();
-        return Task.FromResult(new HttpResponseMessage(Status) { Content = new StringContent(Json) });
+        cancellationToken.ThrowIfCancellationRequested();
+        if (request.Method != HttpMethod.Get || request.Headers.UserAgent.ToString() != "LumaPlayer/0.2.8" ||
+            request.Content != null || request.Headers.Authorization != null || request.Headers.Contains("Cookie"))
+            throw new InvalidOperationException("Unexpected update request or private data");
+        var source = request.RequestUri?.AbsoluteUri switch
+        {
+            "https://api.github.com/repos/Gagnofish/LumaPlayer/releases/latest" => Player,
+            "https://api.github.com/repos/mpv-player/mpv/releases/latest" => Engine,
+            _ => throw new InvalidOperationException("Unexpected release endpoint or automatic download")
+        };
+        Interlocked.Increment(ref source.Count);
+        if (source.Offline) throw new HttpRequestException();
+        return Task.FromResult(new HttpResponseMessage(source.Status) { Content = new StringContent(source.Json) });
     }
 }

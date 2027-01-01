@@ -2,27 +2,28 @@ using System.IO.Compression;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 
 [assembly: InternalsVisibleTo("Luma.DistributionTests")]
 
 namespace Luma.Core;
 
-/// <summary>Only InstallAsync makes a network request. Call it after user consent.</summary>
 public static class MpvDistribution
 {
-    private static readonly MpvStore Store = new(AppContext.BaseDirectory,
+    internal static readonly MpvStore Store = new(AppContext.BaseDirectory,
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData,
-            Environment.SpecialFolderOption.DoNotVerify), new HttpClient { Timeout = Timeout.InfiniteTimeSpan });
+            Environment.SpecialFolderOption.DoNotVerify), ReleaseAsset.DownloadClient);
     private static readonly Lock LoadLock = new();
     private static nint _module;
 
     public static bool Installed => Store.Installed;
+    public static string CurrentDescription => Store.Description;
     public static Task<bool> VerifyAsync(CancellationToken token = default) => Store.VerifyAsync(token);
     public static Task InstallAsync(IProgress<int>? progress = null, CancellationToken token = default) =>
         Store.InstallAsync(progress, token);
 
-    // The resolver can be called for each imported function. Pin the first
-    // successfully loaded module to avoid mixing versions within a process.
+    // Never unload or switch the native module in an active process.
     internal static nint LoadWindows()
     {
         lock (LoadLock)
@@ -33,66 +34,123 @@ public static class MpvDistribution
     }
 }
 
-internal sealed class MpvStore(string appDirectory, string localData, HttpClient client)
+internal sealed class MpvStore(string appDirectory, string localData, HttpClient client, string? appData = null)
 {
-    private const string Version = "0.42.0";
-    private const string Url = $"https://github.com/mpv-player/mpv/releases/download/v{Version}/libmpv-v{Version}-x86_64-w64-mingw32-lgpl.zip";
-    private const long ArchiveSize = 56_277_779;
-    private const string ZipHash = "8e5f77430efc53ef175804ba6618527e3af0448a0dcabf04d3cc72659d1a6fce";
-    private const string DllName = "libmpv-2.dll";
-    private const string DllHash = "94fb87247732c59915cd59808bc582e843a71c22214b7b6c1e5563aa8149cef4";
-    private const string LicenseName = "LICENSE.LGPL";
-    private const string LicenseHash = "72b672113d642cbb8ef5dcc76938db801983c56e50b1400ab930f1a64d6dc8d9";
-
+    internal static readonly ReleaseAsset Baseline = new(true, new Version(0, 42, 0), 56_277_779,
+        "8e5f77430efc53ef175804ba6618527e3af0448a0dcabf04d3cc72659d1a6fce");
+    private const string DllName = "libmpv-2.dll", LicenseName = "LICENSE.LGPL";
+    private sealed record Record(string Version, string Dll, string License);
+    private static readonly Record Bundled = new(Baseline.Version.ToString(),
+        "94fb87247732c59915cd59808bc582e843a71c22214b7b6c1e5563aa8149cef4",
+        "72b672113d642cbb8ef5dcc76938db801983c56e50b1400ab930f1a64d6dc8d9");
     private readonly string _adjacent = Path.Combine(appDirectory, DllName);
-    private readonly string _cache = Path.Combine(localData, "LumaPlayer", "Engines", Version);
-    private string CachedDll => Path.Combine(_cache, DllName);
-    private string CachedLicense => Path.Combine(_cache, LicenseName);
+    private readonly string _root = Path.Combine(appData ?? Path.Combine(localData, "LumaPlayer"), "Engines");
     private readonly SemaphoreSlim _installLock = new(1, 1);
+    private string Active => Path.Combine(_root, "active.json");
+    private string Previous => Path.Combine(_root, "previous.json");
+    private string Cached(Record info, string file) => Path.Combine(_root, info.Version, file);
+    private string? _loadedVersion;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _failed = new();
+    internal bool Custom => File.Exists(_adjacent);
+    internal bool Installed => Custom || Candidates().Any(info => File.Exists(Cached(info, DllName)));
+    internal Version CurrentVersion => Version.Parse(Candidates().First().Version);
+    internal string Description => Custom ? "mpv   自定义内核（手动管理）" : !Installed ?
+        "mpv   尚未安装" : _loadedVersion is { } loaded && loaded != CurrentVersion.ToString()
+            ? $"mpv   {loaded}（重启后使用 {CurrentVersion}）" : $"mpv   {CurrentVersion}";
 
-    internal bool Installed => File.Exists(_adjacent) || File.Exists(CachedDll);
+    // The selector contains only version and digests. Never take an arbitrary
+    // filename from disk, or use a selector to replace the pinned baseline.
+    private Record? Read(string path)
+    {
+        try
+        {
+            using var file = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            if (file.Length > 2048) return null;
+            var entry = JsonSerializer.Deserialize<Record>(file);
+            return entry is { Version: not null } && ReleaseCheck.ParseVersion("v" + entry.Version, out var v) &&
+                v > Baseline.Version && !_failed.ContainsKey(entry.Version) &&
+                ReleaseAsset.ValidHash(entry.Dll) && ReleaseAsset.ValidHash(entry.License) &&
+                File.Exists(Cached(entry, DllName)) && File.Exists(Cached(entry, LicenseName)) ? entry : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return null; }
+    }
+
+    private IEnumerable<Record> Candidates()
+    {
+        if (Read(Active) is { } active) yield return active;
+        if (Read(Previous) is { } previous) yield return previous;
+        yield return Bundled;
+    }
 
     internal async Task<bool> VerifyAsync(CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
-        // An adjacent library is explicitly supplied by the user and may be
-        // a different compatible build. Only the managed cache is pinned.
-        if (File.Exists(_adjacent)) return true;
-        if (!File.Exists(CachedDll) || !File.Exists(CachedLicense)) return false;
+        if (Custom) return true;
+        foreach (var item in Candidates())
+        {
+            if (await MatchesAsync(item, token).ConfigureAwait(false)) return true;
+            if (item != Bundled) _failed.TryAdd(item.Version, 0);
+        }
+        return false;
+    }
+
+    private async Task<bool> MatchesAsync(Record info, CancellationToken token)
+    {
         try
         {
-            return await MatchesAsync(CachedLicense, LicenseHash, token).ConfigureAwait(false)
-                && await MatchesAsync(CachedDll, DllHash, token).ConfigureAwait(false);
+            return await HashAsync(Cached(info, LicenseName), token).ConfigureAwait(false) == info.License &&
+                await HashAsync(Cached(info, DllName), token).ConfigureAwait(false) == info.Dll;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 
     internal nint Load(Func<string, nint> load)
     {
-        if (File.Exists(_adjacent)) return load(_adjacent);
-        if (!File.Exists(CachedDll) || !File.Exists(CachedLicense))
-            throw new DllNotFoundException("未找到播放内核。");
-        // Keep a read-only share until LoadLibrary has mapped the verified
-        // file. This also protects callers that never called VerifyAsync.
-        using var dll = File.OpenRead(CachedDll);
-        using var license = File.OpenRead(CachedLicense);
-        if (Convert.ToHexStringLower(SHA256.HashData(license)) != LicenseHash ||
-            Convert.ToHexStringLower(SHA256.HashData(dll)) != DllHash)
-            throw new InvalidDataException("播放内核校验失败，请重新下载。");
-        return load(CachedDll);
+        if (Custom) return load(_adjacent);
+        Exception? problem = null;
+        foreach (var info in Candidates())
+        {
+            string path = Cached(info, DllName);
+            if (!File.Exists(path) || !File.Exists(Cached(info, LicenseName))) continue;
+            try
+            {
+                // Keep a read-only share while mapping precisely the verified file.
+                using var dll = File.OpenRead(path);
+                using var license = File.OpenRead(Cached(info, LicenseName));
+                if (Convert.ToHexStringLower(SHA256.HashData(license)) != info.License ||
+                    Convert.ToHexStringLower(SHA256.HashData(dll)) != info.Dll)
+                    throw new InvalidDataException("播放内核校验失败，请重新下载。");
+                var module = load(path);
+                _loadedVersion = info.Version;
+                return module;
+            }
+            catch (Exception e) when (e is IOException or InvalidDataException or DllNotFoundException
+                                      or BadImageFormatException or UnauthorizedAccessException)
+            {
+                problem = e;
+                if (info != Bundled) _failed.TryAdd(info.Version, 0);
+            }
+        }
+        throw problem ?? new DllNotFoundException("未找到播放内核。");
     }
 
-    internal async Task InstallAsync(IProgress<int>? progress = null, CancellationToken token = default)
+    internal Task InstallAsync(IProgress<int>? progress = null, CancellationToken token = default) =>
+        InstallVersionAsync(Baseline, progress, token);
+
+    internal async Task InstallVersionAsync(ReleaseAsset asset, IProgress<int>? progress, CancellationToken token)
     {
+        if (!asset.Engine || asset.Version <= Baseline.Version && asset != Baseline)
+            throw new InvalidDataException("不支持的内核版本。");
         await _installLock.WaitAsync(token).ConfigureAwait(false);
         try
         {
             progress?.Report(0);
-            if (!await VerifyAsync(token).ConfigureAwait(false))
+            if (Custom && asset != Baseline) throw new InvalidOperationException("自定义内核需手动管理。");
+            if (!await VerifyAsync(token).ConfigureAwait(false) || CurrentVersion < asset.Version)
             {
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
                 timeout.CancelAfter(TimeSpan.FromMinutes(5));
-                try { await InstallCoreAsync(progress, timeout.Token).ConfigureAwait(false); }
+                try { await InstallCoreAsync(asset, progress, timeout.Token).ConfigureAwait(false); }
                 catch (OperationCanceledException e) when (!token.IsCancellationRequested)
                 {
                     throw new HttpRequestException("播放内核下载超时，请检查网络后重试。", e);
@@ -103,34 +161,55 @@ internal sealed class MpvStore(string appDirectory, string localData, HttpClient
         finally { _installLock.Release(); }
     }
 
-    private async Task InstallCoreAsync(IProgress<int>? progress, CancellationToken token)
+    private async Task InstallCoreAsync(ReleaseAsset asset, IProgress<int>? progress, CancellationToken token)
     {
-        // Stage on the destination volume. The DLL is the final commit point,
-        // and no partial executable is ever visible at the active path.
-        var stage = Directory.CreateDirectory(Path.Combine(_cache, Path.GetRandomFileName())).FullName;
+        var version = asset.Version.ToString();
+        var folder = Path.Combine(_root, version);
+        var stage = Directory.CreateDirectory(Path.Combine(folder, Path.GetRandomFileName())).FullName;
         try
         {
-            var zipPath = Path.Combine(stage, "libmpv.zip");
-            await DownloadAsync(zipPath, progress, token).ConfigureAwait(false);
-            await using var file = File.OpenRead(zipPath);
-            if (Convert.ToHexStringLower(await SHA256.HashDataAsync(file, token).ConfigureAwait(false)) != ZipHash)
+            string archive = Path.Combine(stage, "libmpv.zip");
+            await asset.DownloadAsync(client, archive, progress, token).ConfigureAwait(false);
+            await using var file = File.OpenRead(archive);
+            if (Convert.ToHexStringLower(await SHA256.HashDataAsync(file, token).ConfigureAwait(false)) != asset.Hash)
                 throw new InvalidDataException("播放内核压缩包校验失败。");
             progress?.Report(85);
             file.Position = 0;
             using var zip = new ZipArchive(file, ZipArchiveMode.Read, leaveOpen: true);
-            var license = await ExtractAsync(zip, stage, LicenseName, LicenseHash, token).ConfigureAwait(false);
-            var dll = await ExtractAsync(zip, stage, DllName, DllHash, token).ConfigureAwait(false);
+            if (zip.Entries.Count > 512) throw new InvalidDataException("压缩包文件数量异常。");
+            var license = await ExtractAsync(zip, stage, LicenseName, 1024 * 1024, token).ConfigureAwait(false);
+            var dll = await ExtractAsync(zip, stage, DllName, 384 * 1024 * 1024, token).ConfigureAwait(false);
+            var info = new Record(version, await HashAsync(dll, token).ConfigureAwait(false),
+                await HashAsync(license, token).ConfigureAwait(false));
+            if (asset == Baseline && info != Bundled) throw new InvalidDataException("内核文件校验失败。");
+            ReleaseAsset.CheckBinary(dll, true);
+            using (var header = new StreamReader(Entry(zip, "include/mpv/client.h", 1024 * 1024).Open()))
+            {
+                var api = await header.ReadToEndAsync(token).ConfigureAwait(false);
+                if (!Regex.IsMatch(api, @"(?m)^#define[ \t]+MPV_CLIENT_API_VERSION[ \t]+MPV_MAKE_VERSION\(2,\s*\d+\)"))
+                    throw new InvalidDataException("内核 API 版本不兼容。");
+            }
             progress?.Report(98);
             token.ThrowIfCancellationRequested();
-            try
+            // Serialize the short commit across processes. The old DLL can
+            // stay mapped until the next player launch.
+            using var gate = File.Open(Path.Combine(_root, "install.lock"), FileMode.OpenOrCreate,
+                FileAccess.ReadWrite, FileShare.None);
+            if (Custom) throw new InvalidOperationException("自定义内核需手动管理。");
+            if (CurrentVersion > asset.Version) return;
+            if (!await MatchesAsync(info, token).ConfigureAwait(false))
             {
-                File.Move(license, CachedLicense, overwrite: true);
-                File.Move(dll, CachedDll, overwrite: true);
+                File.Move(license, Cached(info, LicenseName), overwrite: true);
+                File.Move(dll, Cached(info, DllName), overwrite: true);
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            if (asset != Baseline)
             {
-                // Another player may already have installed and mapped this DLL.
-                if (!await VerifyAsync(token).ConfigureAwait(false)) throw;
+                var marker = Path.Combine(stage, "active.json");
+                await File.WriteAllTextAsync(marker, JsonSerializer.Serialize(info), token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                if (File.Exists(Active)) File.Replace(marker, Active, Previous);
+                else File.Move(marker, Active);
+                _failed.TryRemove(info.Version, out _);
             }
         }
         finally
@@ -140,53 +219,31 @@ internal sealed class MpvStore(string appDirectory, string localData, HttpClient
         }
     }
 
-    private async Task DownloadAsync(string path, IProgress<int>? progress, CancellationToken token)
+    private static ZipArchiveEntry Entry(ZipArchive zip, string name, long limit)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, Url);
-        request.Headers.UserAgent.ParseAdd("LumaPlayer");
-        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token)
-            .ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        await using var source = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-        await using var destination = CreateFile(path);
-        var buffer = new byte[81920];
-        long received = 0;
-        int last = 0;
-        while (true)
-        {
-            int count = await source.ReadAsync(buffer, token).ConfigureAwait(false);
-            if (count == 0) break;
-            received += count;
-            if (received > ArchiveSize) throw new InvalidDataException("播放内核下载大小异常。");
-            await destination.WriteAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
-            int percent = (int)(received * 80 / ArchiveSize);
-            if (percent != last) progress?.Report(percent);
-            last = percent;
-        }
+        var found = zip.Entries.Where(e => e.FullName.Equals(name, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+        if (found.Length != 1 || found[0].FullName != name || found[0].Length <= 0 || found[0].Length > limit)
+            throw new InvalidDataException($"内核包中的 {name} 不兼容。");
+        return found[0];
     }
 
     private static async Task<string> ExtractAsync(ZipArchive zip, string directory, string name,
-        string expectedHash, CancellationToken token)
+        long limit, CancellationToken token)
     {
-        // Only extract the two exact, fixed filenames after validating the entire ZIP.
-        var entry = zip.GetEntry(name) ?? throw new InvalidDataException($"压缩包缺少 {name}。");
+        var entry = Entry(zip, name, limit);
         var path = Path.Combine(directory, name);
-        await using (var source = entry.Open())
-        await using (var destination = CreateFile(path))
-            await source.CopyToAsync(destination, token).ConfigureAwait(false);
-        if (!await MatchesAsync(path, expectedHash, token).ConfigureAwait(false))
-            throw new InvalidDataException($"{name} 校验失败。");
+        await using var source = entry.Open();
+        await using var destination = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+            81920, FileOptions.Asynchronous);
+        await source.CopyToAsync(destination, token).ConfigureAwait(false);
+        if (destination.Length != entry.Length) throw new InvalidDataException("解压数据不完整。");
         return path;
     }
 
-    private static FileStream CreateFile(string path) =>
-        new(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.Asynchronous);
-
-    private static async Task<bool> MatchesAsync(string path, string expected, CancellationToken token)
+    private static async Task<string> HashAsync(string path, CancellationToken token)
     {
         await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
             81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        var hash = await SHA256.HashDataAsync(file, token).ConfigureAwait(false);
-        return Convert.ToHexStringLower(hash) == expected;
+        return Convert.ToHexStringLower(await SHA256.HashDataAsync(file, token).ConfigureAwait(false));
     }
 }

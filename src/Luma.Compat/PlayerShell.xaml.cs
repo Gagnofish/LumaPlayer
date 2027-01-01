@@ -204,7 +204,7 @@ public partial class PlayerShell : Window
                 if (!await MpvDistribution.VerifyAsync(_close.Token))
                 {
                     if (StartupLog.Diagnostic || MessageBox.Show(this,
-                        "首次播放需要 libmpv 0.42.0。是否从 mpv 官方 GitHub 下载并校验约 54 MB 的播放内核？\n\n也可以取消并将已有的 libmpv-2.dll 放在程序旁。", "安装播放内核",
+                        "首次播放需要安装 mpv 内核。是否从 mpv 官方 GitHub 下载并校验 libmpv 0.42.0（约 54 MB）？\n\n安装后可在“设置”中检查新版。", "安装播放内核",
                         MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
                     await MpvDistribution.InstallAsync(new Progress<int>(n =>
                     {
