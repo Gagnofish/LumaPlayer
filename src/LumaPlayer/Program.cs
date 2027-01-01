@@ -39,10 +39,19 @@ internal static class Program
         StartupLog.Mark("正在启动 XAML");
         Application.Start(_ =>
         {
-            StartupLog.Mark("XAML 调度器已启动");
-            SynchronizationContext.SetSynchronizationContext(
-                new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
-            new App();
+            try
+            {
+                StartupLog.Mark("XAML 调度器已启动");
+                SynchronizationContext.SetSynchronizationContext(
+                    new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
+                new App();
+                StartupLog.Mark("WinUI 应用已创建");
+            }
+            catch (Exception e)
+            {
+                Report(e);
+                Environment.Exit(1);
+            }
         });
     }
 
@@ -63,13 +72,16 @@ internal sealed partial class App : Application, IXamlMetadataProvider
     public App()
     {
         UnhandledException += (_, args) => Program.Report(args.Exception);
-        Resources.MergedDictionaries.Add(new XamlControlsResources());
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         try
         {
+            // Application.Start constructs App before WinUI finishes creating its
+            // core application. Access the live resource dictionary only after launch.
+            StartupLog.Mark("正在加载 WinUI 控件资源");
+            Resources.MergedDictionaries.Add(new XamlControlsResources());
             StartupLog.Mark("正在创建 WinUI 窗口");
             _window = new PlayerWindow();
             _window.Activate();

@@ -35,13 +35,19 @@ echo LumaPlayer offline startup check. No upload. This can take 10 seconds.
  "  Note ('Windows '+[Environment]::OSVersion.Version+' / '+$arch);" ^
  "  $name='LumaPlayer.exe'; if(-not [IO.File]::Exists((Join-Path $dir $name))){$name='LumaPlayer-Compat.exe'};" ^
  "  $exe=Join-Path $dir $name; if(-not [IO.File]::Exists($exe)){Note 'Place Diagnose.cmd next to LumaPlayer.exe or LumaPlayer-Compat.exe in the extracted folder.';return};" ^
+ "  $version=(Get-Item -LiteralPath $exe).VersionInfo.FileVersion; Note ('Version: '+$version);" ^
+ "  if(-not $version){Note 'Invalid app file. Extract the complete ZIP into a new empty folder.';return};" ^
  "  $size=(Get-Item -LiteralPath $exe).Length; Note ('Starting '+$name+' ('+$size+' bytes)');" ^
  "  if($name -eq 'LumaPlayer.exe' -and $size -lt 10MB){" ^
  "    $required='hostfxr.dll','hostpolicy.dll','coreclr.dll','LumaPlayer.runtimeconfig.json','LumaPlayer.dll','Luma.Core.dll','Microsoft.ui.xaml.dll','Microsoft.WinUI.dll','Microsoft.WindowsAppRuntime.dll','Assets\Luma.ico';" ^
  "    if(-not [IO.File]::Exists((Join-Path $dir 'LumaPlayer.pri'))){$required+='resources.pri'};" ^
  "    $missing=$required | Where-Object {-not [IO.File]::Exists((Join-Path $dir $_))};" ^
  "    if($missing){Note ('Missing: '+($missing -join ', ')); Note 'Extract the full WinUI ZIP to a new folder, or use LumaPlayer-Compat.exe.';return};" ^
- "    Note 'Core WinUI and .NET files present.';" ^
+ "    foreach($part in 'LumaPlayer.dll','Luma.Core.dll','LumaPlayer-Compat.exe'){" ^
+ "      $file=Join-Path $dir $part; if([IO.File]::Exists($file) -and (Get-Item -LiteralPath $file).VersionInfo.FileVersion -ne $version){" ^
+ "        Note ('Damaged or mismatched file: '+$part+'. Extract to a new empty folder.');return" ^
+ "      }" ^
+ "    }; Note 'Core WinUI and .NET files present.';" ^
  "  }" ^
  "  if($name -eq 'LumaPlayer-Compat.exe'){[void][IO.Directory]::CreateDirectory($log);$env:DOTNET_BUNDLE_EXTRACT_BASE_DIR=Join-Path $log 'bundle-debug'};" ^
  "  $start=Get-Date; $proc=Start-Process -FilePath $exe -WorkingDirectory $dir -PassThru; $handle=$proc.Handle;" ^

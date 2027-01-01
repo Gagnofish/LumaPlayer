@@ -55,6 +55,13 @@ try {
                 }
             }
             if (!$loaded) { throw "$app did not show a responsive main window" }
+            if (!$testMenus) {
+                $stages = Get-Content $log -Encoding UTF8 -Raw
+                if ($stages -notmatch '(?s)WinUI 应用已创建.*正在加载 WinUI 控件资源.*正在创建 WinUI 窗口.*WinUI 窗口已加载') {
+                    throw 'WinUI did not complete the expected application, resources and window startup sequence.'
+                }
+                Write-Host 'PASS WinUI startup order and initial layout'
+            }
             if ($testMenus) { Write-Host 'PASS WPF subtitle flyout rendered Chinese, Latin and numeric glyphs' }
             Start-Sleep 2
             Save-HomePreview -ProcessId $proc.Id

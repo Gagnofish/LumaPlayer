@@ -2,7 +2,9 @@
 
 Windows 11 x64 影音播放器。WinUI 3 主版本和独立 WPF 兼容版共用 libmpv 播放内核、媒体库、播放列表、主题和播放记录。LumaPlayer 是独立项目，不会替换系统自带的媒体播放器。
 
-0.2.1 修复了兼容版菜单的字体继承问题，并让两个版本共用微软开源的 Fluent 播放图标。两张图是布局设计稿，使用自绘插画和示例影片。实际效果受显示缩放、Windows 主题、显卡及系统动画设置影响。
+0.2.2 修复了主程序在窗口出现前退出的问题。WinUI 现在等应用初始化完成后才加载控件资源。更新时请解压到新文件夹，避免旧版本和新版本文件混用。
+
+两张图是布局设计稿，使用自绘插画和示例影片。实际效果受显示缩放、Windows 主题、显卡及系统动画设置影响。
 
 [最新版本](https://github.com/Gagnofish/LumaPlayer/releases/latest) · [查看所有版本](https://github.com/Gagnofish/LumaPlayer/releases) · [播放内核与许可](docs/libmpv.md)
 
@@ -122,6 +124,6 @@ dotnet run -c Release --project tests/Luma.EngineTests -- --require-sample
 
 ## 发布维护
 
-每次推送到 `main` 或提出合并请求，工作流都会在 Windows 上构建，检查程序包，并实际启动两个入口。主分支成功时会保留可下载的测试包。正式发布时，先修改 `Directory.Build.props` 中的版本号并合入主分支。再为测试通过的提交创建同版本的轻量标签，如 `v0.2.1`，将标签推送到远端。工作流只在版本号匹配、全部测试及启动检查通过时创建 GitHub Release。
+每次推送到 `main` 或提出合并请求，工作流都会在 Windows 上构建，检查程序包，并实际启动两个入口。主分支成功时会保留可下载的测试包。正式发布时，先修改 `Directory.Build.props` 中的版本号并合入主分支。再为测试通过的提交创建同版本的轻量标签，如 `v0.2.2`，将标签推送到远端。工作流只在版本号匹配、全部测试及启动检查通过时创建 GitHub Release。
 
 本地打包使用 Python 3.11 或更新版本，先按上面的步骤发布两个程序并生成测试片，再运行 `python tools/package.py`。源码压缩包取自 Git 的 HEAD 提交。输出位于 `artifacts/release`。在 Windows 上可用 `pwsh -File tools/check-startup.ps1 -Archive artifacts/release/LumaPlayer-win-x64.zip` 检查刚解压的包。

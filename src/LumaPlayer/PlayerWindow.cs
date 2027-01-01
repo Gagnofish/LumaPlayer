@@ -148,11 +148,11 @@ internal sealed partial class PlayerWindow : Window
     private async void Ready(object sender, RoutedEventArgs args)
     {
         _root.Loaded -= Ready;
-        StartupLog.Mark("WinUI 窗口已加载");
         _root.XamlRoot.Changed += (_, _) => MoveVideo();
         TintChrome();
         UpdateLayout();
         _timer.Start();
+        StartupLog.Mark("WinUI 窗口已加载");
         var paths = Environment.GetCommandLineArgs().Skip(1).ToArray();
         if (!StartupLog.Diagnostic && paths.Length > 0)
         {
