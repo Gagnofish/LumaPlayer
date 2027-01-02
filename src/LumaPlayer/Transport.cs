@@ -11,9 +11,11 @@ namespace LumaPlayer;
 
 internal sealed partial class PlayerWindow
 {
-    private readonly Grid _audio = new() { RequestedTheme = ElementTheme.Dark, Background = Brush(0xFF141414) };
+    private readonly Grid _audio = new()
+    {
+        RequestedTheme = ElementTheme.Dark, Background = Brush(0xFF141414), Visibility = Collapsed
+    };
     private readonly Image _audioImage = new() { Width = 160, Height = 160 };
-    private readonly ProgressRing _progressRing = new() { Width = 32, Height = 32, Foreground = Accent };
     private readonly TextBlock _audioTitle = Text("", 28, true);
     private readonly TextBlock _audioDetail = Text("", 14, opacity: .65);
     private readonly Grid _timeline = Columns(60, 0, 60);
@@ -152,7 +154,7 @@ internal sealed partial class PlayerWindow
         var actions = _transport.Place(Columns(0, -1, 0), row: 1);
         actions.Margin = new(NowInset, 0, NowInset, 0);
         actions.Place(_nowSlot);
-        _nowButton = _nowSlot.Place(NowPlayingButton());
+        SetupNowPlaying();
 
         _shuffleIcon.Foreground = Accent;
         _shuffle = SubtleButton(_shuffleOff, Pick("Shuffle", "随机播放"), Shuffle);
@@ -688,7 +690,7 @@ internal sealed partial class PlayerWindow
         if (!_playingView) return;
         // Native video and caption buttons can consume pointer messages.
         CheckMouseMovement();
-        if (_overControls || (_motion.Visible && _overCaption) || _notice.IsOpen || _scrub.Active ||
+        if (_overControls || (_motion.Visible && _overCaption) || NoticeVisible || _scrub.Active ||
             _picking || _modal || _flyouts.ContainsValue(true) || _otherFlyouts > 0 ||
             _seek.PointerCaptures is { Count: > 0 } ||
             _player is not { Loaded: true, Width: > 0, Height: > 0 } ||

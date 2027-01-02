@@ -20,10 +20,10 @@ internal sealed class VideoSurface : IDisposable
     private (double Scale, double Top, double Bottom) _bands;
     internal bool Composited => _overlay != null;
     private bool _projectPage;
-    private int _warmupFrames;
+    internal bool ProjectionPending { get; private set; }
     internal void ProjectPage(bool show)
     {
-        if (!show) RestoreOpacity();
+        if (!show) RevealProjection();
         _projectPage = show;
         _overlay?.ProjectPage(show);
     }
@@ -106,14 +106,13 @@ internal sealed class VideoSurface : IDisposable
         }
         if (resize)
         {
-            // A hidden island won't paint. Let it present underneath the
-            // original XAML before exposing the full-size swap chain. Keep
-            // alpha nonzero so DWM doesn't cull the first composition pass.
-            if (_last == null && _projectPage && _overlay != null &&
-                SetLayeredWindowAttributes(Handle, 0, 1, LayerAlpha))
+            // A child swap chain can appear before its newly created XAML
+            // island. Clip the HWND *before* enlarging it. Keep one pixel at
+            // the window corner so the island can actually render.
+            if (_last == null && _projectPage && _overlay != null && !MaskProjection())
             {
-                _warmupFrames = 3;
-                CompositionTarget.Rendering += OnWarmupFrame;
+                ReleaseOverlay();
+                return;
             }
             var flags = NoActivate | (_last == null ? Show : NoZOrder);
             if (!SetWindowPos(Handle, 0, frame.X, 0, frame.Width, frame.Height, flags))
@@ -125,18 +124,26 @@ internal sealed class VideoSurface : IDisposable
         _last = frame;
     }
 
-    private void OnWarmupFrame(object? sender, object args)
+    internal bool MaskProjection()
     {
-        if (_warmupFrames > 1) _warmupFrames--;
-        else RestoreOpacity();
+        if (ProjectionPending) return true;
+        if (Handle == 0 || _overlay == null) return false;
+        nint mask = CreateRectRgn(0, 0, 1, 1);
+        if (mask == 0) return false;
+        if (SetWindowRgn(Handle, mask, false) == 0)
+        {
+            DeleteObject(mask);
+            return false;
+        }
+        ProjectionPending = true;
+        return true;
     }
 
-    private void RestoreOpacity()
+    internal void RevealProjection()
     {
-        if (_warmupFrames == 0) return;
-        CompositionTarget.Rendering -= OnWarmupFrame;
-        _warmupFrames = 0;
-        if (Handle != 0) SetLayeredWindowAttributes(Handle, 0, 255, LayerAlpha);
+        if (!ProjectionPending) return;
+        ProjectionPending = false;
+        SetWindowRgn(Handle, 0, false);
     }
 
     // Reuse the decoder's actual child window for the thumbnail. mpv keeps
@@ -189,7 +196,7 @@ internal sealed class VideoSurface : IDisposable
 
     private void ReleaseOverlay()
     {
-        RestoreOpacity();
+        RevealProjection();
         var overlay = _overlay;
         _overlay = null;
         try { overlay?.Dispose(); }

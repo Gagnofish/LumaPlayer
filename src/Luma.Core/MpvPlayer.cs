@@ -28,6 +28,8 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
     private enum Request : byte { Load, Stop, Control, Seek, Subtitle, AudioTrack, SubtitleTrack, Device, TestFrame, Segment, Preview, FrameForward }
 
     public bool Loaded { get; private set; }
+    public bool PlaybackReady { get; private set; }
+    public bool AudioOnly => AudioTrackId.HasValue && !HasVideoFrames && !IsStillImage && Width == 0 && Height == 0;
     public bool Paused { get; private set; }
     public bool Ended { get; private set; }
     public bool Muted { get; private set; }
@@ -135,11 +137,16 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
         && !string.IsNullOrWhiteSpace(uri.Host) && uri.UserInfo.Length == 0
         && !path.Any(char.IsControl);
 
-    public void Load(string path)
+    public void Load(string path, double startSeconds = 0)
     {
         var file = IsWebMedia(path) ? new Uri(path).AbsoluteUri : Path.GetFullPath(path);
         ResetFile();
-        Send(Request.Load, "loadfile", file, "replace");
+        // A file-local start point lets mpv decode the resume frame first.
+        // It also expires automatically when the next file replaces this one.
+        if (double.IsFinite(startSeconds) && startSeconds > 0)
+            Send(Request.Load, "loadfile", file, "replace", "-1", "start=" + Number(startSeconds));
+        else
+            Send(Request.Load, "loadfile", file, "replace");
         SetPaused(false);
     }
 
@@ -157,7 +164,7 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
         if (_generation != 0) mpv_unobserve_property(_handle, _generation);
         _generation++;
         CancelTestFrame();
-        _loadAccepted = _started = Loaded = Ended = false;
+        _loadAccepted = _started = Loaded = PlaybackReady = Ended = false;
         _seekable = _leavingEnd = _pendingEnd = _transportStream = HasVideoFrames = false;
         FrameDuration = 0;
         _seekTarget = null;
@@ -406,6 +413,7 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
                 // A restart queued before our last seek was accepted belongs
                 // to the previous position, even on the very same file.
                 case EventId.PlaybackRestart when Loaded && _frameSeekCommands == 0:
+                    PlaybackReady = true;
                     _frameSeekPending = false;
                     _seekTarget = null;
                     break;

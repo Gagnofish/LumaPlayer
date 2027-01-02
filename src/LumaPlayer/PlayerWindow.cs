@@ -74,7 +74,9 @@ internal sealed partial class PlayerWindow : Window
         // Paint their translucent tint once, including behind notifications.
         Grid.SetRowSpan(_root.Place(_pageBackground), 3);
         _root.Place(_titleBar);
-        _root.Place(_notice, row: 1);
+        _root.Place(_notifications, row: 1);
+        _notifications.Place(_notice);
+        SetupResumeNotice();
         _root.Place(_navigation, row: 2);
         _root.Place(_stage, row: 2);
         _root.Place(_transport, row: 3);
@@ -236,7 +238,6 @@ internal sealed partial class PlayerWindow : Window
             // Explorer "Open with" starts the video surface without displaying
             // a second home page or indexing the user's folders in the background.
             ShowVideo(true, opening: true);
-            _audioDetail.Text = Pick("Opening…", "正在打开…");
             await OpenFilesAsync(paths, null);
             if (_closing) return;
             if (CurrentFile == null) ShowVideo(false);
@@ -299,9 +300,9 @@ internal sealed partial class PlayerWindow : Window
     {
         if (_closing || _surface == null || (_playingView && _videoLayoutPending)) return;
         if (_playingView && !_modal && _stage.XamlRoot is { } root &&
-            _player is { Loaded: true, Width: > 0, Height: > 0 } player && CurrentFile != null)
+            _player is { PlaybackReady: true, Width: > 0, Height: > 0 } player && CurrentFile != null && !_loading)
         {
-            var frame = VideoSurface.Measure(_stage, _root, _motion.Level, _notice.IsOpen);
+            var frame = VideoSurface.Measure(_stage, _root, _motion.Level, NoticeVisible);
             int bottom = frame.Bottom;
             if (_motion.CaptionLevel > _motion.Level)
             {
@@ -310,7 +311,7 @@ internal sealed partial class PlayerWindow : Window
             }
             player.SetSubtitleViewport(frame.Height, bottom);
             bool wasComposited = _surface.Composited;
-            _surface.Position(frame, _root, _titleBar.ActualHeight + _notice.ActualHeight, _transport.ActualHeight);
+            _surface.Position(frame, _root, _titleBar.ActualHeight + _notifications.ActualHeight, _transport.ActualHeight);
             if (_surface.Composited != wasComposited) TintChrome();
             bool busy = _scrub.Active || _picking || _otherFlyouts > 0 || _flyouts.ContainsValue(true);
             _surface.Pointer.Update(busy ? null : _surface.Frame,
@@ -322,7 +323,7 @@ internal sealed partial class PlayerWindow : Window
             bool wasComposited = _surface.Composited;
             bool preview = !_playingView && !_modal && !_loading && !_stillImage && CurrentFile != null &&
                 _nowTile.Visibility == Visibility.Visible && _nowButton.Visibility == Visibility.Visible &&
-                _player is { Loaded: true, Width: > 0, Height: > 0 } && _surface.Preview(_nowTile, _root);
+                _player is { PlaybackReady: true, Width: > 0, Height: > 0 } && _surface.Preview(_nowTile, _root);
             if (preview) _player!.SetSubtitleViewport(1, 1);
             else _surface.Hide();
             if (wasComposited) TintChrome();
@@ -331,6 +332,7 @@ internal sealed partial class PlayerWindow : Window
 
     private void Notify(string text, bool problem = false)
     {
+        DismissResumeNotice();
         _notice.Message = text;
         _notice.Severity = problem ? InfoBarSeverity.Warning : InfoBarSeverity.Informational;
         _notice.IsOpen = true;
@@ -456,20 +458,20 @@ internal sealed partial class PlayerWindow : Window
         bool leavingVideo = _surface!.Composited;
         _surface.Hide();
         if (leavingVideo) TintChrome();
+        DismissResumeNotice();
         _notice.IsOpen = false;
+        _audio.Visibility = Collapsed;
         if (show && !_playingView) ShowVideo(true);
         else FitTransport();
         if (!_playingView && _page == Location.Queue) RenderPage(false);
-        _audio.Visibility = _progressRing.Visibility = Visibility.Visible;
-        _progressRing.IsActive = true;
         _audioTitle.Text = _nowPlaying.Text = _songs.GetValueOrDefault(CurrentFile!)?.Title ?? FileLabel(CurrentFile!);
         LoadArtwork(CurrentFile!);
         _nowButton.IsEnabled = true;
         Title = $"{_nowPlaying.Text} – {AppName}";
-        _audioDetail.Text = Pick("Opening…", "正在打开…");
         ResetSeek();
         _play.IsEnabled = _seek.IsEnabled = false;
-        _player.Load(CurrentFile!);
+        _resumeFrom = StartupLog.Diagnostic || _pictureFile ? 0 : _history.ResumePosition(CurrentFile!);
+        _player.Load(CurrentFile!, _resumeFrom);
         if (_index < 0 || _player == null) return;
         _player.SetVolume(_volume.Value);
         _player.SetMuted(_muted);
@@ -486,14 +488,6 @@ internal sealed partial class PlayerWindow : Window
             _library.Remember(new[] { CurrentFile });
             if (MediaLibrary.IsAudio(CurrentFile) && !_songs.ContainsKey(CurrentFile)) LoadLibrary();
         }
-        _progressRing.Visibility = Collapsed;
-        _progressRing.IsActive = false;
-        var seconds = StartupLog.Diagnostic || _pictureFile ? 0 : _history.ResumePosition(CurrentFile);
-        if (seconds > 0)
-        {
-            _player.Seek(seconds);
-            Notify(Pick($"Resumed at {Clock(seconds)}", $"已从 {Clock(seconds)} 继续播放"));
-        }
         _saveAt = Environment.TickCount64 + 1500;
         if (!_pictureFile)
             foreach (var file in _additionalSubs) _player.AddSubtitle(file);
@@ -502,7 +496,7 @@ internal sealed partial class PlayerWindow : Window
 
     private void SavePosition()
     {
-        if (_pictureFile || StartupLog.Diagnostic || _player is not { Loaded: true } p || CurrentFile == null || _loading) return;
+        if (_pictureFile || StartupLog.Diagnostic || _player is not { PlaybackReady: true } p || CurrentFile == null || _loading) return;
         _history.Record(CurrentFile, p.Ended ? p.Duration : p.Position, p.Duration);
         _saveAt = Environment.TickCount64 + 10000;
     }
@@ -534,10 +528,14 @@ internal sealed partial class PlayerWindow : Window
                     SavePosition();
                 else _saveAt = now + 10000;
             }
-            bool video = _player.Width > 0 && _player.Height > 0;
-            _audio.Visibility = video ? Collapsed : Visibility.Visible;
-            if (!video) _audioDetail.Text = _songs.TryGetValue(CurrentFile, out var track)
+            // FileLoaded precedes dimensions and track selection. A video
+            // with pending dimensions must never take the album-art path.
+            bool audio = _player.AudioOnly;
+            _audio.Visibility = audio ? Visibility.Visible : Collapsed;
+            if (audio) _audioDetail.Text = _songs.TryGetValue(CurrentFile, out var track)
                 ? Join(track.Artist, track.Album) : AudioDetails();
+            if (_resumeFrom > 0 && _player.PlaybackReady &&
+                (audio || _player.Width > 0 && _player.Height > 0)) ShowResumeNotice(_resumeFrom);
         }
         UpdateControls(now);
         if (!StartupLog.Diagnostic) SyncSystemControls(now);
@@ -566,7 +564,13 @@ internal sealed partial class PlayerWindow : Window
         bool animate = transition && (entering || returning) && _accessibility.AnimationsEnabled &&
             _player is { Loaded: true } && !_closing && !_modal && _root.IsLoaded;
         EndViewSwitch(reversing: animate);
-        if (animate) _viewSwitch = new();
+        if (animate)
+        {
+            _viewSwitch = new();
+            // Arm the projection before any layout or control visibility
+            // change can resize the video child.
+            _surface?.ProjectPage(true);
+        }
         if (entering) RememberBrowsePage();
         if (visible && _pageMotion != null) ResetPageMotion();
         _playingView = visible;
@@ -574,6 +578,7 @@ internal sealed partial class PlayerWindow : Window
         _navigation.Visibility = _pageBackground.Visibility = visible && !animate ? Collapsed : Visibility.Visible;
         if (!visible)
         {
+            DismissResumeNotice();
             if (!animate || _surface?.Composited != true) _surface?.Hide();
             else _surface.Pointer.Update(null, idle: false);
             EnsureLibrary();
@@ -608,7 +613,7 @@ internal sealed partial class PlayerWindow : Window
         ShuffleRemaining();
         _player?.Stop();
         ReleaseSystemControls();
-        _progressRing.IsActive = false;
+        DismissResumeNotice();
         _notice.IsOpen = false;
         Title = AppName;
         IdleTransport();
@@ -629,6 +634,7 @@ internal sealed partial class PlayerWindow : Window
     {
         if (_closing) return;
         _closing = true;
+        DismissResumeNotice();
         EndViewSwitch();
         _shutdownToken.Cancel();
         _pageMotion?.Stop();

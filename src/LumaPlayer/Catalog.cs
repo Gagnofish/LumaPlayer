@@ -207,7 +207,7 @@ internal sealed partial class PlayerWindow
 
     private Grid AudioContent()
     {
-        // Reserve the measured text and progress indicator first. The cover can
+        // Reserve the measured text first. The cover can
         // then shrink in either dimension without rescaling labels or reloading it.
         var content = new Grid { Margin = new(28, 8, 28, 8), VerticalAlignment = V.Center, RowSpacing = 12 };
         content.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
@@ -218,7 +218,7 @@ internal sealed partial class PlayerWindow
         });
         content.Place(new StackPanel
         {
-            Spacing = 12, Children = { _progressRing, _audioTitle, _audioDetail }
+            Spacing = 12, Children = { _audioTitle, _audioDetail }
         }, row: 1);
         return content;
     }

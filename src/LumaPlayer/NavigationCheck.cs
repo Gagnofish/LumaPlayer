@@ -31,9 +31,22 @@ internal sealed partial class PlayerWindow
             var p = _player ?? throw new InvalidOperationException("Missing engine");
             var sample = Path.Combine(AppContext.BaseDirectory, "Luma-test.mkv");
             Require(CurrentFile == sample, "Bundled sample required");
-            await Wait(() => p.CanStepFrame && _seek.IsEnabled, "Video ready");
+            await Wait(() =>
+            {
+                Require(_audio.Visibility == Collapsed, "Album artwork visible while opening a video");
+                return p.PlaybackReady && p.CanStepFrame && _seek.IsEnabled;
+            }, "Video ready");
             p.SetPaused(true);
             await Wait(() => p.Paused, "Pause");
+            ShowResumeNotice(1237);
+            await Wait(() => _resumeNotice.ActualWidth > 0 && _resumeNotice.ActualHeight > 0, "Resume notice");
+            var offset = _resumeNotice.TransformToVisual(_notifications).TransformPoint(new());
+            Require(Math.Abs(_notifications.ActualWidth - _resumeNotice.ActualWidth - 2 * offset.X) <= 1 &&
+                Math.Abs(_notifications.ActualHeight - _resumeNotice.ActualHeight - 2 * offset.Y) <= 1 &&
+                !_resumeNotice.IsHitTestVisible && !_notice.IsOpen &&
+                _resumeLabel.Text.Contains("0:20:37"), "Resume notice layout");
+            await Wait(() => !NoticeVisible && _notifications.ActualHeight == 0, "Resume notice auto-dismiss");
+            StartupLog.Mark($"PASS resume notice {UiText.LanguageTag} centered, auto-dismissed");
             await CheckResizeAsync();
             await CheckChromeAsync();
             await CheckPageMotionAsync();

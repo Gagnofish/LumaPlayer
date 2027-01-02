@@ -312,7 +312,7 @@ try
     player.Load(missing);
     player.Load(video);
     player.Load(audio);
-    Expect("rapid replacement and audio-only FLAC", () => loaded == 3 && player.Position > 0 &&
+    Expect("rapid replacement and audio-only FLAC", () => loaded == 3 && player.PlaybackReady && player.AudioOnly && player.Position > 0 &&
         player.VideoCodec == "" && player.Width == 0 && player.AudioCodec == "flac" && player.Tracks.Count == 1);
     Expect("no stale chapter or sync menu on audio-only file", () =>
         player.Chapters.Count == 0 && !player.CanAdjustAudio);
@@ -383,11 +383,18 @@ try
     RunFfmpeg("-f", "lavfi", "-i", "color=red:size=160x90", "-frames:v", "1", "-threads", "1", picture);
     player.Load(picture);
     Expect("open a still picture through libmpv", () =>
-        player.Loaded && player.Width == 160 && player.VideoCodec == "png" && player.IsStillImage);
+        player.PlaybackReady && !player.AudioOnly && player.Width == 160 && player.VideoCodec == "png" && player.IsStillImage);
     Check(!player.CanPreviewSeek && !player.ToggleSubtitles(), "no preview or subtitle shortcut on a still picture");
     player.Load(video);
     Expect("normal playback resumes after a still picture", () =>
         player.Loaded && !player.IsStillImage && player.VideoCodec == "ffv1" && player.Position > 0);
+    player.Load(video, 3.5);
+    Check(!player.PlaybackReady && !player.AudioOnly, "opening video clears the previous presentation");
+    Expect("first playback starts at the saved time without a second seek", () =>
+        player.PlaybackReady && !player.AudioOnly && player.Position is >= 3.45 and < 4.5 && !player.ExactSeekPending);
+    player.Load(video);
+    Expect("a file-local start does not affect the next load", () =>
+        player.PlaybackReady && player.VideoCodec == "ffv1" && player.Position is > 0 and < 1.5);
     FrameNavigationTests.Run(player, video, audio, picture, (title, check) => Expect(title, check));
 
     var variable = Path.Combine(directory.FullName, "variable-frame-rate.mkv");

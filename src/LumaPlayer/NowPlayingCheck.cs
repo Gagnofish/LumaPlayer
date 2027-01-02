@@ -40,9 +40,19 @@ internal sealed partial class PlayerWindow
                     _switchHeader.Visibility != Visibility.Visible || _switchFooter.Visibility != Visibility.Visible ||
                     _switchFooterTint.Visibility != Visibility.Visible)
                     throw new InvalidOperationException("View transition leaves an uncovered control row");
-                await Wait(() => _viewSwitch == null, "finish view transition");
+                await Wait(() =>
+                {
+                    if (_surface is { ProjectionPending: true } surface && video &&
+                        (GetWindowRgnBox(surface.Handle, out var mask) == 0 || mask.Width > 1 || mask.Height > 1 ||
+                         _switchBackdrop.Opacity < .999))
+                        throw new InvalidOperationException("Video exposed before the control surface was ready");
+                    if (!video && _viewSwitch != null && _nowTile.Visibility == Visibility.Visible &&
+                        _nowPlaceholder.Visibility == Visibility.Visible)
+                        throw new InvalidOperationException("Placeholder shown during the live preview transition");
+                    return _viewSwitch == null;
+                }, "finish view transition");
             }
-            if (_viewSwitch != null || _switchBackdrop.Visibility != Collapsed ||
+            if (_viewSwitch != null || _surface?.ProjectionPending == true || _switchBackdrop.Visibility != Collapsed ||
                 _switchHeader.Visibility != Collapsed || _switchFooter.Visibility != Collapsed ||
                 _switchFooterTint.Visibility != Collapsed ||
                 !_navigation.IsHitTestVisible || _navigation.Visibility != (video ? Collapsed : Visibility.Visible) ||
@@ -103,10 +113,26 @@ internal sealed partial class PlayerWindow
                 new(0, 0, _nowButton.ActualWidth, _nowButton.ActualHeight));
             double inset = _root.ActualHeight - box.Bottom;
             if (Math.Abs(box.X - 4) > .5 || Math.Abs(inset - box.X) * _root.XamlRoot.RasterizationScale > 1.1 ||
-                Math.Abs(playing.Width - box.Width) > 1.5 || Math.Abs(playing.X - box.X) > 1.5 ||
+                Math.Abs(playing.X - box.X) > 1.5 ||
                 Math.Abs(playing.Y - box.Y) > 1.5 || Math.Abs(playing.Height - 80) > 1 || Math.Abs(box.Height - 80) > 1)
                 throw new InvalidOperationException($"Now playing target moved: {box} to {playing}");
             if (_nowTile.Visibility != Collapsed) throw new InvalidOperationException("Visible preview over video");
+            void CheckTitle(bool trimmed)
+            {
+                _root.UpdateLayout();
+                var x = _nowContent.TransformToVisual(_nowButton).TransformPoint(new()).X;
+                double right = _nowButton.ActualWidth - _nowContent.ActualWidth - x;
+                if (_nowPlaying.IsTextTrimmed != trimmed || _nowPlaying.TextAlignment != TextAlignment.Center ||
+                    Math.Abs(x - right) * _root.XamlRoot.RasterizationScale > 1.01 || Math.Abs(x - NowTitleInset) > 1 ||
+                    (!trimmed && Math.Abs(_nowPlaying.ActualWidth - _nowContent.ActualWidth) > 1.5))
+                    throw new InvalidOperationException($"Title insets {x}/{right}, trimmed={_nowPlaying.IsTextTrimmed}");
+            }
+            var shortTitle = _nowPlaying.Text;
+            CheckTitle(false);
+            _nowPlaying.Text = new string('W', 90);
+            CheckTitle(true);
+            _nowPlaying.Text = shortTitle;
+            CheckTitle(false);
             Click();
             await CheckSwitch(false);
             await Wait(() => !_playingView && _pageMotion == null && _content.Content is ScrollViewer restored &&

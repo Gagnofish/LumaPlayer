@@ -1,4 +1,6 @@
 using Microsoft.UI.Xaml.Media.Animation;
+using Microsoft.UI.Xaml.Hosting;
+using System.Runtime.InteropServices;
 
 namespace LumaPlayer;
 
@@ -31,7 +33,6 @@ internal sealed partial class PlayerWindow
 
         try
         {
-            _surface?.ProjectPage(true);
             _switchHeader.Background = _switchFooter.Background = Brush(0xB31D1D1D);
             _switchFooterTint.Background = _pageBackground.Background;
             _switchFooterTint.Visibility = Visibility.Visible;
@@ -52,11 +53,11 @@ internal sealed partial class PlayerWindow
             // and hit targets keep their final positions throughout the switch.
             if (_layout?.Transport >= 680)
             {
-                var title = new TranslateTransform();
+                var offset = _nowTile.Width + _nowTile.Margin.Right + NowInset - NowTitleInset;
+                var title = new TranslateTransform { X = (from - to) * offset };
                 _nowPlaying.RenderTransform = title;
-                double offset = _nowTile.Width + _nowTile.Margin.Right;
-                Animate(title, "X", (from - to) * offset, 0);
-                if (!_playingView)
+                Animate(title, "X", title.X, 0);
+                if (!_playingView && _nowTile.Background != null)
                 {
                     var tile = new ScaleTransform { CenterX = _nowTile.Width / 2, CenterY = _nowTile.Height / 2 };
                     _nowTile.RenderTransform = tile;
@@ -65,11 +66,24 @@ internal sealed partial class PlayerWindow
                     Animate(_nowTile, "Opacity", from, 1);
                 }
             }
-            motion.Completed += (_, _) =>
+            motion.Completed += async (_, _) =>
             {
+                if (motion != _viewSwitch) return;
+                // The compositor can detach the island before processing an
+                // HWND resize. Present the opaque library over a clipped host
+                // before releasing the island and moving mpv into the preview.
+                if (!_playingView && _surface?.MaskProjection() == true)
+                    await Task.Run(DwmFlush);
                 if (motion == _viewSwitch) EndViewSwitch();
             };
-            motion.Begin();
+            if (_playingView && _surface is { Frame: null } or { ProjectionPending: true } &&
+                _player is { PlaybackReady: true, Width: > 0, Height: > 0 })
+            {
+                // Keep the library opaque until the resized island has drawn
+                // the same page and controls. The fade clock starts afterwards.
+                CompositionTarget.Rendered += OnSwitchRendered;
+            }
+            else motion.Begin();
         }
         catch (Exception e)
         {
@@ -78,10 +92,41 @@ internal sealed partial class PlayerWindow
         }
     }
 
+    [DllImport("dwmapi")]
+    private static extern int DwmFlush();
+
+    private async void OnSwitchRendered(object? sender, RenderedEventArgs args)
+    {
+        if (_videoLayoutPending) return;
+        CompositionTarget.Rendered -= OnSwitchRendered;
+        if (_viewSwitch is not { } motion) return;
+        try
+        {
+            if (_surface is { ProjectionPending: true } surface)
+            {
+                // Rendering callbacks run before presentation. Wait for the
+                // real commit and desktop composition, even at high refresh
+                // rates. Never block the HWND thread while mpv resizes.
+                await ElementCompositionPreview.GetElementVisual(_root).Compositor.RequestCommitAsync();
+                await Task.Run(DwmFlush);
+                if (_viewSwitch != motion || _closing) return;
+                surface.RevealProjection();
+            }
+            motion.Begin();
+        }
+        catch (Exception e)
+        {
+            if (_viewSwitch != motion) return;
+            StartupLog.Mark($"View projection unavailable ({e.HResult:X8})");
+            EndViewSwitch();
+        }
+    }
+
     private void EndViewSwitch(bool reversing = false)
     {
         if (_viewSwitch is not { } motion) return;
         _viewSwitch = null;
+        CompositionTarget.Rendered -= OnSwitchRendered;
         motion.Stop();
         _switchHeader.Visibility = _switchFooter.Visibility = _switchBackdrop.Visibility = Collapsed;
         _switchFooterTint.Visibility = Collapsed;

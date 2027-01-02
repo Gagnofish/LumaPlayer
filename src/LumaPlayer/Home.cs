@@ -34,6 +34,11 @@ internal sealed partial class PlayerWindow
         _navigation.Resources["NavigationViewContentGridBorderThickness"] = new Thickness(0);
         _navigation.Resources["NavigationViewContentGridCornerRadius"] = new CornerRadius(0);
         _navigation.Resources["NavigationViewContentBackground"] = Clear;
+        // Avoid rounding a 1 DIP pane border and a compensating negative
+        // margin separately. The item inset is the only horizontal offset.
+        _navigation.Resources["NavigationViewBorderThickness"] = new Thickness(0);
+        _navigation.Resources["NavigationViewPaneContentGridMargin"] = new Thickness(0, 3, 0, 3);
+        _navigation.Resources["NavigationViewItemButtonMargin"] = new Thickness(4, 2, 4, 2);
         _navigation.AutoSuggestBox = _search;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_search, _search.PlaceholderText);
         _search.QuerySubmitted += (_, args) =>
