@@ -83,7 +83,9 @@ internal sealed partial class PlayerWindow
             StartupLog.Mark($"SOURCES target edit={edit.CurrentAutomationId} {edit.CurrentClassName} wrote={writer.CurrentValue==value}");
         }
         if(GetForegroundWindow()!=dialog)throw new Exception("Native window focus changed");
-        var button=ByID(value==null?"2":"1")??throw new Exception("No commit or cancel");
+        var button=window.FindFirst(TreeScope_Descendants,ui.CreateAndCondition(
+            ui.CreatePropertyCondition(UIA_AutomationIdPropertyId,value==null?"2":"1"),
+            ui.CreatePropertyCondition(UIA_ControlTypePropertyId,UIA_ControlTypeIds.UIA_ButtonControlTypeId)))??throw new Exception("No commit or cancel");
         StartupLog.Mark($"SOURCES native action {button.CurrentClassName} {button.CurrentName}");
         ((IUIAutomationInvokePattern)button.GetCurrentPattern(UIA_InvokePatternId)).Invoke();
     }
@@ -102,10 +104,15 @@ internal sealed partial class PlayerWindow
             if(!list) {
                 var at=_back.XamlRoot.CoordinateConverter.ConvertLocalToScreen(_back.TransformToVisual(_root).TransformPoint(new(_back.ActualWidth/2,_back.ActualHeight/2)));
                 if(GetForegroundWindow()!=_hwnd)throw new Exception("Focus change");
+                int enters=0,exits=0;
+                _back.PointerEntered+=(_,_)=>enters++;
+                _back.PointerExited+=(_,_)=>exits++;
                 foreach(int delta in new[]{90,48,29,19,13,9,6,4,1,0}){
                     SetCursorPos(at.X,at.Y+delta);await Task.Delay(34);
                 }
-                await Task.Delay(240);
+                mouse_event(1,2,1,0,0);await Task.Delay(305);
+                var nodes=VisualTreeHelper.FindElementsInHostCoordinates(_back.TransformToVisual(_root).TransformPoint(new(14,14)),_root);
+                StartupLog.Mark($"SOURCES Back tree={string.Join(",",nodes.Take(14).Select(x=>x==_back?"back":x.GetType().Name))} enter={enters} exit={exits}");
                 GetCursorPos(out var actual);var hit=WindowFromPoint(actual);
                 var htc=SendMessageW(_hwnd,0x84,0,(nint)(actual.X+(actual.Y<<16)));
                 StartupLog.Mark($"SOURCES Back actual={actual} hit={hit==_hwnd} ht={htc} input={_back.IsHitTestVisible} title={_titleBar.IsHitTestVisible} heading={_heading.IsHitTestVisible} over={_overCaption}");
@@ -114,12 +121,21 @@ internal sealed partial class PlayerWindow
                 SourceExpect(Math.Abs(_back.ActualWidth-_back.ActualHeight)<=.01 &&
                     _back.CornerRadius.Equals(_volumeButton.CornerRadius), $"Back hover {_back.ActualWidth} x {_back.ActualHeight}");
             }
+            if(!list) {
+                await SourceClick(_back,14);
+                StartupLog.Mark($"SOURCES Back clicked page={_page}");
+                if(_page!=Location.Queue){Navigate(Location.Queue);await Task.Delay(660);}
+            }
             string[] Read()=>list?SortedPlaylist(name):_files;
             var before=Read().Length;
             SourceExpect(SortOrder==0 && (list?before==0:before==1),"A-Z and correct destination "+_page);
             async Task<MenuFlyout> Open(int where) {
                 var b=SourceElements(_content).OfType<DropDownButton>().Single(x=>AutomationProperties.GetAutomationId(x)=="AddMedia");
                 var menu=(MenuFlyout)b.Flyout;
+                if(where==0){
+                    var pt=b.XamlRoot.CoordinateConverter.ConvertLocalToScreen(b.TransformToVisual(_root).TransformPoint(new(14,b.ActualHeight/2)));
+                    SetCursorPos(pt.X,pt.Y);await Task.Delay(280);StartupLog.Mark($"SOURCES Back comparison Add over={b.IsPointerOver}");
+                }
                 await SourceClick(b,where==0?14:where==1?b.ActualWidth/2:b.ActualWidth-12);
                 SourceExpect(!_modal && !_picking && menu.Items.Count==3 && menu.Items.All(i=>i.IsLoaded) && menu.Items.OfType<MenuFlyoutItem>().All(i=>string.IsNullOrEmpty(i.KeyboardAcceleratorTextOverride))
                     && menu.Items.OfType<MenuFlyoutItem>().Select(i=>i.Text).SequenceEqual(new[]{"文件","文件夹","URL"}),

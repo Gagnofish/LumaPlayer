@@ -134,18 +134,27 @@ internal sealed partial class PlayerWindow
         if (_videoLayoutPending) return;
         // A playlist click can arrive before the new file has dimensions.
         // Keep the actual page visible through decode and the first commit.
-        if (_loading || _player is { AudioOnly: false } && _surface?.Frame == null) return;
+        if (_loading || _player is not { PlaybackReady: true } player ||
+            !player.AudioOnly && _surface?.Frame == null) return;
         CompositionTarget.Rendered -= OnSwitchRendered;
         if (_viewSwitch is not { } motion) return;
         try
         {
             if (_surface is { ProjectionPending: true } surface)
             {
+                var file = player.FileGeneration;
                 await CommitOverlayAsync();
                 if (_viewSwitch != motion || _closing) return;
+                // Next can replace the file while this commit is in flight.
+                // Let the newer file finish its own first frame before reveal.
+                if (file != player.FileGeneration)
+                {
+                    CompositionTarget.Rendered += OnSwitchRendered;
+                    return;
+                }
                 surface.RevealProjection();
             }
-            _player?.ReleaseFirstFrame();
+            player.ReleaseFirstFrame();
             if (_accessibility.AnimationsEnabled) motion.Begin();
             else EndViewSwitch();
         }

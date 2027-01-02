@@ -561,8 +561,10 @@ internal sealed partial class PlayerWindow : Window
         _pictureFile = _stillImage = MediaLibrary.IsPicture(_files[index]);
         if (!advance) ShuffleRemaining();
         _loading = true;
-        bool localVideo = !_pictureFile && !MpvPlayer.IsWebMedia(CurrentFile) && !MediaLibrary.IsAudio(CurrentFile!);
-        bool stageVideo = localVideo && (show || _playingView);
+        bool stageVideo = (show || _playingView) && !_pictureFile &&
+            !MpvPlayer.IsWebMedia(CurrentFile) && !MediaLibrary.IsAudio(CurrentFile!);
+        // During a video-to-video load, keep the last presented frame and
+        // controls in the same host until the replacement reaches playback.
         bool reuse = stageVideo && _playingView && _surface is { Composited: true, ProjectionPending: false };
         if (!reuse)
         {

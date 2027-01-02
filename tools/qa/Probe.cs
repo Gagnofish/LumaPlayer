@@ -27,6 +27,19 @@ internal sealed partial class PlayerWindow
             SourceExpect(_playingView && CurrentFile==requested && _viewSwitch==null && p.PlaybackReady && !p.Paused && _surface is {Frame:not null,ProjectionPending:false},"switch "+i);
             if(i==2){ToggleNowPlaying();await Task.Delay(680);}
         }
+        ToggleNowPlaying();await Task.Delay(640);
+        var item=p.FileGeneration;
+        async Task ReplacePending(){
+            await OpenFilesAsync(files,blue);
+            for(int n=0;n<250 && _surface!.Frame==null;n++)await Task.Delay(2);
+            StartupLog.Mark($"SWITCH quick skip pending={_surface!.ProjectionPending} loading={_loading} switch={_viewSwitch!=null}");
+            StartAt(0);
+        }
+        Task? next=null;
+        await CaptureMenu("change4",(int)(c.Width*.62),(int)(c.Height*.45),24,20,()=>next=ReplacePending());
+        await next!;await Task.Delay(490);
+        SourceExpect(_playingView && CurrentFile==original && p.FileGeneration>=item+2 && _viewSwitch==null && !p.WaitingForPresentation && p.PlaybackReady && !p.Paused &&
+            _surface is {Frame:not null,ProjectionPending:false},"rapid switch keeps the last choice");
         p.SetPaused(true);await Task.Delay(260);ToggleNowPlaying();await Task.Delay(700);
         _files=[original];_index=0;_queueOrder=0;_queueAdded.Remove(blue);
         Navigate(Location.Home);await Task.Delay(640);
