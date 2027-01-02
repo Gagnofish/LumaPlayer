@@ -24,9 +24,14 @@ jobs:
           ./tools/Get-Mpv.ps1
           Copy-Item tools/qa/*.cs src/LumaPlayer/
           $f='src/LumaPlayer/PlayerWindow.cs'
-          Set-Content $f ((Get-Content $f -Raw).Replace('else StartUpdateCheck();','else await ProbeAsync();'))
+          Set-Content $f ((Get-Content $f -Raw).Replace('else StartUpdateCheck();','else if (Environment.GetEnvironmentVariable("LUMA_REMINDER") is { } mode) await CheckReminderAsync(mode); else await ProbeAsync();'))
+          $f='src/LumaPlayer/Updates.cs'
+          Set-Content $f ((Get-Content $f -Raw).Replace('new(typeof(PlayerWindow).Assembly.GetName().Version!);','new(new Version(Environment.GetEnvironmentVariable("LUMA_REMINDER")=="updated"?"0.2.30":"0.2.29"), Path.Combine(AppContext.BaseDirectory,"test-profile"),new HttpClient(new NoticeFeed()));'))
           $f='src/Luma.Core/UiText.cs'
           Set-Content $f ((Get-Content $f -Raw).Replace('if (StartupLog.Diagnostic && test is', 'if (test is'))
           dotnet publish src/LumaPlayer -c Release -warnaserror -o artifacts/next
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./tools/qa/run.ps1 next
+      - name: Simulate closing and relaunching with a pending update, then upgrading
+        if: always()
+        run: ./tools/qa/reminder.ps1

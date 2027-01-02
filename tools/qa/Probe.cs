@@ -45,28 +45,29 @@ internal sealed partial class PlayerWindow
                 int visible=0;
                 for (int i=0;i<20;i++) {
                     await Task.Delay(10);
-                    if (Visible())visible++;
+                    if (Visible()) {visible++;Inspect($"{mode} flash {i}");}
                 }
                 Inspect($"{mode} samplesShowing={visible}/20");
+                if (visible>8 || _motion.Level!=0)throw new InvalidOperationException("Idle pointer is visible");
                 // Simulate a WinUI/WM_SETCURSOR shape refresh at an unchanged position.
                 SetCursor(LoadCursorW(0,32512));
                 Inspect($"{mode} shapeReset");
                 await Task.Delay(275);
                 Inspect($"{mode} settled");
             }
-            Move(420,333);await Task.Delay(170);Inspect("start");
+            Move(420,333);await Task.Delay(170);Inspect("start");if (!Visible())throw new Exception("Missing initial cursor");
             await WaitHidden("window");
-            Move(426,333);await Task.Delay(120);Inspect("wake");
+            Move(426,333);await Task.Delay(120);Inspect("wake");if (!Visible())throw new Exception("Cursor missing after moving");
             p.SetPaused(true);await Task.Delay(180);Inspect("pause");
             p.Seek(1);await Task.Delay(240);SetFullScreen(true);await Task.Delay(590);
             p.SetPaused(false);Move(480,330);await Task.Delay(90);
             await WaitHidden("full");
-            p.SetPaused(true);await Task.Delay(300);Inspect("pause-key");
+            p.SetPaused(true);await Task.Delay(300);Inspect("pause-key");if (!Visible())throw new Exception("Cursor missing after pausing");
             SetFullScreen(false);await Task.Delay(530);
             ToggleNowPlaying();await Task.Delay(620);Inspect("home");
             ToggleNowPlaying();await Task.Delay(620);p.Seek(1);await Task.Delay(190);p.SetPaused(false);
             Move(486,303);await Task.Delay(100);await WaitHidden("back");
-            ToggleNowPlaying();await Task.Delay(650);p.SetPaused(true);Inspect("home-after-idle");
+            ToggleNowPlaying();await Task.Delay(650);p.SetPaused(true);Inspect("home-after-idle");if (!Visible())throw new Exception("Cursor missing on Home");
             await CheckSourcesAsync();
             StartupLog.Mark("PASS probe");
         } catch(Exception e) {StartupLog.Mark($"FAIL probe {e}");Environment.ExitCode=1;}
