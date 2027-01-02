@@ -84,23 +84,35 @@ internal sealed partial class PlayerWindow
         }
         // Closing the bar dismisses only this presentation. A subsequent
         // check or launch can show it again without interrupting playback.
-        if (_updateBar == null)
+        _updateBar ??= new InfoBar
         {
-            _updateBar = _home.Place(new InfoBar
+            ActionButton = CommandButton(Pick("View updates", "查看更新"), () =>
             {
-                ActionButton = CommandButton(Pick("View updates", "查看更新"), () =>
-                {
-                    ShowAbout(updates: true);
-                    if (_updateBar == null) return;
-                    _updateBar.IsOpen = false;
-                    if (_updateReport?.Summary != _updateBar.Message)
-                        CheckUpdates(automatic: false, fromReminder: true);
-                }),
-                Margin = new(0, 10, 0, 0)
-            }, row: 2);
-        }
+                if (_updateBar == null || _picking || _modal || _closing) return;
+                _updateBar.IsOpen = false;
+                ShowAbout(updates: true);
+                if (_updateReport?.Summary != _updateBar.Message)
+                    CheckUpdates(automatic: false, fromReminder: true);
+            })
+        };
         _updateBar.Message = message;
+        PlaceUpdateReminder();
         _updateBar.IsOpen = true;
+        if (_playingView) RevealControls();
+    }
+
+    // Move one InfoBar between Home and the playback overlay. Its close
+    // state survives navigation, playback changes and the live thumbnail.
+    private void PlaceUpdateReminder()
+    {
+        if (_updateBar is not { } bar) return;
+        var host = _playingView ? _notifications : _home;
+        if (bar.Parent == host) return;
+        if (bar.Parent is Panel previous) previous.Children.Remove(bar);
+        bar.RequestedTheme = _playingView ? ElementTheme.Dark : ElementTheme.Default;
+        bar.HorizontalAlignment = _playingView ? H.Center : H.Stretch;
+        bar.Margin = _playingView ? new(12, 8, 12, 8) : new(0, 10, 0, 0);
+        host.Place(bar, row: _playingView ? 1 : 2);
     }
 
     private async void CheckUpdates(bool automatic, bool fromReminder = false)

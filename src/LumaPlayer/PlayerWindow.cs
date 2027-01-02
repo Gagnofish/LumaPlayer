@@ -353,7 +353,7 @@ internal sealed partial class PlayerWindow : Window
         // Only stage a clipped first frame under the logo. A fallback
         // child without a region would obscure the running animation.
         if (_launchCover != null && !_surface.ProjectionPending) return;
-        if (_playingView && !_modal && _stage.XamlRoot is { } root &&
+        if (_playingView && (!_modal || _aboutDialog != null && _surface.Composited) && _stage.XamlRoot is { } root &&
             _player is { PlaybackReady: true, Width: > 0, Height: > 0 } player && CurrentFile != null && !_loading)
         {
             var frame = VideoSurface.Measure(_stage, _root, _motion.Level, NoticeVisible);
@@ -714,6 +714,7 @@ internal sealed partial class PlayerWindow : Window
         if (entering) RememberBrowsePage();
         if (visible && _pageMotion != null) ResetPageMotion();
         _playingView = visible;
+        PlaceUpdateReminder();
         _stage.Visibility = visible ? Visibility.Visible : Collapsed;
         _navigation.Visibility = _pageBackground.Visibility = visible && !animate ? Collapsed : Visibility.Visible;
         if (!visible)

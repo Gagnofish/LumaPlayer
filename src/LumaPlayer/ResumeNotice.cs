@@ -20,6 +20,9 @@ internal sealed partial class PlayerWindow
 
     private void SetupResumeNotice()
     {
+        // Playback feedback and a pending update can be visible together.
+        _notifications.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        _notifications.RowDefinitions.Add(new() { Height = GridLength.Auto });
         var info = Icon("\uE946", 16);
         info.Foreground = Accent;
         _resumeNotice.Child = Row(8, info, _resumeLabel);

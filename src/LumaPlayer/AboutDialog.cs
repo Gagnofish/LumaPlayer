@@ -9,7 +9,16 @@ internal sealed partial class PlayerWindow
 
     private async void ShowAbout(bool updates)
     {
-        if (_picking || _modal || _playingView || _closing || _aboutDialog != null) return;
+        if (_picking || _modal || _playingView && !updates || _closing || _aboutDialog != null) return;
+        if (_playingView)
+        {
+            if (_mini) MiniMode();
+            EndViewSwitch();
+            RevealControls();
+            // The dialog needs the middle of the video overlay as well as
+            // the control rows. Keep the same decoder and playback position.
+            _surface?.ProjectPage(true);
+        }
         _picking = _modal = true;
         var body = new StackPanel { Spacing = updates ? 8 : 2, Padding = new(0, 0, 14, 0) };
         var list = new ScrollViewer
@@ -64,6 +73,12 @@ internal sealed partial class PlayerWindow
             _confirmation = null;
             _downloadText = null;
             _picking = _modal = false;
+            if (_playingView)
+            {
+                _surface?.ProjectPage(false);
+                RevealControls();
+                MoveVideo();
+            }
         }
     }
 

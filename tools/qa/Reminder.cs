@@ -32,18 +32,54 @@ internal sealed partial class PlayerWindow
         {
             StartUpdateCheck();
             await Task.Delay(850);
-            if(mode=="movie") {
-                SourceExpect(_playingView && _updateBar?.IsOpen==true && !_updateBar.IsLoaded && FeedCalls==0, "cached notice never covers the video");
-                _player!.SetPaused(true);
-                RevealControls(); await Task.Delay(550);
+            if(mode is "movie" or "music" or "picture") {
+                var notice=_updateBar!;
+                var p=_player!;
                 var client=AppWindow.ClientSize;
-                await CaptureMenu("film",0,0,client.Width,client.Height,()=>{});
-                ToggleNowPlaying(); await Task.Delay(850);
-                SourceExpect(!_playingView && _updateBar!.IsLoaded && _updateBar.IsOpen,"pending on return to Home");
-                var origin=_updateBar!.TransformToVisual(_root).TransformPoint(new());
-                var edge=_transport.TransformToVisual(_root).TransformPoint(new());
-                SourceExpect(Math.Abs(edge.Y-origin.Y-_updateBar.ActualHeight)<2,"notice directly above transport");
-                await CaptureMenu("filmHome",0,0,client.Width,client.Height,()=>{});
+                SourceExpect(_playingView && p.Loaded && notice.IsOpen && notice.IsLoaded && FeedCalls==0,
+                    $"pending {mode} notice without extra requests");
+                SourceExpect(mode=="picture"?_stillImage:mode=="music"?p.AudioOnly:!p.AudioOnly && !_stillImage, "right media type "+mode);
+                p.SetPaused(true); RevealControls();await Task.Delay(420);
+                double top=notice.TransformToVisual(_root).TransformPoint(new()).Y;
+                double stage=_stage.TransformToVisual(_root).TransformPoint(new()).Y;
+                SourceExpect(top>=_titleBar.ActualHeight && top+notice.ActualHeight<=stage && notice.ActualHeight>30,
+                    $"{mode} notice below title at {top}..{top+notice.ActualHeight} stage={stage}");
+                var id=mode=="movie"?"film":mode=="music"?"filmAudio":"filmPhoto";
+                await CaptureMenu(id,0,0,client.Width,client.Height,()=>{});
+                if (mode=="picture") {
+                    SourceInvoke(SourceElements(notice).OfType<Button>().Single(x=>x.Name=="CloseButton"));
+                    await Task.Delay(440);
+                    ToggleNowPlaying();await Task.Delay(750);
+                    SourceExpect(!notice.IsOpen && !_playingView,"closed on media stays closed on Home");
+                }else if (mode=="movie") {
+                    await Task.Delay(1320);
+                    await CaptureMenu("filmReady",0,0,client.Width,client.Height,()=>{});
+                    ToggleNowPlaying();await Task.Delay(880);
+                    SourceExpect(!_playingView && notice.IsLoaded && notice.IsOpen && notice.Parent==_home,"pending on return to Home");
+                    var origin=notice.TransformToVisual(_root).TransformPoint(new());
+                    var edge=_transport.TransformToVisual(_root).TransformPoint(new());
+                    SourceExpect(Math.Abs(edge.Y-origin.Y-notice.ActualHeight)<2,"notice directly above transport");
+                    await CaptureMenu("filmHome",0,0,client.Width,client.Height,()=>{});
+                    ToggleNowPlaying();await Task.Delay(790);
+                    SourceExpect(_playingView && notice.IsLoaded && notice.IsOpen && notice.Parent==_notifications,"notice returns to playback");
+                    p.Seek(0);await Task.Delay(230);p.SetPaused(false);
+                    if(GetForegroundWindow()!=_hwnd)throw new Exception("focus changed");
+                    var pt=new System.Drawing.Point(428,281);
+                    ClientToScreen(_hwnd,ref pt);SetCursorPos(pt.X,pt.Y);mouse_event(1,1,0,0,0);
+                    await Task.Delay(4260);
+                    var ci=new Shape{size=System.Runtime.InteropServices.Marshal.SizeOf<Shape>()};
+                    SourceExpect(GetCursorInfo(ref ci) && (ci.flags&1)==0 && _notifications.Opacity==0 && !_notifications.IsHitTestVisible &&
+                        _transport.Opacity==0 && notice.IsOpen, "overlay does not pin the playback controls or pointer");
+                    if(GetForegroundWindow()!=_hwnd)throw new Exception("focus changed");
+                    SetCursorPos(pt.X+30,pt.Y);mouse_event(1,1,0,0,0);await Task.Delay(650);
+                    SourceExpect(_notifications.IsHitTestVisible && _transport.Opacity==1 && _notifications.Opacity==1,"overlay returns with controls");
+                    var v=(Button)notice.ActionButton;
+                    await SourceClick(v,v.ActualWidth/2);await Task.Delay(420);
+                    SourceExpect(_aboutDialog!=null && _updateOptions!=null && _playingView && !notice.IsOpen && _updateDownload==null,"View updates on video");
+                    await CaptureMenu("filmDetails",0,0,client.Width,client.Height,()=>{});
+                    _aboutDialog!.Hide();await Task.Delay(350);
+                    SourceExpect(_playingView && !_modal && !notice.IsOpen && _surface!.Frame!=null, "close details and stay in playback");
+                }
                 return;
             }
             if(mode=="offline") {

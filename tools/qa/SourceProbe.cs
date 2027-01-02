@@ -81,7 +81,7 @@ internal sealed partial class PlayerWindow
         File.WriteAllText(Path.Combine(sub.FullName,"Notes.txt"),"");
         var initial=CurrentFile;var gen=_player!.FileGeneration;
         foreach(var list in new[]{false,true}) {
-            if(list)Navigate(Location.Playlist,name);else Navigate(Location.Queue);
+            if(list) {await Task.Delay(3000);Navigate(Location.Playlist,name);}else Navigate(Location.Queue);
             await Task.Delay(720);
             string[] Read()=>list?SortedPlaylist(name):_files;
             var before=Read().Length;
