@@ -66,6 +66,7 @@ internal sealed partial class PlayerWindow : Window
             _root.RowDefinitions.Add(new() { Height = h });
         // The restored page overlaps the title row to keep its heading fixed.
         // Paint their translucent tint once, including behind notifications.
+        _root.Place(_switchBackdrop, row: 2);
         Grid.SetRowSpan(_root.Place(_pageBackground), 3);
         _root.Place(_titleBar);
         _root.Place(_notice, row: 1);
@@ -80,7 +81,11 @@ internal sealed partial class PlayerWindow : Window
         TintChrome();
 
         _root.Loaded += Ready;
-        _root.SizeChanged += (_, _) => UpdateLayout(resizing: true);
+        _root.SizeChanged += (_, _) =>
+        {
+            EndViewSwitch();
+            UpdateLayout(resizing: true);
+        };
         _root.ActualThemeChanged += (_, _) => TintChrome();
         _stage.SizeChanged += (_, _) => QueueVideoLayout();
         _timer.Tick += (_, _) => Poll();
@@ -103,10 +108,20 @@ internal sealed partial class PlayerWindow : Window
 
     private void SetupTitle()
     {
-        _back = ButtonOf(TitleBackIcon(), "", Back, 40, 28);
+        // The whole leading cell is a caption target. Windows clips the outer
+        // corner on restored windows, the inner edge stays square.
+        _back = ButtonOf(TitleBackIcon(), "", Back, double.NaN, double.NaN);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_back, Pick("Back", "返回"));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAcceleratorKey(_back, "Alt+Left");
-        _back.HorizontalAlignment = H.Center;
+        _back.HorizontalAlignment = H.Stretch;
+        _back.VerticalAlignment = V.Stretch;
+        _back.MinWidth = _back.MinHeight = 0;
+        _back.CornerRadius = new(0);
+        _back.Resources.ThemeDictionaries["Dark"] = new ResourceDictionary
+        {
+            ["ButtonBackgroundPointerOver"] = Brush(0x18FFFFFF),
+            ["ButtonBackgroundPressed"] = Brush(0x0FFFFFFF)
+        };
         _back.HorizontalContentAlignment = H.Center;
         _back.VerticalContentAlignment = V.Center;
         _back.IsEnabled = false;
@@ -130,7 +145,9 @@ internal sealed partial class PlayerWindow : Window
             // The restored inset belongs to the sidebar. Keep the right
             // page heading at the same height in both window states.
             if (!_playingView) _body.Margin = new(1, 34 - metrics.Height, 0, 0);
-            _heading.Margin = new(0, metrics.Top, 0, metrics.Bottom);
+            // Move the artwork and text as a group without shrinking the
+            // hover background or the draggable area on the browsing page.
+            _back.Padding = _brand.Margin = _title.Margin = new(0, metrics.Top, 0, metrics.Bottom);
             _heading.ColumnDefinitions[0].Width = new(metrics.Back);
             _heading.ColumnDefinitions[1].Width = new(metrics.Brand);
         }
@@ -166,7 +183,7 @@ internal sealed partial class PlayerWindow : Window
         // Let the system tint the surface and supply the inactive-window fallback.
         bool overlay = _playingView && _surface?.Composited == true;
         var videoBase = overlay ? Clear : Brush(0xFF000000);
-        _root.Background = _playingView ? videoBase :
+        _root.Background = _viewSwitch != null ? Clear : _playingView ? videoBase :
             SystemBackdrop != null ? Clear : Brush(dark ? 0xFF202020 : 0xFFF3F3F3);
         _stage.Background = videoBase;
         var layer = Brush(dark ? 0x07FFFFFFu : 0x80FFFFFFu);
@@ -300,8 +317,13 @@ internal sealed partial class PlayerWindow : Window
         }
         else
         {
+            if (_viewSwitch != null && !_playingView && !_modal && CurrentFile != null) return;
             bool wasComposited = _surface.Composited;
-            _surface.Hide();
+            bool preview = !_playingView && !_modal && !_loading && !_stillImage && CurrentFile != null &&
+                _nowTile.Visibility == Visibility.Visible && _nowButton.Visibility == Visibility.Visible &&
+                _player is { Loaded: true, Width: > 0, Height: > 0 } && _surface.Preview(_nowTile, _root);
+            if (preview) _player!.SetSubtitleViewport(1, 1);
+            else _surface.Hide();
             if (wasComposited) TintChrome();
         }
     }
@@ -527,28 +549,34 @@ internal sealed partial class PlayerWindow : Window
         if (_aboutDialog != null) _aboutDialog.Hide();
         else if (_mini) MiniMode();
         else if (_full) SetFullScreen(false);
-        else if (_playingView) ShowVideo(false);
+        else if (_playingView) ShowVideo(false, transition: true);
         else if (_trail.TryPop(out var route)) Navigate(route.Page, route.Detail, remember: false);
     }
 
-    private void ShowVideo(bool visible, bool opening = false)
+    private void ShowVideo(bool visible, bool opening = false, bool transition = false)
     {
         if (visible && !opening && CurrentFile == null) return;
+        double from = _viewSwitch != null ? _navigation.Opacity : _playingView ? 0 : 1;
+        EndViewSwitch();
         if (!visible && _full) SetFullScreen(false);
         if (!visible && _mini) MiniMode();
         bool returning = _playingView && !visible;
         bool entering = visible && !_playingView;
+        bool animate = transition && (entering || returning) && _accessibility.AnimationsEnabled &&
+            _player is { Loaded: true } && !_closing && !_modal && _root.IsLoaded;
+        if (animate) _viewSwitch = new();
         if (entering) RememberBrowsePage();
         if (visible && _pageMotion != null) ResetPageMotion();
         _playingView = visible;
         _stage.Visibility = visible ? Visibility.Visible : Collapsed;
-        _navigation.Visibility = _pageBackground.Visibility = visible ? Collapsed : Visibility.Visible;
+        _navigation.Visibility = _pageBackground.Visibility = visible && !animate ? Collapsed : Visibility.Visible;
         if (!visible)
         {
-            _surface?.Hide();
+            if (!animate || _surface?.Composited != true) _surface?.Hide();
+            else _surface.Pointer.Update(null, idle: false);
             EnsureLibrary();
             RestoreBrowsePage();
-            if (returning && _accessibility.AnimationsEnabled && _content.Content is FrameworkElement page)
+            if (!animate && returning && _accessibility.AnimationsEnabled && _content.Content is FrameworkElement page)
             {
                 _pageMotion = Motion(entering: true, back: true);
                 BeginMotion(_pageMotion, page);
@@ -557,6 +585,7 @@ internal sealed partial class PlayerWindow : Window
         RevealControls();
         TintChrome();
         UpdateLayout();
+        if (animate) BeginViewSwitch(from);
         // A focused WinUI button consumes Space before the playback
         // accelerator. Never leave focus on Back or the Now playing tile.
         if (entering && !_modal && GetForegroundWindow() == _hwnd)
@@ -598,6 +627,7 @@ internal sealed partial class PlayerWindow : Window
     {
         if (_closing) return;
         _closing = true;
+        EndViewSwitch();
         _shutdownToken.Cancel();
         _pageMotion?.Stop();
         _aboutDialog?.Hide();

@@ -29,6 +29,31 @@ internal sealed partial class PlayerWindow
         var position = player.Position;
         var files = _files;
         var depth = _trail.Count;
+        async Task CheckSwitch(bool video)
+        {
+            await Wait(() => _playingView == video, "change view");
+            if (_accessibility.AnimationsEnabled)
+            {
+                if (_viewSwitch == null) throw new InvalidOperationException("Missing view transition");
+                await Wait(() => _viewSwitch == null, "finish view transition");
+            }
+            if (_viewSwitch != null || _switchBackdrop.Visibility != Collapsed ||
+                !_navigation.IsHitTestVisible || _navigation.Visibility != (video ? Collapsed : Visibility.Visible) ||
+                _navigation.Opacity != 1 || _nowTile.Opacity != 1 ||
+                _nowPlaying.RenderTransform is TranslateTransform { X: not 0 })
+                throw new InvalidOperationException("View transition did not restore layout");
+            if (video) await Wait(() => _surface?.Frame != null, "video after transition");
+            else if (_surface?.Frame != null) throw new InvalidOperationException("Video still covers browser");
+            if (!video && _layout?.Transport >= 680)
+            {
+                await Wait(() => _surface?.PreviewVisible == true, "live preview");
+                double scale = _root.XamlRoot.RasterizationScale;
+                if (!GetClientRect(_surface!.Handle, out var rect) ||
+                    Math.Abs(rect.Width - _nowTile.ActualWidth * scale) > 1 ||
+                    Math.Abs(rect.Height - _nowTile.ActualHeight * scale) > 1)
+                    throw new InvalidOperationException("The mpv window does not fill the preview");
+            }
+        }
         if (AutomationProperties.GetAcceleratorKey(_nowButton) != "Ctrl+N" ||
             _root.KeyboardAccelerators.Count(key => key.Key == VirtualKey.N &&
                 key.Modifiers == VirtualKeyModifiers.Control) != 1)
@@ -51,9 +76,18 @@ internal sealed partial class PlayerWindow
                 Math.Abs(_nowTile.ActualWidth - 128) > 1 || Math.Abs(_nowTile.ActualHeight - 72) > 1 ||
                 _nowPlaying.ActualWidth <= 0 || _nowArtworkPath != CurrentFile))
                 throw new InvalidOperationException("Missing Now playing preview or title");
+            var box = _nowButton.TransformToVisual(_root).TransformBounds(
+                new(0, 0, _nowButton.ActualWidth, _nowButton.ActualHeight));
             Click();
-            await Wait(() => _playingView && _nowTile.Visibility == Collapsed && _surface?.Frame != null, "open");
+            await CheckSwitch(true);
+            var playing = _nowButton.TransformToVisual(_root).TransformBounds(
+                new(0, 0, _nowButton.ActualWidth, _nowButton.ActualHeight));
+            if (Math.Abs(box.X - 5) > 1.5 || Math.Abs(playing.Width - box.Width) > 1.5 || Math.Abs(playing.X - box.X) > 1.5 ||
+                Math.Abs(playing.Y - box.Y) > 1.5 || Math.Abs(playing.Height - 80) > 1 || Math.Abs(box.Height - 80) > 1)
+                throw new InvalidOperationException($"Now playing target moved: {box} to {playing}");
+            if (_nowTile.Visibility != Collapsed) throw new InvalidOperationException("Visible preview over video");
             Click();
+            await CheckSwitch(false);
             await Wait(() => !_playingView && _pageMotion == null && _content.Content is ScrollViewer restored &&
                 Math.Abs(restored.VerticalOffset - 100) <= 1, "restore scroll");
             if (_search.Text != query || _page != Location.Results || _detail != query || _trail.Count != depth ||
@@ -64,7 +98,12 @@ internal sealed partial class PlayerWindow
         Navigate(Location.Home, remember: false);
         await Wait(() => _pageMotion == null && ReferenceEquals(_content.Content, _home), "return home");
         ToggleNowPlaying();
-        await Wait(() => _playingView && _surface?.Frame != null, "return to clip");
+        await CheckSwitch(true);
+        ToggleNowPlaying();
+        await Task.Delay(65);
+        ToggleNowPlaying();
+        await CheckSwitch(true);
+        StartupLog.Mark($"PASS view transition {UiText.LanguageTag}, both directions and reversal, animations={_accessibility.AnimationsEnabled}");
         StartupLog.Mark($"PASS Now playing {UiText.LanguageTag} preview, Ctrl+N, results, scroll and paused position");
     }
 }

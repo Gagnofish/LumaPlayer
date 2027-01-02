@@ -2,15 +2,16 @@ namespace LumaPlayer;
 
 internal readonly record struct TitleLayout(double Height, double Top, double Bottom, int Back, int Brand)
 {
+    public const int CaptionHeight = 32;
+
     public static TitleLayout Measure(bool playback, bool maximized, double scale)
     {
-        // Keep the same horizontal anchors as Home and center the heading
-        // on the full 30 DIP caption row (22.5 physical pixels at 150%).
-        if (playback) return new(30, 0, 0, 48, 40);
+        // In playback, Back and the window buttons share one 48 px row at 150%.
+        if (playback) return new(CaptionHeight, 0, 0, 48, 40);
         // In a restored window the title, search and navigation all start
         // lower. The extra inset is 8 physical pixels on the 150% reference.
         var inset = maximized ? 0 : Math.Round(5 * scale, MidpointRounding.AwayFromZero) / scale;
-        return new(34 + inset, 2 + inset, 0, 48, 40);
+        return new(CaptionHeight + 2 + inset, 2 + inset, 0, 48, 40);
     }
 }
 

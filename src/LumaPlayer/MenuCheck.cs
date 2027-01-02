@@ -9,6 +9,77 @@ internal sealed partial class PlayerWindow
     [DllImport("user32")]
     private static extern bool GetClientRect(nint hwnd, out System.Drawing.Rectangle rect);
 
+    // The bundled diagnostic clip has two subtitle tracks. Changes must not
+    // replace rows under the pointer, but must be reflected on the next open.
+    private async Task CheckCaptionCacheAsync(MpvPlayer p)
+    {
+        static async Task Wait(Func<bool> ready, string message)
+        {
+            for (int i = 0; i < 100 && !ready(); i++) await Task.Delay(32);
+            if (!ready()) throw new TimeoutException("Caption menu " + message);
+        }
+
+        var menu = (MenuFlyout)_caption.Flyout;
+        var original = p.ShowingSubtitles ? p.SubtitleTrackId : null;
+        int alternate = p.Tracks.First(t => t.Type == "sub" && t.Id != original).Id;
+        bool Ready() => !_captionsOpen && _captionState == CaptionSnapshot(p);
+        await Wait(Ready, "preparation");
+        var first = menu.Items[0];
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var intervals = new List<double>();
+        double previous = 0;
+        void Frame(object? sender, object args)
+        {
+            var now = clock.Elapsed.TotalMilliseconds;
+            if (previous > 0) intervals.Add(now - previous);
+            previous = now;
+        }
+        CompositionTarget.Rendering += Frame;
+        try
+        {
+            ShowCaptions();
+            double showMs = clock.Elapsed.TotalMilliseconds;
+            await Wait(() => first.IsLoaded && first.ActualHeight > 0, "layout");
+            double layoutMs = clock.Elapsed.TotalMilliseconds;
+            await Task.Delay(300);
+            p.SetSubtitleTrack(alternate);
+            await Wait(() => p.ShowingSubtitles && p.SubtitleTrackId == alternate, "track change");
+            if (!ReferenceEquals(first, menu.Items[0]))
+                throw new InvalidOperationException("Caption rows replaced while open");
+            intervals.Sort();
+            var pacing = intervals.Count == 0 ? "no UI samples" :
+                $"{intervals.Count} UI intervals, median={intervals[intervals.Count / 2]:F1}ms max={intervals[^1]:F1}ms";
+            StartupLog.Mark($"Caption menu {UiText.LanguageTag} ShowAt={showMs:F1}ms observed layout={layoutMs:F1}ms, {pacing}");
+        }
+        finally
+        {
+            CompositionTarget.Rendering -= Frame;
+            menu.Hide();
+        }
+        await Wait(Ready, "refresh after track change");
+        var refreshed = menu.Items[0];
+        var ids = p.Tracks.Where(t => t.Type == "sub").Select(t => t.Id).ToList();
+        var rows = menu.Items.OfType<ToggleMenuFlyoutItem>().Take(ids.Count + 1).ToList();
+        if (ReferenceEquals(first, refreshed) || rows.Count != ids.Count + 1 ||
+            rows.Count(r => r.IsChecked) != 1 || !rows[ids.IndexOf(alternate) + 1].IsChecked)
+            throw new InvalidOperationException("Caption selection is stale");
+
+        clock.Restart();
+        ShowCaptions();
+        double reopenMs = clock.Elapsed.TotalMilliseconds;
+        try
+        {
+            await Wait(() => refreshed.IsLoaded && refreshed.ActualHeight > 0 && _flyouts[_caption], "reopen");
+            if (!ReferenceEquals(refreshed, menu.Items[0]))
+                throw new InvalidOperationException("Prepared caption rows were discarded");
+        }
+        finally { menu.Hide(); }
+        await Wait(() => !_captionsOpen, "close");
+        p.SetSubtitleTrack(original);
+        await Wait(() => (p.ShowingSubtitles ? p.SubtitleTrackId : null) == original && Ready(), "restore");
+        StartupLog.Mark($"PASS caption menu {UiText.LanguageTag} reuse and live track refresh, reopen ShowAt={reopenMs:F1}ms");
+    }
+
     // Called only by the explicitly opted-in, silent test clip. No cursor or
     // keyboard simulation. Read the real WinUI layout inside the test process.
     private async Task CheckPlaybackMenusAsync()

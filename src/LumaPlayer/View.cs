@@ -134,7 +134,7 @@ internal static class View
         }
     };
 
-    public static FontFamily MenuFont => new("Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, Microsoft YaHei, ms-appx:///Assets/LumaFallback.otf#Luma UI Fallback");
+    public static FontFamily MenuFont { get; } = new("Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, Microsoft YaHei, ms-appx:///Assets/LumaFallback.otf#Luma UI Fallback");
 
     // Use WinUI's narrow desktop padding also when a submenu is opened by
     // keyboard or automation, without shrinking the track pickers or split buttons.

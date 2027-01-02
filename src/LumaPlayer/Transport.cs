@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using System.Runtime.InteropServices;
+using Ellipse = Microsoft.UI.Xaml.Shapes.Ellipse;
 
 namespace LumaPlayer;
 
@@ -27,12 +28,21 @@ internal sealed partial class PlayerWindow
     private readonly FontIcon _repeatIcon = Icon("\uF5E7");
     private readonly FontIcon _shuffleIcon = Icon("\uE8B1");
     private readonly FrameworkElement _shuffleOff = TransportIcon(FluentPaths.ShuffleOff, "\uE8B1", 16, 16);
-    private readonly Border _playCore = new() { Width = 42, Height = 42, CornerRadius = new(21) };
+    private readonly Border _playCore = new()
+    {
+        Width = 42, Height = 42, CornerRadius = new(21), UseLayoutRounding = false,
+        HorizontalAlignment = H.Center, VerticalAlignment = V.Center
+    };
     private readonly Border _playFeedback = new()
     {
-        Width = 42, Height = 42, CornerRadius = new(21), IsHitTestVisible = false, Background = Clear
+        Width = 42, Height = 42, CornerRadius = new(21), UseLayoutRounding = false,
+        HorizontalAlignment = H.Center, VerticalAlignment = V.Center,
+        IsHitTestVisible = false, Background = Clear
     };
-    private readonly Border _ring = new() { Width = 50, Height = 50, CornerRadius = new(25), BorderThickness = new(4) };
+    private readonly Ellipse _ring = new()
+    {
+        Width = 50, Height = 50, StrokeThickness = 4, UseLayoutRounding = false, IsHitTestVisible = false
+    };
     private readonly LinearGradientBrush _gradient = new()
     {
         StartPoint = new(.16, .29), EndPoint = new(.84, .71),
@@ -120,8 +130,6 @@ internal sealed partial class PlayerWindow
 
     private void SetupTransport()
     {
-        // WinUI forbids OpacityTransition and RenderTransform on the same icon.
-        _playIcon.Margin = new(2, 0, 0, 0);
         _stage.Place(_audio);
         _audioTitle.HorizontalAlignment = _audioDetail.HorizontalAlignment = H.Center;
         _audio.Place(AudioContent());
@@ -143,7 +151,8 @@ internal sealed partial class PlayerWindow
 
         var actions = _transport.Place(Columns(0, -1, 0), row: 1);
         actions.Margin = new(14, 0, 4, 0);
-        _nowButton = actions.Place(NowPlayingButton());
+        actions.Place(_nowSlot);
+        _nowButton = _nowSlot.Place(NowPlayingButton());
 
         _shuffleIcon.Foreground = Accent;
         _shuffle = ButtonOf(_shuffleOff, Pick("Shuffle", "随机播放"), Shuffle);
@@ -152,10 +161,21 @@ internal sealed partial class PlayerWindow
         _backTen = ButtonOf(TransportIcon(FluentPaths.Back10, "\uED3C"), Pick("Skip back 10 seconds", "后退 10 秒"), () => Jump(-10));
         _forwardThirty = ButtonOf(TransportIcon(FluentPaths.Forward30, "\uED3D"), Pick("Skip forward 30 seconds", "快进 30 秒"), () => Jump(30));
         _repeat = ButtonOf(_repeatIcon, Pick("Repeat off", "重复播放已关闭"), CycleRepeat);
+        // Draw one vector stroke above the disc. Rounding the button template
+        // too would clip the already antialiased edge at fractional DPI.
+        _playIcon.UseLayoutRounding = _pauseIcon.UseLayoutRounding = false;
+        _playIcon.Margin = new(2, 0, 0, 0);
         _playCore.Child = _playIcon;
-        _ring.Child = new Grid { Children = { _playCore, _playFeedback } };
-        _play = ButtonOf(_ring, Pick("Play  Space", "播放  空格"), PlayPause, 50, 50);
-        _play.CornerRadius = new(25);
+        var face = new Grid
+        {
+            Width = 50, Height = 50, UseLayoutRounding = false,
+            Children = { _playCore, _playFeedback, _ring }
+        };
+        _play = ButtonOf(face, Pick("Play  Space", "播放  空格"), PlayPause, 50, 50);
+        _play.CornerRadius = new(0);
+        // Keep hover and press highlights on the inner disc only.
+        _play.Resources["ButtonBackgroundPointerOver"] = Clear;
+        _play.Resources["ButtonBackgroundPressed"] = Clear;
         _play.RegisterPropertyChangedCallback(ButtonBase.IsPointerOverProperty, (_, _) => UpdatePlayFeedback());
         _pictureIndex.MaxWidth = 112;
         _center = Row(8, _shuffle, _previous, _backTen, _play, _pictureIndex, _forwardThirty, _next, _repeat);
@@ -197,7 +217,7 @@ internal sealed partial class PlayerWindow
         actions.Place(_right, 2);
         SetupVolume();
         InstallFlyout(_more, DynamicMenu(menu => MoreCommands(menu, false)));
-        InstallFlyout(_caption, DynamicMenu(menu => CaptionCommands(menu.Items)));
+        InstallFlyout(_caption, CaptionMenu());
         var context = DynamicMenu(menu => MoreCommands(menu, true));
         TrackPopup(context);
         _stage.ContextFlyout = context;
@@ -257,7 +277,7 @@ internal sealed partial class PlayerWindow
         _shuffle.Visibility = _repeat.Visibility = VisibleIf(!_stillImage && width >= 620);
         _previous.Visibility = _next.Visibility = VisibleIf(_stillImage || width >= 390);
         _backTen.Visibility = _forwardThirty.Visibility = VisibleIf(!_stillImage && active && _playingView && width >= 740);
-        var tight = _playingView && width < 1000;
+        var tight = active && width < 1000;
         _play.Margin = new(tight ? -3 : 0, 0, tight ? -3 : 0, 0);
         _backTen.Margin = _forwardThirty.Margin = new(tight ? -4 : 0, 0, tight ? -4 : 0, 0);
         _caption.Visibility = VisibleIf(!_stillImage && active && width >= 830);
@@ -284,7 +304,7 @@ internal sealed partial class PlayerWindow
         _seek.Value = 0;
         ResetSeek();
         _position.Text = Clock(0);
-        _ring.BorderBrush = Brush(0x31AAAAAA);
+        _ring.Stroke = Brush(0x31AAAAAA);
         _seek.IsEnabled = _next.IsEnabled = _previous.IsEnabled = _nowButton.IsEnabled = false;
         _updating = false;
         FitTransport();
@@ -308,7 +328,8 @@ internal sealed partial class PlayerWindow
                 return;
             }
             _play.IsEnabled = p.Loaded;
-            if (p.Loaded && _ring.BorderBrush != _gradient) _ring.BorderBrush = _gradient;
+            if (p.Loaded) PrepareCaptionMenu(p);
+            if (p.Loaded && _ring.Stroke != _gradient) _ring.Stroke = _gradient;
             _seek.IsEnabled = _backTen.IsEnabled = _forwardThirty.IsEnabled = p.CanSeek;
             // Consume the newest drag position only when mpv can take it.
             // Otherwise a stationary thumb could stay on a stale preview.

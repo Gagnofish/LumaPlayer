@@ -99,7 +99,7 @@ internal sealed partial class PlayerWindow
         }
         _customCaptions = useCustom;
         _captions.Visibility = useCustom ? Visibility.Visible : Collapsed;
-        _captions.Height = _playingView ? 30 : 32;
+        _captions.Height = TitleLayout.CaptionHeight;
         var glyph = IsMaximized ? "\uE923" : "\uE922";
         if (_maximizeGlyph.Glyph != glyph)
         {

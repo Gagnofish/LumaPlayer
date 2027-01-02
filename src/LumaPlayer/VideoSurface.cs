@@ -12,10 +12,18 @@ internal sealed class VideoSurface : IDisposable
     private const uint LayerAlpha = 2;
     private const uint Show = 0x0040, NoActivate = 0x0010, NoZOrder = 0x0004;
     private VideoLayout? _last;
+    private (int X, int Y, int Width, int Height, int Radius)? _preview;
+    internal bool PreviewVisible => _preview != null;
     private VideoOverlay? _overlay;
     private bool _overlayUnavailable;
     private (double Scale, double Top, double Bottom) _bands;
     internal bool Composited => _overlay != null;
+    private bool _projectPage;
+    internal void ProjectPage(bool show)
+    {
+        _projectPage = show;
+        _overlay?.ProjectPage(show);
+    }
     internal VideoPointer Pointer { get; }
     internal VideoLayout? Frame => _last;
     public nint Handle { get; private set; }
@@ -50,6 +58,7 @@ internal sealed class VideoSurface : IDisposable
     public void Position(VideoLayout frame, FrameworkElement root, double top, double bottom)
     {
         if (Handle == 0) return;
+        if (PreviewVisible) Hide();
         if (frame.Width < 1 || frame.Bottom <= frame.Top) { Hide(); return; }
         bool resize = _last is not { } old || old.X != frame.X || old.Width != frame.Width || old.Height != frame.Height;
         var bands = (root.XamlRoot.RasterizationScale, top, bottom);
@@ -67,6 +76,7 @@ internal sealed class VideoSurface : IDisposable
             {
                 _overlay ??= new VideoOverlay(Handle, root);
                 _overlay.Arrange(frame, _bands.Scale, top, bottom);
+                _overlay.ProjectPage(_projectPage);
             }
             catch (Exception error)
             {
@@ -102,6 +112,38 @@ internal sealed class VideoSurface : IDisposable
         _last = frame;
     }
 
+    // Reuse the decoder's actual child window for the thumbnail. mpv keeps
+    // playing, seeking and drawing subtitles on the very same swap chain.
+    public bool Preview(FrameworkElement tile, FrameworkElement root)
+    {
+        if (Handle == 0 || !tile.IsLoaded || tile.ActualWidth <= 0 || tile.ActualHeight <= 0 ||
+            tile.XamlRoot is not { } xamlRoot) return false;
+        double scale = xamlRoot.RasterizationScale;
+        int Px(double dip) => (int)Math.Round(dip * scale);
+        var origin = tile.TransformToVisual(root).TransformPoint(new Point());
+        int x = Px(origin.X), y = Px(origin.Y);
+        int w = Px(origin.X + tile.ActualWidth) - x, h = Px(origin.Y + tile.ActualHeight) - y;
+        int radius = Px(4);
+        if (w < 1 || h < 1 || x < 0 || y < 0 || x + w > Px(root.ActualWidth) || y + h > Px(root.ActualHeight))
+            return false;
+        if (_preview == (x, y, w, h, radius)) return true;
+        if (_last != null) Hide();
+        if (_preview is not { } previous || previous.Width != w || previous.Height != h || previous.Radius != radius)
+        {
+            nint region = CreateRoundRectRgn(0, 0, w + 1, h + 1, radius * 2, radius * 2);
+            if (region == 0) return false;
+            if (SetWindowRgn(Handle, region, false) == 0)
+            {
+                DeleteObject(region);
+                return false;
+            }
+        }
+        _preview = (x, y, w, h, radius);
+        return SetWindowPos(Handle, 0, x, y, w, h, NoActivate | Show);
+    }
+
+    [DllImport("gdi32")]
+    private static extern nint CreateRoundRectRgn(int left, int top, int right, int bottom, int width, int height);
     [DllImport("gdi32")]
     private static extern nint CreateRectRgn(int left, int top, int right, int bottom);
     [DllImport("gdi32")]
@@ -120,7 +162,12 @@ internal sealed class VideoSurface : IDisposable
     public void Hide()
     {
         Pointer.Update(null, idle: false);
-        if (_last is not null) ShowWindow(Handle, 0);
+        if (_last is not null || PreviewVisible) ShowWindow(Handle, 0);
+        if (PreviewVisible)
+        {
+            SetWindowRgn(Handle, 0, false);
+            _preview = null;
+        }
         ReleaseOverlay();
         _last = null;
     }

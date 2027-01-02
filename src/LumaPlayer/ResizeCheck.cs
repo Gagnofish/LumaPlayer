@@ -50,11 +50,18 @@ internal sealed partial class PlayerWindow
             {
                 int height = Math.Clamp(width * 2 / 3, 380, 620);
                 await Resize(new(Pixels(width), Pixels(height)));
-                double y = playback ? 15 : 23;
-                Near(At(_back).X, 24, "Back X");
+                double y = playback ? 16 : 23;
+                var arrow = (FrameworkElement)_back.Content;
+                Near(At(arrow).X, 24, "Back arrow X");
+                Near(At(_back, 0).X, 0, "Back left edge");
+                Near(At(_back, 1).X, 48, "Back right edge");
+                Near(At(_back).Y - _back.ActualHeight / 2, 0, "Back top edge");
+                Near(_back.ActualHeight, _titleBar.ActualHeight, "Back hover height");
+                if (_back.CornerRadius.BottomRight != 0 || _back.CornerRadius.TopRight != 0)
+                    throw new InvalidOperationException("Rounded inner edge on caption target");
                 Near(At(_brand).X, 68, "Icon X");
                 Near(At(_title, 0).X, 88, "Title X");
-                foreach (FrameworkElement item in new FrameworkElement[] { _back, _brand, _title })
+                foreach (FrameworkElement item in new FrameworkElement[] { arrow, _brand, _title })
                     Near(At(item).Y, y, "Title row Y");
                 Near(At(_play).X, _root.ActualWidth / 2, "Play center");
                 Near(At(_play).Y, _root.ActualHeight - 42, "Play bottom inset");
@@ -65,7 +72,7 @@ internal sealed partial class PlayerWindow
                     var frame = _surface?.Frame ?? throw new InvalidOperationException("Missing video frame");
                     Near(frame.Width, AppWindow.ClientSize.Width, "Video width");
                     Near(frame.Height, AppWindow.ClientSize.Height, "Video height");
-                    Near(frame.Top, Pixels(30), "Video top");
+                    Near(frame.Top, Pixels(32), "Video top");
                     Near(frame.Bottom, AppWindow.ClientSize.Height - Pixels(117), "Video bottom");
                 }
                 else

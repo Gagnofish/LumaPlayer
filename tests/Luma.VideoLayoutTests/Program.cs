@@ -16,11 +16,16 @@ Check(home.Back * .75 == 36 && (home.Back + home.Brand / 2) * 1.5 == 102 &&
     "restored home back button, logo and title at 150%");
 Check(TitleCenter(maximized) * 1.5 == 27 && Math.Round((home.Height + 8) * 1.5) == 71 &&
     (maximized.Height + 8) * 1.5 == 63, "home search and title move together when maximized");
-Check(video == TitleLayout.Measure(true, true, 1.5) && TitleCenter(video) * 1.5 == 22.5 &&
-    video.Back + video.Brand == 88, "video keeps the compact title bar in both window states");
+Check(video == TitleLayout.Measure(true, true, 1.5) && TitleCenter(video) * 1.5 == 24 &&
+    video.Back * 1.5 == 72 && video.Height * 1.5 == 48 && video.Back + video.Brand == 88,
+    "playback title centered in a 48 px row with a 72 px Back target at 150%");
 
 foreach (double scale in new[] { 1, 1.25, 1.5, 1.75, 2, 2.5 })
 {
+    var caption = TitleLayout.Measure(true, false, scale);
+    Check(caption.Height == 32 && caption.Back == 48 &&
+        TitleCenter(caption) * scale == Math.Round(caption.Height * scale) / 2,
+        $"Back, arrow and title share a whole-pixel center at {scale:P0}");
     WindowLayout? last = null;
     int navigationChanges = 0, transportChanges = 0;
     var widths = Enumerable.Range((int)(320 * scale), (int)(800 * scale));

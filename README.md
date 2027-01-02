@@ -49,7 +49,7 @@ See the [full list of registered file extensions](src/Luma.Core/MediaFormats.jso
 - **Music library** and **Video library** index your Windows Music and Videos folders in the background. Add or remove folders in **Settings**. Browse music by song, album, artist, or genre. Windows provides the available tags and cover art.
 - **Play queue** shows the current session and gives you access to recently played files. Use **Playlists** to save a selection for later. Right-click a library item and choose **Select** to work with multiple files. Press `Esc` to leave selection mode.
 - If a file in a multi-item queue fails to open, the queue stays intact. Choose another item or retry the file.
-- Click the **Now playing** thumbnail or title at the bottom left to switch between playback and the page you were browsing. Playback continues and the page keeps its scroll position. Smaller windows show the title alone.
+- Click the **Now playing** title or thumbnail at the bottom left to return to the page you were browsing. The live video moves to the thumbnail. Press Play or drag the timeline to see it update. Click the thumbnail to return to the large picture at the same position. Music shows the album cover, and narrow windows show the title alone.
 - Leave the pointer over the picture for about three seconds to hide the controls. Move it or pause to bring them back.
 - Open **Settings → About** to view keyboard shortcuts or check for updates in a dialog. Close it to return to the same place in Settings.
 - To play one file from File Explorer, choose **Open with → Choose another app**, locate `LumaPlayer.exe`, and select **Just once**. This opens playback directly and defers library indexing until you browse.
@@ -68,7 +68,7 @@ When a section is marked, the repeat button shows **A** or **A–B**. Click it t
 
 ### Audio, subtitles, and chapters
 
-Select **Languages and captions** beside the volume button. In a narrow window, choose **… → Languages and captions**. This menu combines subtitle tracks, external files, styles, audio tracks, output devices, and timing controls.
+Select **Languages and captions** beside the volume button. In a narrow window, choose **… → Languages and captions**. This menu combines subtitle tracks, external files, styles, audio tracks, output devices, and timing controls. It prepares the track list during playback and refreshes it when the available tracks or your selection change.
 
 | Task | How it works |
 | --- | --- |

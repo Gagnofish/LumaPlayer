@@ -1,9 +1,57 @@
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls.Primitives;
 
 namespace LumaPlayer;
 
 internal sealed partial class PlayerWindow
 {
+    private void StyleSettingsCard(Expander card, Grid row)
+    {
+        if (_captionAccessibility.HighContrast) return;
+
+        // Keep WinUI's accessible toggle, animated chevron and expanding body.
+        // Only the header should react to the pointer, including the whitespace
+        // around the action. Leave the nested button's click handling intact.
+        card.Resources["ExpanderChevronPointerOverBackground"] = Clear;
+        card.Resources["ExpanderChevronPressedBackground"] = Clear;
+        var stroke = Brush(0x40000000);
+        card.Resources["ExpanderHeaderBorderBrush"] = stroke;
+        card.Resources["ExpanderHeaderBorderPointerOverBrush"] = stroke;
+        card.Resources["ExpanderHeaderBorderPressedBrush"] = stroke;
+
+        ToggleButton? attached = null;
+        row.Loaded += (_, _) =>
+        {
+            DependencyObject? parent = row;
+            while (parent != null && parent != card && parent is not ToggleButton)
+                parent = VisualTreeHelper.GetParent(parent);
+            if (parent is not ToggleButton header || header == attached) return;
+            attached = header;
+
+            // Use one rounded surface for the fill and stroke. Extending the
+            // fill under the outline avoids seams between two rounded edges.
+            header.BackgroundSizing = BackgroundSizing.OuterBorderEdge;
+            SolidColorBrush normal = null!, hover = null!, pressed = null!;
+            void Paint() => header.Background = header.IsPressed ? pressed : header.IsPointerOver ? hover : normal;
+            void SetColors()
+            {
+                bool dark = header.ActualTheme == ElementTheme.Dark;
+                stroke.Color = Brush(dark ? 0x40000000u : 0x12000000u).Color;
+                normal = Brush(dark ? 0x0DFFFFFFu : 0xB3FFFFFFu);
+                hover = Brush(dark ? 0x15FFFFFFu : 0x80F9F9F9u);
+                pressed = Brush(dark ? 0x08FFFFFFu : 0x4DF9F9F9u);
+                Paint();
+            }
+            SetColors();
+            if (_accessibility.AnimationsEnabled && VisualTreeHelper.GetChildrenCount(header) > 0 &&
+                VisualTreeHelper.GetChild(header, 0) is Grid surface)
+                surface.BackgroundTransition = new BrushTransition { Duration = TimeSpan.FromMilliseconds(83) };
+            header.ActualThemeChanged += (_, _) => SetColors();
+            header.RegisterPropertyChangedCallback(ButtonBase.IsPointerOverProperty, (_, _) => Paint());
+            header.RegisterPropertyChangedCallback(ButtonBase.IsPressedProperty, (_, _) => Paint());
+        };
+    }
+
     private void SettingsPage(StackPanel page)
     {
         var sections = new StackPanel { Spacing = 2, Margin = new(0, 20, 0, 0) };
@@ -16,7 +64,7 @@ internal sealed partial class PlayerWindow
             sections.Children.Add(heading);
         }
 
-        void Card(string title, string glyph, FrameworkElement action, UIElement body)
+        void Card(string id, string title, string glyph, FrameworkElement action, UIElement body)
         {
             var row = Columns(24, 0, -1);
             row.Place(Icon(glyph, 20));
@@ -27,9 +75,12 @@ internal sealed partial class PlayerWindow
             {
                 Header = row, Content = body, MinHeight = 70, MinWidth = 0,
                 HorizontalAlignment = H.Stretch, HorizontalContentAlignment = H.Stretch,
-                Padding = new(24, 12, 24, 12)
+                Padding = new(24, 12, 24, 12), CornerRadius = new(4)
             };
             expander.Resources["ExpanderChevronMargin"] = new Thickness(4, 0, 8, 0);
+            StyleSettingsCard(expander, row);
+            AutomationProperties.SetAutomationId(expander, "Settings" + id);
+            if (action is Button) AutomationProperties.SetAutomationId(action, "Settings" + id + "Action");
             AutomationProperties.SetName(expander, title);
             sections.Children.Add(expander);
         }
@@ -66,11 +117,12 @@ internal sealed partial class PlayerWindow
             }
             if (body.Children.Count == 0) body.Children.Add(Description(Pick("No folders added yet.", "尚未添加文件夹。")));
             body.Children.Add(Description(Pick("When you add a folder, music and videos appear in their respective libraries.", "添加文件夹后，音乐和视频会分别显示在相应的库中。")));
-            Card(music ? Pick("Music library locations", "音乐库位置") : Pick("Video library locations", "视频库位置"), "\uE8B7",
+            Card(music ? "MusicFolders" : "VideoFolders",
+                music ? Pick("Music library locations", "音乐库位置") : Pick("Video library locations", "视频库位置"), "\uE8B7",
                 CommandButton(Pick("Add folder", "添加文件夹"), () => PickFolder(music: music), "\uE8F4"), body);
         }
 
-        void ChoiceCard(string title, string glyph, string[] choices, int selected, Action<int> apply)
+        void ChoiceCard(string id, string title, string glyph, string[] choices, int selected, Action<int> apply)
         {
             var current = Text(choices[selected]);
             var list = new RadioButtons { MaxColumns = 1 };
@@ -84,13 +136,13 @@ internal sealed partial class PlayerWindow
                 current.Text = choices[index];
                 apply(index);
             };
-            Card(title, glyph, current, list);
+            Card(id, title, glyph, current, list);
         }
 
         Section(Pick("Library", "库"));
         Locations(true);
         Locations(false);
-        Card(Pick("Refresh library", "刷新库"), "\uE90F", CommandButton(Pick("Refresh", "刷新"), () => RefreshLibrary()),
+        Card("Refresh", Pick("Refresh library", "刷新库"), "\uE90F", CommandButton(Pick("Refresh", "刷新"), () => RefreshLibrary()),
             Description(Pick("Scan your folders again to update the Music and Video libraries.", "重新扫描已添加的文件夹，更新音乐库和视频库。")));
 
         Section(Pick("Default apps", "默认应用"));
@@ -100,21 +152,21 @@ internal sealed partial class PlayerWindow
         sections.Children.Add(defaultsResult);
 
         Section(Pick("Personalization", "个性化"));
-        ChoiceCard(Pick("App theme", "应用主题"), "\uE771", [Pick("Light", "浅色"), Pick("Dark", "深色"), Pick("Use system setting", "使用系统设置")],
+        ChoiceCard("Theme", Pick("App theme", "应用主题"), "\uE771", [Pick("Light", "浅色"), Pick("Dark", "深色"), Pick("Use system setting", "使用系统设置")],
             _library.Theme switch { "Light" => 0, "System" => 2, _ => 1 }, index =>
             {
                 _library.Theme = index switch { 0 => "Light", 2 => "System", _ => "Dark" };
                 ApplyTheme();
                 TintChrome();
             });
-        ChoiceCard(Pick("Accent color", "主题色"), "\uE790", [Pick("Zest", "热情"), Pick("Use system setting", "使用系统设置")], _library.UseSystemAccent ? 1 : 0, index =>
+        ChoiceCard("Accent", Pick("Accent color", "主题色"), "\uE790", [Pick("Zest", "热情"), Pick("Use system setting", "使用系统设置")], _library.UseSystemAccent ? 1 : 0, index =>
         {
             _library.UseSystemAccent = index == 1;
             ApplyAccent();
         });
 
         Section(Pick("Privacy", "隐私"));
-        Card(Pick("Recently played", "最近播放"), "\uE81C", CommandButton(Pick("Clear history", "清空记录"), ClearHistory),
+        Card("Recent", Pick("Recently played", "最近播放"), "\uE81C", CommandButton(Pick("Clear history", "清空记录"), ClearHistory),
             Description(Pick("Playback history and saved positions stay on this device. Clearing history won't delete your files.", "播放记录和续播位置仅保存在本机。清空记录不会删除媒体文件。")));
 
         Section(Pick("About", "关于"));

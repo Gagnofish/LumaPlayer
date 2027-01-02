@@ -223,6 +223,61 @@ internal sealed partial class PlayerWindow
                 () => { if (audio) p.SetAudioTrack(t.Id); else p.SetSubtitleTrack(t.Id); }, TrackDisplay.Details(t));
     }
 
+    // mpv publishes new track/device lists on change. Compare their identities
+    // and selections without querying the playback thread or walking the rows.
+    private readonly record struct CaptionState(MpvPlayer Player, ulong File, IReadOnlyList<MediaTrack> Tracks,
+        int? Subtitle, int? Audio, bool AudioTiming, IReadOnlyList<AudioOutput> Devices, string Device, int Style);
+    private CaptionState? _captionState;
+    private bool _preparingCaptions, _captionsOpen;
+
+    private CaptionState CaptionSnapshot(MpvPlayer p) => new(p, p.FileGeneration, p.Tracks,
+        p.ShowingSubtitles ? p.SubtitleTrackId : null, p.AudioTrackId, p.CanAdjustAudio,
+        p.AudioDevices, p.AudioDevice, _subtitleStyle);
+
+    private MenuFlyout CaptionMenu()
+    {
+        var menu = new MenuFlyout();
+        menu.Opening += (_, _) =>
+        {
+            _captionsOpen = true;
+            // A click can beat the queued work, including after a file change.
+            if (_player is { } p) RefreshCaptions(menu, p);
+        };
+        menu.Closed += (_, _) => _captionsOpen = false;
+        return menu;
+    }
+
+    private void PrepareCaptionMenu(MpvPlayer p)
+    {
+        if (_captionsOpen || _preparingCaptions || _captionState == CaptionSnapshot(p)) return;
+        // Build WinUI rows between input events, off the popup animation path.
+        // Never mutate the live menu while the user is choosing a track.
+        _preparingCaptions = _root.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            _preparingCaptions = false;
+            if (!_closing && !_captionsOpen && !_stillImage && _player is { Loaded: true } current)
+                RefreshCaptions((MenuFlyout)_caption.Flyout, current);
+        });
+    }
+
+    private void RefreshCaptions(MenuFlyout menu, MpvPlayer p)
+    {
+        var state = CaptionSnapshot(p);
+        if (_captionState == state) return;
+        menu.Items.Clear();
+        CaptionCommands(menu.Items);
+        // A toggle can flip locally even if mpv rejects the command, or the
+        // user picked the already-selected track. Reconcile on the next open.
+        foreach (var row in menu.Items)
+        {
+            if (row is ToggleMenuFlyoutItem track) track.Click += Invalidate;
+            if (row is MenuFlyoutSubItem sub)
+                foreach (var choice in sub.Items.OfType<ToggleMenuFlyoutItem>()) choice.Click += Invalidate;
+        }
+        _captionState = state;
+        void Invalidate(object sender, RoutedEventArgs args) => _captionState = null;
+    }
+
     // The toolbar, compact overflow, and keyboard all use the same menu.
     private void CaptionCommands(IList<MenuFlyoutItemBase> items)
     {

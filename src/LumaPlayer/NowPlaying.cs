@@ -7,6 +7,8 @@ internal sealed partial class PlayerWindow
 {
     private static string NowPlayingTitle => Pick("Now playing", "正在播放");
     private readonly TextBlock _nowPlaying = Text("", 20, true);
+    private readonly TextBlock _nowMeasure = Text("", 20, true);
+    private readonly Grid _nowSlot = new();
     private readonly Grid _nowTile = new()
     {
         Height = 72, CornerRadius = new(4), Margin = new(0, 0, 7, 0),
@@ -25,14 +27,23 @@ internal sealed partial class PlayerWindow
         _nowTile.Place(_nowArtwork);
         row.Place(_nowTile);
         row.Place(_nowPlaying, 1);
+        row.SizeChanged += (_, e) => row.Clip = new RectangleGeometry
+        {
+            Rect = new Windows.Foundation.Rect(0, 0, e.NewSize.Width, e.NewSize.Height)
+        };
         var button = ButtonOf(row, $"{NowPlayingTitle} (Ctrl+N)", ToggleNowPlaying, double.NaN, 80);
-        button.HorizontalContentAlignment = button.HorizontalAlignment = H.Left;
+        button.HorizontalContentAlignment = H.Stretch;
+        button.HorizontalAlignment = H.Left;
+        _nowSlot.SizeChanged += (_, e) => button.MaxWidth = e.NewSize.Width;
         button.VerticalContentAlignment = V.Center;
         button.CornerRadius = new(4);
         button.Padding = new(4, 0, 6, 0);
         AutomationProperties.SetName(button, NowPlayingTitle);
         AutomationProperties.SetAcceleratorKey(button, "Ctrl+N");
         AutomationProperties.SetAutomationId(button, "TransportNowPlaying");
+        AutomationProperties.SetAutomationId(_nowTile, "NowPlayingPreview");
+        _nowPlaying.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) => MeasureNowPlaying());
+        _nowTile.SizeChanged += (_, _) => { if (!_playingView && _viewSwitch == null) MoveVideo(); };
         // Reuse the cover already decoded for the audio view.
         _audioImage.RegisterPropertyChangedCallback(Image.SourceProperty, (_, _) =>
         {
@@ -41,10 +52,22 @@ internal sealed partial class PlayerWindow
         return button;
     }
 
+    private void MeasureNowPlaying()
+    {
+        // Measure once per title or layout change. Reserve the same space in
+        // both views even when the cover is hidden and the title can use it.
+        if (_nowButton == null || _nowButton.Visibility == Collapsed) return;
+        _nowMeasure.Text = _nowPlaying.Text;
+        _nowMeasure.FontSize = _nowPlaying.FontSize;
+        _nowMeasure.Measure(new(double.PositiveInfinity, 80));
+        double tile = _layout?.Transport >= 680 ? _nowTile.Width + _nowTile.Margin.Right : 0;
+        _nowButton.Width = Math.Ceiling(_nowMeasure.DesiredSize.Width + tile + 10);
+    }
+
     private void ToggleNowPlaying()
     {
         if (CurrentFile == null || _modal || _closing || _picking || _installing || _scrub.Active) return;
-        ShowVideo(!_playingView);
+        ShowVideo(!_playingView, transition: true);
     }
 
     private void FitNowPlaying(int width)
@@ -52,9 +75,14 @@ internal sealed partial class PlayerWindow
         var file = CurrentFile;
         bool visible = file != null && !_mini && (width >= 490 || _stillImage);
         _nowButton.Visibility = visible ? Visibility.Visible : Collapsed;
-        _nowButton.Margin = new(_playingView ? -4 : -9, 0, 12, 0);
-        _nowButton.Height = _playingView ? 44 : 80;
+        // In the browser the centered cluster omits the skip buttons. Keep
+        // the same right edge as in playback, including compact spacing.
+        int reserve = !_playingView && !_stillImage && width >= 740 ? width < 1000 ? 36 : 44 : 0;
+        _nowSlot.Margin = new(-9, 0, 12 + reserve, 0);
         _nowPlaying.FontSize = width < 680 ? 16 : 20;
+        bool audio = file != null && MediaLibrary.IsAudio(file);
+        _nowTile.Width = audio || _pictureFile ? 72 : 128;
+        MeasureNowPlaying();
         bool preview = visible && !_playingView && width >= 680;
         _nowTile.Visibility = preview ? Visibility.Visible : Collapsed;
         if (_nowArtworkPath == file) return;
@@ -63,11 +91,9 @@ internal sealed partial class PlayerWindow
         if (!preview || file == null) return;
 
         _nowArtworkPath = file;
-        var audio = MediaLibrary.IsAudio(file);
-        _nowTile.Width = audio || _pictureFile ? 72 : 128;
         _nowPlaceholder.Glyph = audio ? "\uE8D6" : _pictureFile ? "\uE8B9" : "\uE8B2";
         if (audio) SetNowArtwork(_audioImage.Source);
-        else if (!MpvPlayer.IsWebMedia(file)) LoadNowArtwork(file);
+        else if (_pictureFile && !MpvPlayer.IsWebMedia(file)) LoadNowArtwork(file);
     }
 
     private void SetNowArtwork(ImageSource? source)

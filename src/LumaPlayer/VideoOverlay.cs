@@ -14,6 +14,8 @@ internal sealed class VideoOverlay : IDisposable
     private readonly ContentIsland _island;
     private readonly DesktopChildSiteBridge _bridge;
     private readonly Band _header, _footer;
+    private float _headerHeight, _footerTop;
+    private bool _projectPage;
 
     private sealed class Band
     {
@@ -74,11 +76,22 @@ internal sealed class VideoOverlay : IDisposable
         // The site takes physical pixels, the visual tree takes logical pixels.
         float width = (float)(frame.Width / scale), height = (float)(frame.Height / scale);
         _scene.Size = new Vector2(width, height);
-        _header.SetBounds(0, width, (float)top);
-        _footer.SetBounds(height - (float)bottom, width, (float)bottom);
+        _headerHeight = (float)top;
+        _footerTop = height - (float)bottom;
+        _header.SetBounds(0, width, _projectPage ? _footerTop : _headerHeight);
+        _footer.SetBounds(_footerTop, width, (float)bottom);
         _bridge.MoveAndResize(new Windows.Graphics.RectInt32(0, 0, frame.Width, frame.Height));
         _bridge.MoveInZOrderAtTop();
         if (!_bridge.IsVisible) _bridge.Show();
+    }
+
+    // Only during a view change, project the live library between the bars
+    // as well. The decoder's swap chain stays at exactly the same size.
+    public void ProjectPage(bool show)
+    {
+        if (show == _projectPage) return;
+        _header.SetBounds(0, _scene.Size.X, show ? _footerTop : _headerHeight);
+        _projectPage = show;
     }
 
     public void Dispose()
