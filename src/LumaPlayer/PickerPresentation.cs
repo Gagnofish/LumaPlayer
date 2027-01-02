@@ -51,7 +51,7 @@ internal sealed partial class PlayerWindow
                 {
                     // DWM can finish a frame for the empty dialog before
                     // Explorer creates its file view. Wait for the view itself.
-                    long deadline = Environment.TickCount64 + 520;
+                    long deadline = Environment.TickCount64 + 1100;
                     while (Environment.TickCount64 < deadline && IsPicker(dialog) && !HasFileView(dialog))
                         await Task.Delay(12).ConfigureAwait(false);
                     if (!IsPicker(dialog)) return;
@@ -59,7 +59,7 @@ internal sealed partial class PlayerWindow
                     DwmFlush();
                     DwmFlush();
                 });
-                await Task.WhenAny(paint, Task.Delay(600));
+                await Task.WhenAny(paint, Task.Delay(1250));
             }
             finally { Reveal(); }
         }
