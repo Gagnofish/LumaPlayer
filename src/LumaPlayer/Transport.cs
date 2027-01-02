@@ -249,7 +249,10 @@ internal sealed partial class PlayerWindow
         _root.AddHandler(UIElement.PointerMovedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, args) =>
         {
             if (_playingView && args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse)
+            {
+                _surface?.Pointer.OnPointerMoved();
                 CheckMouseMovement();
+            }
         }), true);
         IdleTransport();
     }

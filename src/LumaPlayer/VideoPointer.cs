@@ -6,9 +6,8 @@ using Microsoft.UI.Xaml.Hosting;
 
 namespace LumaPlayer;
 
-// mpv and its STATIC host are disabled for input. Windows sends WM_SETCURSOR
-// to the XAML island underneath, whose window class has no default cursor.
-// Handle just that message on our own UI thread, only over exposed video.
+// mpv and its STATIC host pass input through to the XAML island underneath.
+// Keep WinUI's cursor and the native WM_SETCURSOR response in sync over video.
 internal sealed class VideoPointer(nint owner, FrameworkElement root) : IDisposable
 {
     private const uint SetCursorMessage = 0x20, DestroyMessage = 0x82;
@@ -56,9 +55,7 @@ internal sealed class VideoPointer(nint owner, FrameworkElement root) : IDisposa
                 SetWindowSubclass(child, _callback, 1, 0)) _island = child;
         }
 
-        var previous = _frame;
         bool wasHidden = _hiddenAt.HasValue;
-        if (!idle || frame == null) RestorePointer();
         // A transition may occur with no mouse message: e.g. the file opened
         // underneath a stationary busy cursor, or playback was paused by key.
         // Never change a background app's pointer, a menu, or a drag cursor.
@@ -68,7 +65,10 @@ internal sealed class VideoPointer(nint owner, FrameworkElement root) : IDisposa
             _frame = frame;
             return;
         }
-        _frame = frame ?? previous;
+        // Keep the previous video bounds just long enough to restore the
+        // native cursor when we leave playback with a stationary pointer.
+        if (frame != null) _frame = frame;
+        if (!idle || frame == null) RestorePointer();
         var current = GetCursor();
         if ((idle || wasHidden || current != _arrow) && Position(out var point) && OverVideo(point))
         {
@@ -91,7 +91,7 @@ internal sealed class VideoPointer(nint owner, FrameworkElement root) : IDisposa
             _previousCursor ??= current;
             _source.Cursor = null;
         }
-        catch (COMException) { _source = null; }
+        catch (Exception e) when (e is COMException or ObjectDisposedException) { _source = null; }
     }
 
     private void RestorePointer()
@@ -102,8 +102,17 @@ internal sealed class VideoPointer(nint owner, FrameworkElement root) : IDisposa
         {
             if (_source != null && _source.Cursor == null) _source.Cursor = _previousCursor;
         }
-        catch (COMException) { _source = null; }
+        catch (Exception e) when (e is COMException or ObjectDisposedException) { _source = null; }
         _previousCursor = null;
+    }
+
+    internal void OnPointerMoved()
+    {
+        if (_hiddenAt == null) return;
+        // XAML can reinstate the default arrow during a layout-generated
+        // mouse event. Reapply the idle state before the next playback poll.
+        if (Position(out var point) && OverVideo(point)) Apply(point);
+        else RestorePointer();
     }
 
     private void Apply(Point point)

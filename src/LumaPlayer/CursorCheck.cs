@@ -1,6 +1,9 @@
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Text;
+using Microsoft.UI.Content;
+using Microsoft.UI.Input;
+using Microsoft.UI.Xaml.Hosting;
 
 namespace LumaPlayer;
 
@@ -27,6 +30,8 @@ internal sealed partial class PlayerWindow
         var original = GetCursor();
         var arrow = LoadCursorW(0, 32512);
         var pointer = surface.Pointer;
+        var island = ContentIsland.GetByVisual(ElementCompositionPreview.GetElementVisual(_root));
+        var source = InputPointerSource.GetForIsland(island);
         void Expect(bool ok, string reason)
         {
             if (!ok) throw new InvalidOperationException("Cursor " + reason);
@@ -47,15 +52,19 @@ internal sealed partial class PlayerWindow
                 Expect(GetCursor() == arrow, $"stationary {id}");
             }
             pointer.Update(frame, idle: true);
-            Expect(GetCursor() == 0, "idle");
+            Expect(GetCursor() == 0 && source.Cursor == null, "idle");
+            using var reset = InputSystemCursor.Create(InputSystemCursorShape.Arrow);
+            source.Cursor = reset;
+            pointer.OnPointerMoved();
+            Expect(source.Cursor == null, "XAML cursor reset without motion");
             Send();
             Expect(GetCursor() == 0, "spurious move");
             pointer.DiagnosticPoint = new Point(point.X + 1, point.Y);
             Send();
-            Expect(GetCursor() == arrow, "move");
+            Expect(GetCursor() == arrow && source.Cursor != null, "move");
             pointer.Update(frame, idle: true);
             pointer.Update(frame, idle: false);
-            Expect(GetCursor() == arrow, "pause");
+            Expect(GetCursor() == arrow && source.Cursor != null, "pause");
             var text = LoadCursorW(0, 32513);
             var bar = new Point(frame.X + frame.Width / 2, frame.Height - 12);
             ClientToScreen(_hwnd, ref bar);

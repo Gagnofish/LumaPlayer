@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.Windows.Storage.Pickers;
 
@@ -695,6 +696,7 @@ internal sealed partial class PlayerWindow
     private MenuFlyout OpenCommands(AddTarget? add = null)
     {
         var menu = new MenuFlyout { AreOpenCloseAnimationsEnabled = false };
+        if (add != null) menu.Placement = FlyoutPlacementMode.BottomEdgeAlignedRight;
         string Keys(string open, string queue) => add == null ? open : add.Playlist == null ? queue : "";
         var file = Command(add == null ? Pick("Open file", "打开文件") : Pick("Files", "文件"),
             () => PickFiles(add: add), "\uE838", Keys("Ctrl+O", "Ctrl+Shift+I"));
@@ -704,14 +706,15 @@ internal sealed partial class PlayerWindow
             () => OpenUrl(add), "\uE71B", Keys("Ctrl+U", "Ctrl+Shift+U"));
         foreach (var item in new[] { file, folder, link })
         {
-            item.MinHeight = 48;
+            item.MinHeight = add == null ? 48 : 40;
             menu.Items.Add(item);
         }
         PreparePanel(menu.Items);
         menu.Opening += (sender, _) =>
         {
             // Keep the accelerator gutter, but let a narrow window constrain the list.
-            double width = Math.Min(add?.Playlist != null ? 168 : 322, Math.Max(0, _root.ActualWidth - 28));
+            double preferred = add == null ? 322 : add.Playlist == null ? 228 : 160;
+            double width = Math.Min(preferred, Math.Max(0, _root.ActualWidth - 28));
             if (sender is MenuFlyout current)
                 foreach (var item in current.Items) item.MinWidth = width;
         };

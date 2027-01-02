@@ -48,7 +48,7 @@ internal sealed partial class PlayerWindow
                     if (Visible()) {visible++;Inspect($"{mode} flash {i}");}
                 }
                 Inspect($"{mode} samplesShowing={visible}/20");
-                if (visible>8 || _motion.Level!=0)throw new InvalidOperationException("Idle pointer is visible");
+                if (visible>0 || _motion.Level!=0)throw new InvalidOperationException("Idle pointer is visible");
                 // Simulate a WinUI/WM_SETCURSOR shape refresh at an unchanged position.
                 SetCursor(LoadCursorW(0,32512));
                 Inspect($"{mode} shapeReset");

@@ -50,10 +50,18 @@ internal sealed partial class PlayerWindow
         var window=ui.ElementFromHandle(dialog);
         Element? ByID(string id)=>window.FindFirst(TreeScope_Descendants,ui.CreatePropertyCondition(UIA_AutomationIdPropertyId,id));
         if (value!=null) {
-            var edit=ByID("1001")??ByID("1148")??ByID("FileNameControlHost");
+            var choices=window.FindAll(TreeScope_Descendants,ui.CreatePropertyCondition(UIA_ControlTypePropertyId,UIA_ControlTypeIds.UIA_EditControlTypeId));
+            Element? edit=null;
+            for(int j=0;j<choices.Length;j++) {
+                var choice=choices.GetElement(j);
+                StartupLog.Mark($"SOURCES edit {choice.CurrentClassName} {choice.CurrentAutomationId} {choice.CurrentName}");
+                if (choice.CurrentName.StartsWith("File name") || choice.CurrentName.StartsWith("Folder"))edit=choice;
+            }
+            edit??=ByID("1148");
             if (edit==null)throw new Exception("No filename edit");
             edit.SetFocus(); Thread.Sleep(130);
-            var writer=(IUIAutomationValuePattern)edit.GetCurrentPattern(UIA_ValuePatternId);
+            var writer=edit.GetCurrentPattern(UIA_ValuePatternId) as IUIAutomationValuePattern
+                ?? (IUIAutomationValuePattern) ByID("1148")!.GetCurrentPattern(UIA_ValuePatternId);
             writer.SetValue(value);
             Thread.Sleep(130);
             StartupLog.Mark($"SOURCES target edit={edit.CurrentAutomationId} {edit.CurrentClassName} wrote={writer.CurrentValue==value}");
