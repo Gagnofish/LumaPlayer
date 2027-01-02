@@ -6,20 +6,35 @@ public sealed partial class MpvPlayer
 {
     private int _frameSeekCommands;
     private bool _frameSeekPending;
-    private bool? _pendingStep;
+    private int _pendingSteps;
+    private double? _forwardFrom;
+    private double? _backwardFrom;
+    private long _backwardRestartedAt;
+    private long _lastStepAt;
+
+    internal bool FrameStepsPending => _forwardFrom.HasValue || _backwardFrom.HasValue || _pendingSteps != 0;
+    internal bool DisplayPaused => Paused || Ended || FrameStepsPending;
+
+    private void ClearFrameSteps()
+    {
+        _pendingSteps = 0;
+        _forwardFrom = _backwardFrom = null;
+    }
 
     private void ResetFrameNavigation()
     {
         _frameSeekCommands = 0;
         _frameSeekPending = false;
-        _pendingStep = null;
+        ClearFrameSteps();
     }
 
-    private void CompleteFrameSeek()
+    private void InterruptFrameSteps()
     {
-        var step = _pendingStep;
-        ResetFrameNavigation();
-        if (step.HasValue) StepFrame(step.Value);
+        // Forward stepping uses mpv's play-and-pause mode. Cancel that
+        // transient play before a seek or an explicit Play command, even
+        // when mpv has not sent its first pause change yet.
+        if (_forwardFrom.HasValue) Send(Request.Control, "set", "pause", "yes");
+        ClearFrameSteps();
     }
 
     // Crossing B forces a seek that cancels mpv's pending step and can unpause
@@ -28,33 +43,73 @@ public sealed partial class MpvPlayer
 
     public bool StepFrame(bool backward)
     {
-        if (!CanStepFrame) return false;
-        // time-pos can report the destination while the decoder is still
-        // rebuilding the frame. mpv then ignores or consumes the step. Keep
-        // only the most recent direction until MPV_EVENT_PLAYBACK_RESTART.
-        if (_frameSeekPending)
+        if (!CanStepFrame || !backward && Ended && !_leavingEnd && _pendingSteps >= 0) return false;
+
+        // If the seek finishes while still playing, the first decoded frame
+        // can advance before we poll its restart. Freeze the target now,
+        // even if opposite presses then cancel each other out.
+        if (_frameSeekPending && !Paused && !FrameStepsPending)
+            Send(Request.Control, "set", "pause", "yes");
+
+        // mpv ignores another backstep during a precise seek. Combine rapid
+        // taps while the decoder is busy. Reversing direction cancels waiting
+        // steps, and holding a key cannot queue an unbounded amount of work.
+        _lastStepAt = Environment.TickCount64;
+        _pendingSteps = Math.Clamp(_pendingSteps + (backward ? -1 : 1), -8, 8);
+        DispatchFrameSteps();
+        return true;
+    }
+
+    private void DispatchFrameSteps()
+    {
+        if (!FrameStepsPending) return;
+        if (!CanStepFrame || Environment.TickCount64 - _lastStepAt > 2500)
         {
-            _pendingStep = backward;
-            return true;
+            ClearFrameSteps();
+            return;
         }
-        if (backward)
+        if (_frameSeekPending) return;
+        // A backstep can restart playback before mpv reports the previous
+        // picture's timestamp. Reversing from the stale timestamp would make
+        // a forward step appear to have never finished.
+        if (_backwardFrom is double previous && _pendingSteps >= 0 && Position == previous)
         {
+            // A video stream can start after the audio. At its first picture
+            // mpv restarts at the same nonzero time and sends no time-pos
+            // change. Bound the wait from restart, excluding decoder latency.
+            if (_backwardRestartedAt == 0) _backwardRestartedAt = Environment.TickCount64;
+            if (Environment.TickCount64 - _backwardRestartedAt < 350) return;
+        }
+        _backwardFrom = null;
+        // Normal forward stepping briefly plays and pauses in mpv. Sending
+        // a seek during that transition would discard the current frame.
+        if (_forwardFrom is double from && (!Paused || Position == from)) return;
+        _forwardFrom = null;
+        if (_pendingSteps == 0) return;
+        if (_pendingSteps < 0)
+        {
+            _pendingSteps++;
             _leavingEnd = Ended;
+            _backwardRestartedAt = 0;
+            if (Position > 0) _backwardFrom = Position;
             Send(Request.Seek, "frame-back-step");
         }
-        else if (Ended && !_leavingEnd) return false;
-        else if (Duration - (_seekTarget ?? Position) <= Math.Max(1, FrameDuration * 2))
+        else if (Ended && !_leavingEnd) ClearFrameSteps();
+        else if (Duration - Position <= Math.Max(1, FrameDuration * (_pendingSteps + 1)))
         {
-            // Near EOF, playing a frame can drain the decoder and advance the
-            // playlist. Include slow slideshows with seconds between frames.
+            // Request one frame at a time near EOF to avoid playing through
+            // the last frame and advancing the queue on a slow slideshow.
+            _pendingSteps--;
             Send(Request.Seek, "frame-step", "1", "seek");
         }
         else
         {
-            // Advance by decoding one actual frame, including variable-rate video.
-            Send(Request.Control, "frame-step");
+            // Let mpv count decoded frames, even with variable frame rates.
+            int count = _pendingSteps;
+            _pendingSteps = 0;
+            _forwardFrom = Position;
+            Send(Request.FrameForward, "frame-step", Number(count), "play");
         }
-        return true;
     }
 }
 

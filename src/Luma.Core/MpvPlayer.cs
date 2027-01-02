@@ -24,7 +24,7 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
     private double? _seekTarget;
     private bool HasVideoFrames { get; set; }
     private double FrameDuration { get; set; }
-    private enum Request : byte { Load, Stop, Control, Seek, Subtitle, AudioTrack, SubtitleTrack, Device, TestFrame, Segment, Preview }
+    private enum Request : byte { Load, Stop, Control, Seek, Subtitle, AudioTrack, SubtitleTrack, Device, TestFrame, Segment, Preview, FrameForward }
 
     public bool Loaded { get; private set; }
     public bool Paused { get; private set; }
@@ -169,14 +169,14 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
     public void TogglePause()
     {
         if (!Loaded) return;
-        _pendingStep = null;
-        if (Ended) SetPaused(false);
+        if (Ended || FrameStepsPending) SetPaused(false);
         else Send(Request.Control, "cycle", "pause");
     }
 
     public void SetPaused(bool paused)
     {
-        _pendingStep = null;
+        if (paused) ClearFrameSteps();
+        else InterruptFrameSteps();
         if (Ended && !paused && !_leavingEnd) Seek(0);
         Send(Request.Control, "set", "pause", paused ? "yes" : "no");
     }
@@ -202,7 +202,7 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
 
     private void PrepareSeek(double target)
     {
-        _pendingStep = null;
+        InterruptFrameSteps();
         _seekTarget = target;
         CancelSegmentOutside(target);
         // The next Play can arrive before mpv clears eof-reached. Don't
@@ -312,6 +312,7 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
             _seekTarget = null;
             ResetFrameNavigation();
         }
+        if (request == Request.FrameForward) ClearFrameSteps();
         Error?.Invoke(FailureText(request, status));
     }
 
@@ -322,7 +323,7 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
         Request.AudioTrack => Pick("Can’t switch audio tracks.", "无法切换音轨。"),
         Request.SubtitleTrack => Pick("Can’t switch subtitles.", "无法切换字幕。"),
         Request.Device => Pick("Can’t switch audio outputs. Check your device connection.", "无法切换音频输出，请检查设备连接。"),
-        Request.Seek or Request.Preview => Pick("Seeking is unavailable for this file right now.", "此媒体暂时无法跳转。"),
+        Request.Seek or Request.Preview or Request.FrameForward => Pick("Seeking is unavailable for this file right now.", "此媒体暂时无法跳转。"),
         Request.Segment => Pick("Couldn’t repeat this section.", "无法循环播放此片段。"),
         _ => Pick($"Playback failed ({ErrorText(status)}).", $"播放操作失败（{ErrorText(status)}）。")
     };
@@ -346,6 +347,7 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
                         SetPaused(true);
                         PlaybackEnded?.Invoke();
                     }
+                    else DispatchFrameSteps();
                     return;
                 case EventId.CommandReply when (Request)(byte)ev.UserData == Request.Segment:
                     if (ev.Error < 0) SegmentFailed(ev.UserData, ev.Error);
@@ -378,7 +380,7 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
                 // A restart queued before our last seek was accepted belongs
                 // to the previous position, even on the very same file.
                 case EventId.PlaybackRestart when Loaded && _frameSeekCommands == 0:
-                    CompleteFrameSeek();
+                    _frameSeekPending = false;
                     _seekTarget = null;
                     break;
                 case EventId.PropertyChange when ev.UserData == 0 || ev.UserData == _generation:

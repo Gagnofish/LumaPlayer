@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using Luma.Core;
 
-// Requires FFmpeg with libx265 and libmpv.so.2 (Linux) or libmpv-2.dll beside the executable
+// Requires FFmpeg with libx264 and libx265, and libmpv.so.2 (Linux) or libmpv-2.dll beside the executable
 // (Windows). No network, graphics adapter, audio output or sample files needed.
 var sample = FindSample();
 if (args is ["--soak-minutes", var length] && int.TryParse(length, out var minutes) && minutes > 0)
@@ -348,6 +348,30 @@ try
     Expect("normal playback resumes after a still picture", () =>
         player.Loaded && !player.IsStillImage && player.VideoCodec == "ffv1" && player.Position > 0);
     FrameNavigationTests.Run(player, video, audio, picture, (title, check) => Expect(title, check));
+
+    var variable = Path.Combine(directory.FullName, "variable-frame-rate.mkv");
+    RunFfmpeg("-f", "lavfi", "-i", "testsrc2=size=240x144:rate=25:duration=7",
+        "-vf", "select='eq(mod(n,6),0)+eq(mod(n,6),1)+eq(mod(n,6),3)'", "-fps_mode", "vfr",
+        "-c:v", "libx264", "-preset", "veryfast", "-g", "25", variable);
+    FrameNavigationTests.VariableRate(player, variable, (title, check) => Expect(title, check));
+
+    // The first picture is one second into the audio timeline. Backward
+    // clamps there, so a second step must not require time-pos to change.
+    var offset = Path.Combine(directory.FullName, "video-offset.mkv");
+    RunFfmpeg("-itsoffset", "1", "-f", "lavfi", "-i", "testsrc2=size=256x144:rate=24:duration=4",
+        "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo:d=5", "-fps_mode", "vfr",
+        "-c:v", "libx264", "-preset", "veryfast", "-g", "24", "-c:a", "flac", offset);
+    player.Load(offset);
+    Expect("video with delayed first picture", () => player.CanStepFrame && player.Position > .05);
+    player.SetPaused(true);
+    player.Seek(0);
+    var offsetSeek = Stopwatch.StartNew();
+    Expect("seek to nonzero first picture", () => player.Paused && offsetSeek.ElapsedMilliseconds >= 350 &&
+        Math.Abs(player.Position - 1) < .01);
+    player.StepFrame(true);
+    player.StepFrame(false);
+    Expect("a clamped backstep does not swallow the next step", () =>
+        player.Paused && !player.FrameStepsPending && Math.Abs(player.Position - 1 - 1d / 24) < .01);
 
     // Transport streams can initially report the requested time, then
     // land on the next keyframe after decoding. Check the settled picture.

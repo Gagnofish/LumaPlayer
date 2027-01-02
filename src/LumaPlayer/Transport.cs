@@ -333,7 +333,7 @@ internal sealed partial class PlayerWindow
             }
             _duration.Text = Clock(p.Duration);
             SyncVolume(p, now);
-            var glyph = p.Ended || p.Paused ? _playIcon : _pauseIcon;
+            var glyph = p.DisplayPaused ? _playIcon : _pauseIcon;
             if (glyph != _playCore.Child)
             {
                 _playCore.Child = glyph;
@@ -356,7 +356,7 @@ internal sealed partial class PlayerWindow
                     catch (UnauthorizedAccessException) { }
                 }
             }
-            var action = p.Ended ? Pick("Replay", "重新播放") : p.Paused ? Pick("Play", "播放") : Pick("Pause", "暂停");
+            var action = p.Ended ? Pick("Replay", "重新播放") : p.DisplayPaused ? Pick("Play", "播放") : Pick("Pause", "暂停");
             if (_playAction != action)
             {
                 _playAction = action;

@@ -62,6 +62,23 @@ internal sealed partial class PlayerWindow
             await Wait(() => p.Paused && Math.Abs(p.Position - baseline - 1d / 24) < .02, "Step forward");
             StepVideo(true);
             await Wait(() => p.Paused && Math.Abs(p.Position - baseline) < .02, "Step backward");
+            for (int i = 0; i < 3; i++) StepVideo(false);
+            Require(p.DisplayPaused, "Paused transport during rapid steps");
+            await Wait(() => p.Paused && !p.FrameStepsPending &&
+                Math.Abs(p.Position - baseline - 3d / 24) < .02, "Three rapid forward steps");
+            for (int i = 0; i < 3; i++) StepVideo(true);
+            await Wait(() => p.Paused && !p.FrameStepsPending && _frameTimer?.IsEnabled != true &&
+                Math.Abs(p.Position - baseline) < .02, "Rapid backsteps stop the temporary poll timer");
+            StepVideo(true);
+            await Task.Delay(75);
+            StepVideo(false);
+            await Task.Delay(75);
+            StepVideo(true);
+            await Wait(() => p.Paused && !p.FrameStepsPending &&
+                Math.Abs(p.Position - baseline + 1d / 24) < .02, "Reverse after a backstep");
+            StepVideo(false);
+            await Wait(() => p.Paused && !p.FrameStepsPending &&
+                Math.Abs(p.Position - baseline) < .02, "Return to A");
 
             CycleSegment();
             await Wait(() => _repeat.Content is TextBlock { Text: "A" }, "Mark A");

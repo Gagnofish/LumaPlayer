@@ -29,6 +29,48 @@ internal static class FrameNavigationTests
             player.Paused && Math.Abs(player.Position - start - 1.1) < .01);
         Check(player.Segment.MarkEnd() && !player.CanStepFrame && !player.StepFrame(true), "active A-B guard");
         player.Segment.Clear();
+        player.Seek(3);
+        for (int i = 0; i < 5; i++) Check(player.StepFrame(true), "queue backward");
+        expect("five rapid backsteps after seeking are preserved", () =>
+            player.Paused && !player.FrameStepsPending && Math.Abs(player.Position - 2.5) < .01);
+        player.Seek(2);
+        for (int i = 0; i < 5; i++) Check(player.StepFrame(false), "queue forward");
+        player.StepFrame(true);
+        player.StepFrame(true);
+        expect("reverse pending steps without losing the remaining frames", () =>
+            player.Paused && !player.FrameStepsPending && Math.Abs(player.Position - 2.3) < .01);
+        player.StepFrame(false);
+        player.StepFrame(true);
+        Check(player.DisplayPaused, "no play icon flicker during frame inspection");
+        var settled = System.Diagnostics.Stopwatch.StartNew();
+        expect("immediate forward and back returns to the same frame", () =>
+            settled.ElapsedMilliseconds > 300 && player.Paused && !player.FrameStepsPending &&
+            Math.Abs(player.Position - 2.3) < .01);
+        player.StepFrame(false);
+        player.StepFrame(true);
+        player.Seek(3.5);
+        expect("a new seek cancels pending steps and stays paused", () =>
+            player.Paused && !player.FrameStepsPending && Math.Abs(player.Position - 3.5) < .01);
+        player.StepFrame(false);
+        player.StepFrame(true);
+        player.TogglePause();
+        expect("Play interrupts frame inspection and continues playing", () =>
+            !player.Paused && !player.FrameStepsPending && player.Position > 3.85);
+        player.Seek(2);
+        player.StepFrame(false);
+        player.StepFrame(true);
+        var afterSeek = System.Diagnostics.Stopwatch.StartNew();
+        expect("opposing steps during a playing seek freeze its target", () =>
+            afterSeek.ElapsedMilliseconds > 300 && player.Paused &&
+            !player.FrameStepsPending && Math.Abs(player.Position - 2) < .01);
+        player.Seek(0);
+        player.StepFrame(true);
+        expect("a backstep at the start stays on the first frame", () =>
+            player.Paused && !player.FrameStepsPending && Math.Abs(player.Position) < .01);
+        player.StepFrame(false);
+        expect("stepping forward works after reaching the start", () =>
+            player.Paused && !player.FrameStepsPending && Math.Abs(player.Position - .1) < .01);
+        player.SetPaused(true);
         player.Seek(2);
         Check(player.StepFrame(true), "deferred step before switching media");
         player.Load(audio);
@@ -40,6 +82,25 @@ internal static class FrameNavigationTests
         player.Stop();
         Check(!player.StepFrame(false), "no frame step after stop");
         Console.WriteLine("PASS frame stepping disabled during active repeat, on music, pictures and after stop");
+    }
+
+    internal static void VariableRate(MpvPlayer player, string video, Action<string, Func<bool>> expect)
+    {
+        player.Load(video);
+        expect("variable frame rate video", () => player.CanStepFrame && player.Position > .1);
+        player.SetPaused(true);
+        // Every 240 ms the fixture has frames at 0, 40 and 120 ms. Starting
+        // at 4.120 s, the next five are 4.200, 4.320, 4.360, 4.440 and 4.560.
+        player.Seek(4.12);
+        for (int i = 0; i < 5; i++) Check(player.StepFrame(false), "queued VFR forward step");
+        bool At(double time) => player.Paused && !player.FrameStepsPending && Math.Abs(player.Position - time) < .01;
+        expect("five next-frame requests count decoded frames on VFR", () => At(4.56));
+        for (int i = 0; i < 5; i++) Check(player.StepFrame(true), "queued VFR backward step");
+        expect("five VFR backsteps restore the exact starting frame", () => At(4.12));
+        player.Seek(3.96);
+        foreach (char step in "+++-") Check(player.StepFrame(step == '-'), "reversed VFR step");
+        expect("a reversal during a seek respects uneven frame intervals", () => At(4.12));
+        player.Stop();
     }
 
     private static void TestTimestamps()

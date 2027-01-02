@@ -46,6 +46,13 @@ internal static class PlaybackSoak
             Wait("next frame", () => p.Paused && Math.Abs(p.Position - position - 1d / 24) < .01);
             p.StepFrame(true);
             Wait("previous frame", () => p.Paused && Math.Abs(p.Position - position) < .025);
+            for (int i = 0; i < 4; i++) p.StepFrame(false);
+            p.StepFrame(true);
+            Wait("rapid forward", () => p.Paused && !p.FrameStepsPending &&
+                Math.Abs(p.Position - position - 3d / 24) < .015);
+            for (int i = 0; i < 3; i++) p.StepFrame(true);
+            Wait("rapid backward", () => p.Paused && !p.FrameStepsPending &&
+                Math.Abs(p.Position - position) < .015);
             var segment = p.Segment;
             if (!segment.MarkStart()) throw new InvalidOperationException("Failed to set A");
             p.Seek(8);

@@ -511,6 +511,7 @@ internal sealed partial class PlayerWindow : Window
         _pageMotion?.Stop();
         _root.IsHitTestVisible = false;
         _timer.Stop();
+        _frameTimer?.Stop();
         StopChromeAnimation();
         ReleaseSystemControls();
         SavePosition();

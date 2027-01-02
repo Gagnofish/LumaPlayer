@@ -95,9 +95,26 @@ internal sealed partial class PlayerWindow
         };
     }
 
+    private DispatcherTimer? _frameTimer;
+
     private void StepVideo(bool backward)
     {
         if (_scrub.Active || _stillImage || _player?.StepFrame(backward) != true) return;
+        // Only pump the decoder faster while a step is waiting. The normal
+        // UI, history and system media controls keep their lower refresh rate.
+        if (_player.FrameStepsPending)
+        {
+            if (_frameTimer == null)
+            {
+                _frameTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+                _frameTimer.Tick += (_, _) =>
+                {
+                    if (!_closing && _player is { FrameStepsPending: true } player) player.Poll();
+                    if (_closing || _player?.FrameStepsPending != true) _frameTimer.Stop();
+                };
+            }
+            if (!_frameTimer.IsEnabled) _frameTimer.Start();
+        }
         _holdSeekUntil = 0;
         RevealControls();
     }

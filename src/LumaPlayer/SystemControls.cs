@@ -58,7 +58,7 @@ internal sealed partial class PlayerWindow
             }
             if (controls.IsPreviousEnabled != _previous.IsEnabled) controls.IsPreviousEnabled = _previous.IsEnabled;
             if (controls.IsNextEnabled != _next.IsEnabled) controls.IsNextEnabled = _next.IsEnabled;
-            var status = p.Paused || p.Ended ? MediaPlaybackStatus.Paused : MediaPlaybackStatus.Playing;
+            var status = p.DisplayPaused ? MediaPlaybackStatus.Paused : MediaPlaybackStatus.Playing;
             if (controls.PlaybackStatus != status)
             {
                 controls.PlaybackStatus = status;
