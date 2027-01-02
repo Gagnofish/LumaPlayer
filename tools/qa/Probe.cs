@@ -9,6 +9,7 @@ namespace LumaPlayer;
 internal sealed partial class PlayerWindow
 {
     [DllImport("user32")] private static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32")] private static extern void mouse_event(uint flags,int x,int y,uint data,nuint info);
     [StructLayout(LayoutKind.Sequential)] struct Shape {public int size,flags;public nint cursor;public P pt;}
     [DllImport("user32")] private static extern bool GetCursorInfo(ref Shape shape);
     private async Task ProbeAsync()
@@ -20,7 +21,7 @@ internal sealed partial class PlayerWindow
             void Move(int x,int y){
                 P at=new P(x,y);ClientToScreen(_hwnd,ref at);
                 if(GetForegroundWindow()!=_hwnd || !IsChild(_hwnd,WindowFromPoint(at)) && WindowFromPoint(at)!=_hwnd)throw new Exception("Test window not in front");
-                SetCursorPos(at.X,at.Y);
+                SetCursorPos(at.X,at.Y); mouse_event(1,1,0,0,0);
             }
             bool Visible() {
                 var ci=new Shape {size=Marshal.SizeOf<Shape>()};
@@ -34,6 +35,8 @@ internal sealed partial class PlayerWindow
             }
             async Task WaitHidden(string mode) {
                 var watch=Stopwatch.StartNew();
+                while(_motion.Visible && watch.ElapsedMilliseconds<5000)await Task.Delay(14);
+                Inspect($"{mode} hiding");
                 while(_motion.Level!=0 && watch.ElapsedMilliseconds<5400)await Task.Delay(14);
                 Inspect($"{mode} hidden {watch.ElapsedMilliseconds}ms");
                 int visible=0;
