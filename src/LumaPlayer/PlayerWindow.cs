@@ -730,7 +730,7 @@ internal sealed partial class PlayerWindow : Window
         if (entering) RememberBrowsePage();
         if (visible && _pageMotion != null) ResetPageMotion();
         _playingView = visible;
-        PlaceUpdateReminder();
+        if (_updateBar?.IsOpen == true) PlaceUpdateReminder();
         _stage.Visibility = visible ? Visibility.Visible : Collapsed;
         _navigation.Visibility = _pageBackground.Visibility = visible && !animate ? Collapsed : Visibility.Visible;
         if (!visible)

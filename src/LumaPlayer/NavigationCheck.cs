@@ -170,7 +170,7 @@ internal sealed partial class PlayerWindow
         }
         catch (Exception e)
         {
-            StartupLog.Mark($"FAIL playback navigation {e.Message}");
+            StartupLog.Mark($"FAIL playback navigation 0x{e.HResult:X8} {e}");
             Environment.ExitCode = 1;
         }
         finally { await ShutDownAsync(); }
