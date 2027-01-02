@@ -165,6 +165,9 @@ internal sealed partial class PlayerWindow
         try
         {
             _root.UpdateLayout();
+            if (ToolTipService.GetToolTip(play) != null ||
+                Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(play) != file)
+                throw new InvalidOperationException("Visible media title should expose its path only to accessibility");
             var box = tile.TransformToVisual(play).TransformBounds(new(0, 0, tile.ActualWidth, tile.ActualHeight));
             var scale = _root.XamlRoot.RasterizationScale;
             var gaps = new[] { box.X, box.Y, play.ActualHeight - box.Bottom }.Select(x => Math.Round(x * scale)).ToArray();

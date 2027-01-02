@@ -113,17 +113,12 @@ internal sealed partial class PlayerWindow : Window
 
     private void SetupTitle()
     {
-        _back = ButtonOf(TitleBackIcon(), "", Back, double.NaN, double.NaN);
+        _back = SubtleButton(TitleBackIcon(), "", Back, double.NaN, double.NaN);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_back, Pick("Back", "返回"));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAcceleratorKey(_back, "Alt+Left");
         _back.HorizontalAlignment = H.Stretch;
         _back.VerticalAlignment = V.Stretch;
         _back.MinWidth = _back.MinHeight = 0;
-        _back.Resources.ThemeDictionaries["Dark"] = new ResourceDictionary
-        {
-            ["ButtonBackgroundPointerOver"] = Brush(0x18FFFFFF),
-            ["ButtonBackgroundPressed"] = Brush(0x0FFFFFFF)
-        };
         _back.HorizontalContentAlignment = H.Center;
         _back.VerticalContentAlignment = V.Center;
         _back.IsEnabled = false;

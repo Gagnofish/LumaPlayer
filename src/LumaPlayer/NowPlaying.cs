@@ -34,7 +34,7 @@ internal sealed partial class PlayerWindow
         {
             Rect = new Windows.Foundation.Rect(0, 0, e.NewSize.Width, e.NewSize.Height)
         };
-        var button = ButtonOf(row, $"{NowPlayingTitle} (Ctrl+N)", ToggleNowPlaying, double.NaN, NowHeight);
+        var button = SubtleButton(row, $"{NowPlayingTitle} (Ctrl+N)", ToggleNowPlaying, double.NaN, NowHeight);
         button.HorizontalContentAlignment = H.Stretch;
         button.HorizontalAlignment = H.Left;
         _nowSlot.SizeChanged += (_, e) => button.MaxWidth = e.NewSize.Width;

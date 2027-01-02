@@ -1,3 +1,4 @@
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Markup;
 using Windows.Storage.Pickers;
 using WinRT.Interop;
@@ -160,7 +161,7 @@ internal sealed partial class PlayerWindow
                 {
                     var line = Columns(0, -1, -1);
                     var count = Pick(items.Count == 1 ? "1 item" : $"{items.Count} items", $"{items.Count} 项");
-                    var open = ButtonOf(Row(12, PlaylistIcon(), Text(name), Text(count, 12, opacity: .6)),
+                    var open = SubtleButton(Row(12, PlaylistIcon(), Text(name), Text(count, 12, opacity: .6)),
                         name, () => Navigate(Location.Playlist, name), double.NaN, 48);
                     open.HorizontalAlignment = H.Stretch;
                     open.HorizontalContentAlignment = H.Left;
@@ -351,7 +352,12 @@ internal sealed partial class PlayerWindow
                 StartAt(Array.IndexOf(list, file));
             else Accept(list, file);
         }
-        var play = ButtonOf(line, MpvPlayer.IsWebMedia(file) ? FileLabel(file) : file, PlayItem, double.NaN, video ? VideoRowHeight : 44);
+        var play = SubtleButton(line, "", PlayItem, double.NaN, video ? VideoRowHeight : 44);
+        AutomationProperties.SetName(play, MpvPlayer.IsWebMedia(file) ? FileLabel(file) : file);
+        // A path tooltip can cover the next row as the pointer moves. Only
+        // reveal hidden text and keep the actual path in Properties.
+        name.IsTextTrimmedChanged += (_, _) =>
+            ToolTipService.SetToolTip(play, name.IsTextTrimmed ? name.Text : null);
         play.HorizontalAlignment = play.HorizontalContentAlignment = H.Stretch;
         if (video) play.VerticalContentAlignment = V.Stretch;
         row.Place(play);

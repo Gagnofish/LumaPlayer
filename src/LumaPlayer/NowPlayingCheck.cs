@@ -59,15 +59,18 @@ internal sealed partial class PlayerWindow
                 var videoOrigin = new System.Drawing.Point();
                 var button = _nowButton.TransformToVisual(_root).TransformPoint(new());
                 int Px(double dip) => (int)Math.Round(dip * scale);
-                if (!GetClientRect(_surface!.Handle, out var rect) ||
+                if (!GetClientRect(_surface!.Handle, out var rect) || !GetClientRect(_hwnd, out var client) ||
                     !ClientToScreen(_hwnd, ref host) || !ClientToScreen(_surface.Handle, ref videoOrigin) ||
                     rect.Width != Px(_nowTile.ActualWidth) || rect.Height != Px(_nowTile.ActualHeight))
                     throw new InvalidOperationException("The mpv window does not fill the preview");
+                // Measure from the client bottom independently of the XAML
+                // origin. An origin mismatch used to pass with 3/5 px padding.
                 int left = videoOrigin.X - host.X - Px(button.X);
-                int top = videoOrigin.Y - host.Y - Px(button.Y);
+                int top = videoOrigin.Y - host.Y - (client.Height - Px(_root.ActualHeight - button.Y));
                 int bottom = Px(_nowButton.ActualHeight) - rect.Height - top;
-                if (new[] { left, top, bottom }.Any(gap => Math.Abs(gap - Px(4)) > 1))
+                if (left != Px(NowInset) || top != left || bottom != left)
                     throw new InvalidOperationException($"Now playing preview padding {left}/{top}/{bottom}px");
+                StartupLog.Mark($"PASS live preview padding {left}/{top}/{bottom}px");
             }
         }
         if (AutomationProperties.GetAcceleratorKey(_nowButton) != "Ctrl+N" ||

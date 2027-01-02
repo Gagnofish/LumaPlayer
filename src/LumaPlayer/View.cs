@@ -60,8 +60,6 @@ internal static class View
         return button;
     }
 
-    public static Button Tool(string glyph, string label, Action onClick) => ButtonOf(Icon(glyph), label, onClick);
-
     public static Button ActionButton(object content, string label, Action onClick, double width, double height)
     {
         var b = ButtonOf(content, label, onClick, width, height);

@@ -72,6 +72,17 @@ internal sealed partial class PlayerWindow
             }
             var scale = _root.XamlRoot.RasterizationScale;
             var buttons = _right.Children.OfType<Button>().Where(b => b.Visibility == Visibility.Visible).ToArray();
+            foreach (var button in buttons.Append(_back))
+            {
+                if (VisualTreeHelper.GetChildrenCount(button) == 0 ||
+                    VisualTreeHelper.GetChild(button, 0) is not ContentPresenter face ||
+                    button.Content is not FrameworkElement { IsHitTestVisible: false })
+                    throw new InvalidOperationException("Missing single hover target");
+                var duration = face.BackgroundTransition?.Duration.TotalMilliseconds ?? 0;
+                if (_accessibility.AnimationsEnabled && !_captionAccessibility.HighContrast
+                    ? duration < 150 || duration > 200 : duration != 0)
+                    throw new InvalidOperationException($"Unexpected hover transition {duration} ms");
+            }
             var centers = buttons.Select(b => Center((FrameworkElement)b.Content, _right) * scale).ToArray();
             if (centers.Length < (video ? 5 : 4) || centers.Min() <= 0 || centers.Max() - centers.Min() > 1)
                 throw new InvalidOperationException($"Transport centers {string.Join(", ", centers)}");

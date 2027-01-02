@@ -128,24 +128,6 @@ internal sealed partial class PlayerWindow
             : _play.IsPointerOver ? Brush(dark ? 0x0FFFFFFFu : 0x09000000u) : Clear;
     }
 
-    private void StyleTransportButton(Button button)
-    {
-        // Use the low-contrast toolbar fill for hover. Keep a single WinUI
-        // transition so leaving partway through a fade reverses it in place.
-        if (Application.Current.Resources.TryGetValue("SubtleButtonStyle", out var resource) && resource is Style style)
-        {
-            button.Style = style;
-            button.ClearValue(Control.BackgroundProperty);
-        }
-        button.Loaded += (_, _) =>
-        {
-            if (VisualTreeHelper.GetChildrenCount(button) > 0 &&
-                VisualTreeHelper.GetChild(button, 0) is ContentPresenter presenter)
-                presenter.BackgroundTransition = _accessibility.AnimationsEnabled && !_captionAccessibility.HighContrast
-                    ? new BrushTransition { Duration = TimeSpan.FromMilliseconds(167) } : null;
-        };
-    }
-
     private void SetupTransport()
     {
         _stage.Place(_audio);
@@ -173,12 +155,12 @@ internal sealed partial class PlayerWindow
         _nowButton = _nowSlot.Place(NowPlayingButton());
 
         _shuffleIcon.Foreground = Accent;
-        _shuffle = ButtonOf(_shuffleOff, Pick("Shuffle", "随机播放"), Shuffle);
-        _previous = ButtonOf(TransportIcon(FluentPaths.Previous, "\uE892"), Pick("Previous", "上一个"), () => Advance(-1));
-        _next = ButtonOf(TransportIcon(FluentPaths.Next, "\uE893"), Pick("Next", "下一个"), () => Advance(1));
-        _backTen = ButtonOf(TransportIcon(FluentPaths.Back10, "\uED3C"), Pick("Skip back 10 seconds", "后退 10 秒"), () => Jump(-10));
-        _forwardThirty = ButtonOf(TransportIcon(FluentPaths.Forward30, "\uED3D"), Pick("Skip forward 30 seconds", "快进 30 秒"), () => Jump(30));
-        _repeat = ButtonOf(_repeatIcon, Pick("Repeat off", "重复播放已关闭"), CycleRepeat);
+        _shuffle = SubtleButton(_shuffleOff, Pick("Shuffle", "随机播放"), Shuffle);
+        _previous = SubtleButton(TransportIcon(FluentPaths.Previous, "\uE892"), Pick("Previous", "上一个"), () => Advance(-1));
+        _next = SubtleButton(TransportIcon(FluentPaths.Next, "\uE893"), Pick("Next", "下一个"), () => Advance(1));
+        _backTen = SubtleButton(TransportIcon(FluentPaths.Back10, "\uED3C"), Pick("Skip back 10 seconds", "后退 10 秒"), () => Jump(-10));
+        _forwardThirty = SubtleButton(TransportIcon(FluentPaths.Forward30, "\uED3D"), Pick("Skip forward 30 seconds", "快进 30 秒"), () => Jump(30));
+        _repeat = SubtleButton(_repeatIcon, Pick("Repeat off", "重复播放已关闭"), CycleRepeat);
         // Draw one vector stroke above the disc. Rounding the button template
         // too would clip the already antialiased edge at fractional DPI.
         _playIcon.UseLayoutRounding = _pauseIcon.UseLayoutRounding = false;
@@ -202,19 +184,15 @@ internal sealed partial class PlayerWindow
         const string captions = "M2 0H14Q16 0 16 2V10Q16 12 14 12H2Q0 12 0 10V2Q0 0 2 0Z " +
             "M2 1Q1 1 1 2V10Q1 11 2 11H14Q15 11 15 10V2Q15 1 14 1Z " +
             "M2 7H9V8H2Z M10 7H14V8H10Z M2 9H6V10H2Z M7 9H14V10H7Z";
-        _caption = ButtonOf(TransportIcon(captions, "\uED1F", 16, 12), Pick("Languages and captions", "语言和字幕"), () => { });
-        _volumeButton = ButtonOf(_muteIcon, Pick("Volume", "音量"), () => { });
-        _screen = ButtonOf(_fullIcon, Pick("Full screen  F11", "全屏  F11"), ToggleFullScreen);
-        _compact = ButtonOf(_miniIcon, Pick("Mini player", "最小播放器"), MiniMode);
+        _caption = SubtleButton(TransportIcon(captions, "\uED1F", 16, 12), Pick("Languages and captions", "语言和字幕"), () => { });
+        _volumeButton = SubtleButton(_muteIcon, Pick("Volume", "音量"), () => { });
+        _screen = SubtleButton(_fullIcon, Pick("Full screen  F11", "全屏  F11"), ToggleFullScreen);
+        _compact = SubtleButton(_miniIcon, Pick("Mini player", "最小播放器"), MiniMode);
         _more = Tool("\uE712", Pick("More options", "更多选项"), () => { });
         _right = Row(8, _caption, _volumeButton, _screen, _compact, _more);
         foreach (var control in _right.Children.Concat(_center.Children).OfType<Button>())
         {
-            if (control != _play)
-            {
-                control.Width = control.Height = 36;
-                StyleTransportButton(control);
-            }
+            if (control != _play) control.Width = control.Height = 36;
             control.HorizontalContentAlignment = H.Center;
             control.VerticalContentAlignment = V.Center;
             control.IsEnabledChanged += (_, _) => UpdateTransportInk();

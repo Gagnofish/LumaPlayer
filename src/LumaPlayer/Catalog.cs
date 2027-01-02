@@ -19,7 +19,7 @@ internal sealed partial class PlayerWindow
         string[] orders = ["A - Z", "Z - A", Pick("Date added", "添加日期"), Pick("Folder", "文件夹")];
         var value = Text(orders[SortOrder], 13);
         value.Foreground = Accent;
-        var sort = ButtonOf(Row(8, Text(Pick("Sort by", "排序依据"), 13), value, Icon("\uE70D", 10)),
+        var sort = SubtleButton(Row(8, Text(Pick("Sort by", "排序依据"), 13), value, Icon("\uE70D", 10)),
             Pick($"Sort by {value.Text}", $"排序依据 {value.Text}"), () => { }, double.NaN, 32);
         sort.Padding = new(8, 0, 8, 0);
         sort.Flyout = DynamicMenu(menu =>

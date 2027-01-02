@@ -32,7 +32,7 @@ internal sealed partial class PlayerWindow
         const double end = 36;
         var row = Columns(end, 6, 182, 6, end);
         row.Height = 42;
-        _muteButton = row.Place(ButtonOf(_popupSpeaker, MuteAction, Mute, end, 42));
+        _muteButton = row.Place(SubtleButton(_popupSpeaker, MuteAction, Mute, end, 42));
         _muteButton.HorizontalContentAlignment = H.Center;
         _muteButton.VerticalContentAlignment = V.Center;
         row.Place(_volume, 2);

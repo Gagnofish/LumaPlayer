@@ -11,6 +11,7 @@ internal sealed class VideoSurface : IDisposable
     private const uint Layered = 0x00080000, Transparent = 0x00000020, NoActivateStyle = 0x08000000;
     private const uint LayerAlpha = 2;
     private const uint Show = 0x0040, NoActivate = 0x0010, NoZOrder = 0x0004;
+    private readonly nint _parent;
     private VideoLayout? _last;
     private (int X, int Y, int Width, int Height, int Radius)? _preview;
     internal bool PreviewVisible => _preview != null;
@@ -32,6 +33,7 @@ internal sealed class VideoSurface : IDisposable
 
     public VideoSurface(nint parent)
     {
+        _parent = parent;
         Pointer = new VideoPointer(parent);
         nint CreateHost(uint style) => CreateWindowExW(style, "STATIC", null,
             Child | ClipChildren | ClipSiblings | Disabled, 0, 0, 1, 1, parent, 0, 0, 0);
@@ -146,12 +148,17 @@ internal sealed class VideoSurface : IDisposable
         double scale = xamlRoot.RasterizationScale;
         int Px(double dip) => (int)Math.Round(dip * scale);
         var origin = tile.TransformToVisual(root).TransformPoint(new Point());
-        int x = Px(origin.X), y = Px(origin.Y);
+        // The XAML island in a restored window can start one physical pixel
+        // below the HWND client origin. Map that origin before placing mpv.
+        var offset = xamlRoot.CoordinateConverter.ConvertLocalToScreen(new Point());
+        if (!ScreenToClient(_parent, ref offset)) return false;
+        int x = offset.X + Px(origin.X), y = offset.Y + Px(origin.Y);
         // Rounding the two ends independently can stretch the video by one
         // pixel when a fractional origin straddles a half-pixel boundary.
         int w = Px(tile.ActualWidth), h = Px(tile.ActualHeight);
         int radius = Px(4);
-        if (w < 1 || h < 1 || x < 0 || y < 0 || x + w > Px(root.ActualWidth) || y + h > Px(root.ActualHeight))
+        if (w < 1 || h < 1 || x < 0 || y < 0 ||
+            x + w > offset.X + Px(root.ActualWidth) || y + h > offset.Y + Px(root.ActualHeight))
             return false;
         if (_preview == (x, y, w, h, radius)) return true;
         if (_last != null) Hide();
@@ -169,6 +176,8 @@ internal sealed class VideoSurface : IDisposable
         return SetWindowPos(Handle, 0, x, y, w, h, NoActivate | Show);
     }
 
+    [DllImport("user32")]
+    private static extern bool ScreenToClient(nint window, ref Windows.Graphics.PointInt32 point);
     [DllImport("gdi32")]
     private static extern nint CreateRoundRectRgn(int left, int top, int right, int bottom, int width, int height);
     [DllImport("gdi32")]
