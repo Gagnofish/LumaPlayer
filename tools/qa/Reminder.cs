@@ -53,6 +53,9 @@ internal sealed partial class PlayerWindow
                     await Task.Delay(440);
                     ToggleNowPlaying();await Task.Delay(750);
                     SourceExpect(!notice.IsOpen && !_playingView,"closed on media stays closed on Home");
+                    Navigate(Location.Settings);await Task.Delay(380);
+                    Navigate(Location.Home);ToggleNowPlaying();await Task.Delay(680);
+                    SourceExpect(_playingView && !notice.IsOpen && _notifications.ActualHeight==0,"dismissed notice after settings");
                 }else if (mode=="movie") {
                     await Task.Delay(1320);
                     await CaptureMenu("filmReady",0,0,client.Width,client.Height,()=>{});
@@ -62,6 +65,8 @@ internal sealed partial class PlayerWindow
                     var edge=_transport.TransformToVisual(_root).TransformPoint(new());
                     SourceExpect(Math.Abs(edge.Y-origin.Y-notice.ActualHeight)<2,"notice directly above transport");
                     await CaptureMenu("filmHome",0,0,client.Width,client.Height,()=>{});
+                    Navigate(Location.Queue);await Task.Delay(530);
+                    SourceExpect(!notice.IsLoaded && notice.IsOpen,"active reminder on detached Home");
                     ToggleNowPlaying();await Task.Delay(790);
                     SourceExpect(_playingView && notice.IsLoaded && notice.IsOpen && notice.Parent==_notifications,"notice returns to playback");
                     p.Seek(0);await Task.Delay(230);p.SetPaused(false);

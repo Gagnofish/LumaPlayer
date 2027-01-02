@@ -111,8 +111,11 @@ internal sealed partial class PlayerWindow
     {
         if (_updateBar is not { } bar) return;
         var host = _playingView ? _notifications : _home;
-        if (bar.Parent == host) return;
-        if (bar.Parent is Panel previous) previous.Children.Remove(bar);
+        // Home can be detached from the visual tree while browsing a list.
+        // Use the panel collections even when XAML reports no visual parent.
+        if (host.Children.Contains(bar)) return;
+        var previous = _playingView ? _home : _notifications;
+        if (previous.Children.Contains(bar)) previous.Children.Remove(bar);
         bar.RequestedTheme = _playingView ? ElementTheme.Dark : ElementTheme.Default;
         bar.HorizontalAlignment = _playingView ? H.Center : H.Stretch;
         bar.Margin = _playingView ? new(12, 8, 12, 8) : new(0, 10, 0, 0);
