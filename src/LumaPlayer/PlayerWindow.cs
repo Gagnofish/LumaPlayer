@@ -222,6 +222,7 @@ internal sealed partial class PlayerWindow : Window
         {
             if (scale == root.RasterizationScale) return;
             scale = root.RasterizationScale;
+            foreach (var tile in _videoTiles) FitVideoTile(tile, scale);
             ArrangeTitle();
             QueueVideoLayout();
         };

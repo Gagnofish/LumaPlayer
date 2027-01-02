@@ -101,6 +101,16 @@ internal sealed partial class PlayerWindow
             StartupLog.Mark($"Volume test {scale:P0}, {buttons.Length} buttons, speaker/track/text {string.Join(", ", y)} DIP");
             if (delta > 1) throw new InvalidOperationException($"Volume offset {delta} px");
 
+            foreach (int value in new[] { 100, 8, 50 })
+            {
+                _volume.Value = value;
+                row.UpdateLayout();
+                var left = _popupSpeaker.TransformToVisual(border).TransformPoint(new()).X;
+                var right = border.ActualWidth + VolumeDigitBearing - _volumeValue.TransformToVisual(border)
+                    .TransformPoint(new(_volumeValue.ActualWidth, 0)).X;
+                if (Math.Abs(left - right) * scale > 1.1 || _volumeValue.IsTextTrimmed)
+                    throw new InvalidOperationException($"Volume {value} side insets {left} and {right}");
+            }
             _volume.Value = 30;
             Mute();
             if (!_muted || _volumeValue.Text != "30" || _muteIcon.Glyph != _popupSpeaker.Glyph)

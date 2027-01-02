@@ -15,8 +15,21 @@ internal sealed partial class PlayerWindow
         card.Resources["ExpanderChevronPointerOverBackground"] = Clear;
         card.Resources["ExpanderChevronPressedBackground"] = Clear;
 
-        // The header and expanded body share WinUI's themed card stroke.
-        // Painting the hover fill underneath it makes the outline change color.
+        // Use the final dark tones directly. This keeps translucent white out
+        // of the antialiased corners, including the first frame and the seam
+        // with the expanded body. Leave light and contrast resources to WinUI.
+        var face = Brush(0xFF313131);
+        var inset = Brush(0xFF2D2D2D);
+        var stroke = Brush(0xFF222222);
+        card.Resources.ThemeDictionaries["Dark"] = new ResourceDictionary
+        {
+            ["ExpanderHeaderBackground"] = face,
+            ["ExpanderContentBackground"] = inset,
+            ["ExpanderHeaderBorderBrush"] = stroke,
+            ["ExpanderHeaderBorderPointerOverBrush"] = stroke,
+            ["ExpanderHeaderBorderPressedBrush"] = stroke,
+            ["ExpanderContentBorderBrush"] = stroke
+        };
         card.BackgroundSizing = BackgroundSizing.InnerBorderEdge;
 
         ToggleButton? attached = null;
@@ -33,9 +46,9 @@ internal sealed partial class PlayerWindow
             void SetColors()
             {
                 bool dark = header.ActualTheme == ElementTheme.Dark;
-                normal = Brush(dark ? 0x0DFFFFFFu : 0xB3FFFFFFu);
-                hover = Brush(dark ? 0x15FFFFFFu : 0x80F9F9F9u);
-                pressed = Brush(dark ? 0x08FFFFFFu : 0x4DF9F9F9u);
+                normal = dark ? face : Brush(0xB3FFFFFF);
+                hover = Brush(dark ? 0xFF383838u : 0x80F9F9F9u);
+                pressed = dark ? inset : Brush(0x4DF9F9F9);
                 Paint();
             }
             SetColors();

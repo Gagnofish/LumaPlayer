@@ -4,13 +4,18 @@ namespace LumaPlayer;
 
 internal sealed partial class PlayerWindow
 {
-    private MenuFlyoutItem TimingCommand(MpvPlayer player, bool audio, bool withIcon = true) =>
-        Menu(MpvPlayer.Timing.TitleFor(audio), player.ForCurrentFile(() => SyncTiming(audio)),
-            withIcon ? (audio ? "\uE917" : "\uED1F") : null);
+    private MenuFlyoutItem TimingCommand(MpvPlayer player, bool audio) =>
+        CaptionRow(Menu(MpvPlayer.Timing.TitleFor(audio), player.ForCurrentFile(() => SyncTiming(audio))));
 
-    private static MenuFlyoutSubItem OutputDevices(MpvPlayer player, bool withIcon = true)
+    private MenuFlyoutSubItem AudioSettings(MpvPlayer player)
     {
-        var devices = Submenu(Pick("Audio output device", "音频输出设备"), withIcon ? "\uE767" : null);
+        var devices = CaptionRow(Submenu(Pick("Audio settings", "音频设置")));
+        if (player.CanAdjustAudio)
+        {
+            devices.Items.Add(TimingCommand(player, audio: true));
+            devices.Items.Add(new MenuFlyoutSeparator());
+        }
+        devices.Items.Add(GroupLabel(Pick("Audio output device", "音频输出设备")));
         devices.Items.Add(Option(Pick("System default device", "系统默认设备"), player.AudioDevice == "auto", () => player.SetAudioDevice("auto")));
         foreach (var device in player.AudioDevices.Where(d => d.Name != "auto"))
         {
@@ -22,33 +27,17 @@ internal sealed partial class PlayerWindow
         return devices;
     }
 
-    private MenuFlyoutSubItem PlaybackOptions(MpvPlayer player, bool video, string file)
+    private MenuFlyoutSubItem ChapterMenu(MpvPlayer player)
     {
-        var options = Submenu(Pick("Playback options", "播放选项"), "\uEF58");
-        options.Items.Add(OutputDevices(player));
-        if (player.CanAdjustAudio) options.Items.Add(TimingCommand(player, audio: true));
-        options.Items.Add(TimingCommand(player, audio: false));
-        if (player.CanSeek) options.Items.Add(SeekMenu(player));
-        if (player.Chapters.Count > 0)
+        var chapters = Submenu(Pick("Chapters", "章节"), "\uE8FD");
+        foreach (var chapter in player.Chapters)
         {
-            var chapters = Submenu(Pick("Chapters", "章节"), "\uE8FD");
-            foreach (var chapter in player.Chapters)
-            {
-                var item = Option(chapter.Title, chapter.Index == player.Chapter,
-                    player.ForCurrentFile(() => { ResetSeek(); player.GoToChapter(chapter); }), Clock(chapter.Start));
-                ToolTipService.SetToolTip(item, chapter.Title);
-                chapters.Items.Add(item);
-            }
-            options.Items.Add(chapters);
+            var item = Option(chapter.Title, chapter.Index == player.Chapter,
+                player.ForCurrentFile(() => { ResetSeek(); player.GoToChapter(chapter); }), Clock(chapter.Start));
+            ToolTipService.SetToolTip(item, chapter.Title);
+            chapters.Items.Add(item);
         }
-        var rates = Submenu(Pick("Additional speeds", "更多速度"), "\uEC58");
-        foreach (double rate in new[] { .75, 1.25, 1.75, 3 })
-            rates.Items.Add(Option(FormattableString.Invariant($"{rate:0.##} ×"), player.Speed == rate,
-                () => player.SetSpeed(rate)));
-        options.Items.Add(rates);
-        if (video) options.Items.Add(Menu(Pick("Zoom", "画面缩放"), VideoZoom, "\uE71E"));
-        options.Items.Add(Menu(Pick("Media info", "媒体信息"), () => ShowMediaInfo(file, details: true), "\uE946"));
-        return options;
+        return chapters;
     }
 
     private StackPanel AdjustmentBody() => new()
@@ -150,7 +139,7 @@ internal sealed partial class PlayerWindow
         ShowAdjustment(body);
     }
 
-    private async void ShowMediaInfo(string file, bool details)
+    private async void ShowMediaInfo(string file)
     {
         if (_picking || _closing || _player is not { } p || file != CurrentFile) return;
         _picking = true;
@@ -182,21 +171,18 @@ internal sealed partial class PlayerWindow
             {
                 Field(_stillImage ? Pick("Image", "图片") : Pick("Video", "视频"),
                     Join($"{p.Width} × {p.Height}", p.VideoCodec.ToUpperInvariant()));
-                if (details)
+                if (p.VideoTransfer.Length > 0) Field(Pick("Source", "片源"), Join(p.IsHdr ? "HDR" : "", p.VideoTransfer.ToUpperInvariant()));
+                Field(Pick("Decoding", "解码方式"), p.HardwareDecoder switch
                 {
-                    if (p.VideoTransfer.Length > 0) Field(Pick("Source", "片源"), Join(p.IsHdr ? "HDR" : "", p.VideoTransfer.ToUpperInvariant()));
-                    Field(Pick("Decoding", "解码方式"), p.HardwareDecoder switch
-                    {
-                        "" => Pick("Detecting…", "待检测"), "no" => Pick("Software", "软件解码"), _ => Pick($"Hardware  {p.HardwareDecoder}", $"硬件解码  {p.HardwareDecoder}")
-                    });
-                }
+                    "" => Pick("Detecting…", "待检测"), "no" => Pick("Software", "软件解码"), _ => Pick($"Hardware  {p.HardwareDecoder}", $"硬件解码  {p.HardwareDecoder}")
+                });
             }
             if (!_stillImage) Field(Pick("Audio", "音频"), AudioDetails());
             Field(Pick("Location", "位置"), web ? new Uri(file).GetLeftPart(UriPartial.Path) : file);
             var dialog = new ContentDialog
             {
                 Language = UiText.LanguageTag,
-                Title = details ? Pick("Media info", "媒体信息") : Pick("Properties", "属性"), Content = body,
+                Title = Pick("Properties", "属性"), Content = body,
                 XamlRoot = _root.XamlRoot, PrimaryButtonText = web ? "" : Pick("File properties", "文件属性"), CloseButtonText = Pick("Close", "关闭"),
                 RequestedTheme = _playingView ? ElementTheme.Dark : _root.RequestedTheme
             };

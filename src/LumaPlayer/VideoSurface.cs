@@ -147,7 +147,9 @@ internal sealed class VideoSurface : IDisposable
         int Px(double dip) => (int)Math.Round(dip * scale);
         var origin = tile.TransformToVisual(root).TransformPoint(new Point());
         int x = Px(origin.X), y = Px(origin.Y);
-        int w = Px(origin.X + tile.ActualWidth) - x, h = Px(origin.Y + tile.ActualHeight) - y;
+        // Rounding the two ends independently can stretch the video by one
+        // pixel when a fractional origin straddles a half-pixel boundary.
+        int w = Px(tile.ActualWidth), h = Px(tile.ActualHeight);
         int radius = Px(4);
         if (w < 1 || h < 1 || x < 0 || y < 0 || x + w > Px(root.ActualWidth) || y + h > Px(root.ActualHeight))
             return false;

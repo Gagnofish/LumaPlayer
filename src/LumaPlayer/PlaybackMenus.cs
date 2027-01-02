@@ -6,8 +6,9 @@ namespace LumaPlayer;
 
 internal sealed partial class PlayerWindow
 {
-    private static readonly (double Rate, VirtualKey Key)[] Speeds =
-        [(.25, VirtualKey.G), (.5, VirtualKey.H), (1, VirtualKey.J), (1.5, VirtualKey.K), (2, VirtualKey.L)];
+    private static readonly (double Rate, VirtualKey? Key)[] Speeds =
+        [(.25, VirtualKey.G), (.5, VirtualKey.H), (.75, null), (1, VirtualKey.J), (1.25, null),
+         (1.5, VirtualKey.K), (1.75, null), (2, VirtualKey.L), (3, null)];
     private int _otherFlyouts, _subtitleStyle;
     private bool _fill;
 
@@ -76,7 +77,7 @@ internal sealed partial class PlayerWindow
         var menu = Submenu(Pick("Speed", "速度"), _player?.Speed == 1 ? "\uEC57" : "\uEC58");
         foreach (var (rate, key) in Speeds)
             menu.Items.Add(Option(FormattableString.Invariant($"{rate:0.##} ×"), _player?.Speed == rate,
-                () => _player?.SetSpeed(rate), $"Ctrl+Shift+{key}"));
+                () => _player?.SetSpeed(rate), key == null ? "" : $"Ctrl+Shift+{key}"));
         return menu;
     }
 
@@ -98,7 +99,7 @@ internal sealed partial class PlayerWindow
             Submenu(Pick("Video settings", "视频设置"), "\uE8B2");
         var rotate = _stillImage ? Pick("Rotate image", "旋转图片") : Pick("Rotate video", "旋转视频");
         video.Items.Add(Command(rotate, RotateVideo, "\uE7AD", "Ctrl+Shift+R"));
-        if (_stillImage) video.Items.Add(Menu(Pick("Zoom", "画面缩放"), VideoZoom, "\uE71E"));
+        video.Items.Add(Menu(Pick("Zoom", "画面缩放"), VideoZoom, "\uE71E"));
         var fill = Option(Pick("Zoom to fill", "缩放填充"), _fill, ToggleFill, "Ctrl+Shift+Z", rail: false);
         fill.Icon = Icon("\uE799");
         fill.MinHeight = 28;
@@ -111,7 +112,7 @@ internal sealed partial class PlayerWindow
     private void CurrentProperties()
     {
         if (CurrentFile is not { } file) return;
-        ShowMediaInfo(file, details: false);
+        ShowMediaInfo(file);
     }
 
     private void MoreCommands(MenuFlyout menu, bool context)
@@ -160,22 +161,23 @@ internal sealed partial class PlayerWindow
             shuffle.IsEnabled = _shuffle.IsEnabled;
             items.Add(shuffle);
         }
-        if (_repeat.Visibility == Collapsed && (!_stillImage || _files.Length > 1))
-        {
-            var title = _shownSegment.B != null ? ClearSegmentTitle :
-                _shownSegment.A != null ? ClearStartTitle : Pick("Repeat", "重复播放");
-            items.Add(Command(title, CycleRepeat, _repeatIcon.Glyph, "Ctrl+T"));
-        }
+        // With a mark set this button would also clear A–B. The seek menu
+        // already owns that command, including in compact mode.
+        if (_repeat.Visibility == Collapsed && (!_stillImage || _files.Length > 1) && _player.Segment.A == null)
+            items.Add(Command(Pick("Repeat", "重复播放"), CycleRepeat, _repeatIcon.Glyph, "Ctrl+T"));
 
-        // Browsing hides the stage and its right-click menu. Keep seek,
-        // chapters and other playback controls available from the toolbar.
-        if (!context && !_playingView && !_stillImage)
-            items.Add(PlaybackOptions(_player, video, file));
+        // Keep each command in one place, also when the track picker moves
+        // into this menu on narrow windows.
+        if (!_stillImage && (_player.CanSeek || _player.Chapters.Count > 0))
+        {
+            items.Add(new MenuFlyoutSeparator());
+            if (_player.CanSeek) items.Add(SeekMenu(_player));
+            if (_player.Chapters.Count > 0) items.Add(ChapterMenu(_player));
+        }
         if (context)
         {
             items.Add(new MenuFlyoutSeparator());
             if (!_pictureFile && !MpvPlayer.IsWebMedia(file)) items.Add(PlaylistMenu(file));
-            if (!_stillImage) items.Add(PlaybackOptions(_player, video, file));
             items.Add(Menu(Pick("Stop", "停止"), StopPlayback, "\uE71A"));
         }
     }
@@ -193,8 +195,19 @@ internal sealed partial class PlayerWindow
         var line = CaptionRow(Menu(text, () => { }));
         line.IsEnabled = line.IsTabStop = line.IsHitTestVisible = false;
         line.FontSize = 12;
-        if (Application.Current.Resources.TryGetValue("TextFillColorSecondaryBrush", out object brush))
-            line.Resources["MenuFlyoutItemForegroundDisabled"] = brush;
+        line.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+        line.Padding = new(11, 3, 11, 3);
+        // The video surface can be dark even when the application is light.
+        // Resolve the label against the menu theme and let high contrast
+        // use the system foreground.
+        line.Resources.ThemeDictionaries["Dark"] = new ResourceDictionary
+        {
+            ["MenuFlyoutItemForegroundDisabled"] = Brush(0xC5FFFFFF)
+        };
+        line.Resources.ThemeDictionaries["Light"] = new ResourceDictionary
+        {
+            ["MenuFlyoutItemForegroundDisabled"] = Brush(0x9E000000)
+        };
         AutomationProperties.SetAccessibilityView(line, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
         return line;
     }
@@ -206,6 +219,8 @@ internal sealed partial class PlayerWindow
         void Track(string name, bool selected, Action action, string? details = null)
         {
             var row = Option(name, selected, p.ForCurrentFile(action));
+            row.MinHeight = 32;
+            row.Margin = new(4, 1, 4, 1);
             AutomationProperties.SetName(row, $"{group}: {name}");
             if (details != null)
             {
@@ -293,8 +308,10 @@ internal sealed partial class PlayerWindow
         var pick = CaptionRow(Menu(Pick("Choose subtitle file", "选择字幕文件"), p.ForCurrentFile(() => PickFiles(true))));
         AutomationProperties.SetName(pick, Pick("Captions: Choose subtitle file", "字幕: 选择字幕文件"));
         items.Add(pick);
-        var styles = CaptionRow(Submenu(Pick("Caption style", "字幕样式")));
-        AutomationProperties.SetName(styles, Pick("Captions: Caption style", "字幕: 字幕样式"));
+        var styles = CaptionRow(Submenu(Pick("Caption settings", "字幕设置")));
+        styles.Items.Add(TimingCommand(p, audio: false));
+        styles.Items.Add(new MenuFlyoutSeparator());
+        styles.Items.Add(GroupLabel(Pick("Caption style", "字幕样式")));
         string[] names = [Pick("Default", "默认"),
             Pick("White on black", "黑底白字"), Pick("Small caps", "小型大写字母"),
             Pick("Large text", "大号文本"), Pick("Yellow on blue", "蓝底黄字")];
@@ -303,15 +320,13 @@ internal sealed partial class PlayerWindow
             int index = i;
             styles.Items.Add(Option(names[i], _subtitleStyle == i, () => p.SetSubtitleStyle(_subtitleStyle = index)));
         }
-        var settings = CaptionRow(Menu(Pick("Caption settings", "字幕设置"), SubtitleSettings));
-        settings.Margin = new(0, 3.5, 0, 0);
-        styles.Items.Add(settings);
+        styles.Items.Add(new MenuFlyoutSeparator());
+        styles.Items.Add(CaptionRow(Menu(Pick("Windows caption settings", "Windows 字幕设置"), SubtitleSettings)));
         items.Add(styles);
-        items.Add(CaptionRow(TimingCommand(p, audio: false, withIcon: false)));
 
+        items.Add(new MenuFlyoutSeparator());
         TrackItems(items, p, audio: true);
-        items.Add(CaptionRow(OutputDevices(p, withIcon: false)));
-        if (p.CanAdjustAudio) items.Add(CaptionRow(TimingCommand(p, audio: true, withIcon: false)));
+        items.Add(AudioSettings(p));
     }
 
     private async void SubtitleSettings()

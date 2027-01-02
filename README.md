@@ -56,7 +56,7 @@ See the [full list of registered file extensions](src/Luma.Core/MediaFormats.jso
 
 ### Find a frame or repeat a section
 
-Right-click the playback area and open **Playback options → Seek and repeat**. While browsing the library, open **Playback options** from the **…** menu on the playback bar. These controls appear for seekable media with a known duration. Dragging the timeline on a local video previews nearby keyframes silently. Release the slider to seek to the chosen time. A paused video stays paused.
+Select **… → Seek and repeat** on the playback bar or right-click the video and choose **Seek and repeat**. These controls appear for seekable media with a known duration. Dragging the timeline on a local video previews nearby keyframes silently. Release the slider to seek to the chosen time. A paused video stays paused.
 
 | Action | Shortcut | What to expect |
 | --- | --- | --- |
@@ -68,16 +68,16 @@ When a section is marked, the repeat button shows **A** or **A–B**. Click it t
 
 ### Audio, subtitles, and chapters
 
-Select **Languages and captions** beside the volume button. In a narrow window, choose **… → Languages and captions**. This menu combines subtitle tracks, external files, styles, audio tracks, output devices, and timing controls. It prepares the track list during playback and refreshes it when the available tracks or your selection change.
+Select **Languages and captions** beside the volume button. In a narrow window, choose **… → Languages and captions**. Pick a track or open a subtitle file directly. Use **Caption settings** for timing, position, and styles, or **Audio settings** for sync and output devices. It prepares the track list during playback and refreshes it when the available tracks or your selection change.
 
 | Task | How it works |
 | --- | --- |
-| Fix audio sync | Choose **Audio sync**. Click **+** if the sound comes too early or **−** if it comes too late. Each click adjusts the sound by 0.05 seconds. |
-| Fix subtitle timing | Choose **Subtitle sync and position**. Click **+** to delay the text or **−** to show it earlier, in 0.1-second steps. |
+| Fix audio sync | Choose **Audio settings → Audio sync**. Click **+** if the sound comes too early or **−** if it comes too late. Each click adjusts the sound by 0.05 seconds. |
+| Fix subtitle timing | Choose **Caption settings → Subtitle sync and position**. Click **+** to delay the text or **−** to show it earlier, in 0.1-second steps. |
 | Keep subtitles visible | Bottom captions move above the playback bar as it appears. In **Subtitle sync and position**, drag **Raise subtitles** to lift them another 0–30%. Burned-in text and explicitly positioned ASS effects cannot move independently of the picture. |
-| Jump to a chapter | Right-click the playback area and select **Playback options → Chapters**. This option appears for files with chapters. Choosing a chapter while paused keeps playback paused. |
+| Jump to a chapter | Select **… → Chapters** or right-click the video and choose **Chapters**. This option appears for files with chapters. Choosing a chapter while paused keeps playback paused. |
 
-Audio delay, subtitle delay, and extra subtitle height reset when you open another file. The **…** menu also offers playback speed, the equalizer, and video settings. Hardware decoding is automatic, with software fallback. HDR output depends on your graphics driver, Windows settings, and display.
+Audio delay, subtitle delay, and extra subtitle height reset when you open another file. In the **…** menu, **Speed** lists all nine rates, **Video settings** includes zoom, and **Properties** shows codec and decoding details. Hardware decoding is automatic, with software fallback. HDR output depends on your graphics driver, Windows settings, and display.
 
 ### Try the included sample
 
@@ -85,7 +85,7 @@ Open `Luma-test.mkv` in the installation folder. Turn the volume down before pla
 
 - Under **Languages and captions → Audio**, switch between stereo FLAC and AC-3 5.1. The stereo track alternates left and right every two seconds. The surround track tests the front, center, low-frequency, and surround channels. Stereo devices may mix these channels together.
 - Under **Captions** in the same menu, switch between English and Chinese channel labels or turn subtitles off.
-- Use **Playback options → Chapters** to jump between six four-second sections. The second half repeats the first set of channel tests.
+- Use **… → Chapters** to jump between six four-second sections. The second half repeats the first set of channel tests.
 
 <details>
 <summary>Keyboard shortcuts</summary>

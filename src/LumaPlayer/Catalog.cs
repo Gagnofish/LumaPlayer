@@ -10,6 +10,7 @@ internal sealed partial class PlayerWindow
     private ImageSource? _fallbackImage;
     private int _musicOrder, _videoOrder, _thumbnailGeneration;
     private readonly SemaphoreSlim _thumbnailSlots = new(3);
+    private readonly HashSet<Grid> _videoTiles = [];
     private int SortOrder => _page == Location.Music ? _musicOrder : _videoOrder;
 
     private FrameworkElement SortSelector()
@@ -51,13 +52,32 @@ internal sealed partial class PlayerWindow
         return sorted.ThenBy(path => path, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
+    private const double VideoRowHeight = 56;
+    private const double VideoTileWidth = 80;
+    private const double VideoRowInset = (VideoRowHeight - VideoTileWidth * 9 / 16) / 2;
+
+    // WinUI rounds the combined vertical margin separately from the left
+    // edge. Snap one edge first so 5.5 DIP cannot become 6/6/5 or 8/8/9 px.
+    private static void FitVideoTile(Grid tile, double scale)
+    {
+        var gap = Math.Round(VideoRowInset * scale, MidpointRounding.AwayFromZero) / scale;
+        if (tile.Margin.Left != gap) tile.Margin = new(gap, gap, 0, gap);
+    }
+
     private Grid VideoThumbnail(string path)
     {
         var tile = new Grid
         {
-            Width = 80, Height = 45, CornerRadius = new(4), Background = Brush(0x21808080),
+            Width = VideoTileWidth, CornerRadius = new(4), Background = Brush(0x21808080),
             HorizontalAlignment = H.Left
         };
+        FitVideoTile(tile, _root.XamlRoot?.RasterizationScale ?? 1);
+        tile.Loaded += (_, _) =>
+        {
+            _videoTiles.Add(tile);
+            FitVideoTile(tile, tile.XamlRoot.RasterizationScale);
+        };
+        tile.Unloaded += (_, _) => _videoTiles.Remove(tile);
         var fallback = tile.Place(Icon("\uE8B2", 18));
         var image = tile.Place(new Image { Stretch = Stretch.UniformToFill });
         int generation = _thumbnailGeneration;

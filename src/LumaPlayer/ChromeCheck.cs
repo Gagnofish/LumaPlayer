@@ -150,6 +150,31 @@ internal sealed partial class PlayerWindow
         }
     }
 
+    // Use a real video row even on a fresh installation with an empty library.
+    // A decoded image must not push the thumbnail up against the hover edge.
+    private void CheckVideoRow()
+    {
+        var file = CurrentFile ?? throw new InvalidOperationException("No library test clip");
+        var row = FileRow([file], file, null);
+        row.IsHitTestVisible = false;
+        row.Opacity = 0;
+        var play = row.Children.OfType<Button>().Single(b => b.Content is Grid);
+        var tile = ((Grid)play.Content).Children.OfType<Grid>().Single();
+        tile.Children.OfType<Image>().Single().Source = new Microsoft.UI.Xaml.Media.Imaging.WriteableBitmap(160, 90);
+        _root.Place(row, row: 2);
+        try
+        {
+            _root.UpdateLayout();
+            var box = tile.TransformToVisual(play).TransformBounds(new(0, 0, tile.ActualWidth, tile.ActualHeight));
+            var scale = _root.XamlRoot.RasterizationScale;
+            var gaps = new[] { box.X, box.Y, play.ActualHeight - box.Bottom }.Select(x => Math.Round(x * scale)).ToArray();
+            if (box.Height < 43 || box.Width < 79 || gaps.Min() < 4 || gaps.Max() != gaps.Min())
+                throw new InvalidOperationException($"Library thumbnail {box}, gaps {string.Join("/", gaps)}px");
+            StartupLog.Mark($"PASS library thumbnail {string.Join("/", gaps)}px");
+        }
+        finally { _root.Children.Remove(row); }
+    }
+
     private async Task CheckPageMotionAsync()
     {
         async Task Settle(Location page)
@@ -167,6 +192,7 @@ internal sealed partial class PlayerWindow
         Back();
         await Settle(Location.Home);
         Navigate(Location.Videos);
+        CheckVideoRow();
         await Task.Delay(45);
         Back();
         await Settle(Location.Home);

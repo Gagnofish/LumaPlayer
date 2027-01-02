@@ -125,6 +125,8 @@ internal sealed partial class PlayerWindow
             }
         }
         var captionsTitle = Pick("Languages and captions", "语言和字幕");
+        var captionSettings = Pick("Caption settings", "字幕设置");
+        var audioSettings = Pick("Audio settings", "音频设置");
         var captionEntries = Array.Empty<string>();
         static Grid Root(MenuFlyoutItemBase item) =>
             VisualTreeHelper.GetChild(item, 0) as Grid ?? throw new InvalidOperationException("Menu not arranged");
@@ -170,7 +172,7 @@ internal sealed partial class PlayerWindow
                     $"Expected {expected} panel entrances, got {_flyoutEntrances - entries} for {string.Join("/", path)}");
                 Require(items.Count > 0 && items.All(i => i.IsLoaded && i.ActualHeight > 0), "Unmeasured " + string.Join("/", path));
                 if (path.LastOrDefault() is { } current &&
-                    new[] { Pick("Speed", "速度"), Pick("Caption style", "字幕样式"), Pick("Audio output device", "音频输出设备"), Pick("Chapters", "章节") }.Contains(current))
+                    new[] { Pick("Speed", "速度"), captionSettings, audioSettings, Pick("Chapters", "章节") }.Contains(current))
                     Rail(items);
                 var first = items[0];
                 var presenter = VisualTreeHelper.GetParent(first) as FrameworkElement;
@@ -180,6 +182,12 @@ internal sealed partial class PlayerWindow
                 var xOffsets = items.Where(i => i is not MenuFlyoutSeparator).Select(item =>
                 {
                     var text = RowText(Root(item)) ?? throw new InvalidOperationException("No menu label");
+                    if (!item.IsHitTestVisible && !_captionAccessibility.HighContrast)
+                    {
+                        bool dark = item.ActualTheme == ElementTheme.Dark;
+                        Require(text.Foreground is SolidColorBrush ink && ink.Color.A >= 140 &&
+                            (dark ? ink.Color.R > 180 : ink.Color.R < 80), "Unreadable group label " + Name(item));
+                    }
                     return Math.Round(text.TransformToVisual(presenter).TransformPoint(new()).X * scale);
                 }).ToArray();
                 Require(xOffsets.Max() - xOffsets.Min() <= 1, "Menu text not aligned " + label);
@@ -193,19 +201,24 @@ internal sealed partial class PlayerWindow
         await Task.Delay(200);
         var tree = new MenuFlyout();
         MoreCommands(tree, true);
-        Labels(Sub(tree.Items, Pick("Speed", "速度")).Items, "0.25 ×", "0.5 ×", "1 ×", "1.5 ×", "2 ×");
-        Labels(Sub(tree.Items, Pick("Video settings", "视频设置")).Items, Pick("Rotate video", "旋转视频"), Pick("Zoom to fill", "缩放填充"), Pick("Video enhancements", "视频增强功能"));
-        var extra = Sub(tree.Items, Pick("Playback options", "播放选项")).Items;
+        Labels(Sub(tree.Items, Pick("Speed", "速度")).Items, "0.25 ×", "0.5 ×", "0.75 ×", "1 ×", "1.25 ×",
+            "1.5 ×", "1.75 ×", "2 ×", "3 ×");
+        Labels(Sub(tree.Items, Pick("Video settings", "视频设置")).Items, Pick("Rotate video", "旋转视频"),
+            Pick("Zoom", "画面缩放"), Pick("Zoom to fill", "缩放填充"), Pick("Video enhancements", "视频增强功能"));
         var subtitleTiming = Pick("Subtitle sync and position", "字幕同步与位置");
-        Labels(extra, Pick("Audio output device", "音频输出设备"), Pick("Audio sync", "音画同步"), subtitleTiming, SeekMenuTitle, Pick("Chapters", "章节"), Pick("Additional speeds", "更多速度"), Pick("Zoom", "画面缩放"), Pick("Media info", "媒体信息"));
-        Labels(Sub(extra, SeekMenuTitle).Items, TimeTitle, Pick("Previous frame", "上一帧"),
-            Pick("Next frame", "下一帧"), "-", StartSegmentTitle);
-        var chapters = Sub(extra, Pick("Chapters", "章节")).Items;
-        Require(chapters.Count == 6 && chapters[1] is ToggleMenuFlyoutItem
-            { Text: "Center and LFE", KeyboardAcceleratorTextOverride: "0:00:04" }, "Chapter labels");
-        Labels(Sub(extra, Pick("Additional speeds", "更多速度")).Items, "0.75 ×", "1.25 ×", "1.75 ×", "3 ×");
-        Require(Sub(extra, Pick("Audio output device", "音频输出设备")).Items[0] is ToggleMenuFlyoutItem device &&
-            device.Text == Pick("System default device", "系统默认设备"), "No default device");
+        var more = new MenuFlyout();
+        MoreCommands(more, false);
+        foreach (var menu in new[] { tree, more })
+        {
+            Require(!menu.Items.Any(item => Name(item) == Pick("Playback options", "播放选项") ||
+                Name(item) == captionsTitle || Name(item) == Pick("Media info", "媒体信息")),
+                "Duplicated playback commands");
+            Labels(Sub(menu.Items, SeekMenuTitle).Items, TimeTitle, Pick("Previous frame", "上一帧"),
+                Pick("Next frame", "下一帧"), "-", StartSegmentTitle);
+            var chapters = Sub(menu.Items, Pick("Chapters", "章节")).Items;
+            Require(chapters.Count == 6 && chapters[1] is ToggleMenuFlyoutItem
+                { Text: "Center and LFE", KeyboardAcceleratorTextOverride: "0:00:04" }, "Chapter labels");
+        }
         var library = new MenuFlyout();
         FileCommands(library, CurrentFile!, () => { });
         Labels(Sub(library.Items, Pick("Add to", "添加到")).Items.Take(3).ToList(), Pick("Play queue", "播放队列"), "-", Pick("New playlist", "新建播放列表"));
@@ -222,26 +235,29 @@ internal sealed partial class PlayerWindow
         finally { tracks.Hide(); }
         await Task.Delay(180);
         Labels(tracks.Items.Where(i => i is not ToggleMenuFlyoutItem).ToList(), Pick("Captions", "字幕"),
-            Pick("Choose subtitle file", "选择字幕文件"), Pick("Caption style", "字幕样式"), subtitleTiming,
-            Pick("Audio", "音频"), Pick("Audio output device", "音频输出设备"), Pick("Audio sync", "音画同步"));
-        Labels(Sub(tracks.Items, Pick("Caption style", "字幕样式")).Items, Pick("Default", "默认"),
-            Pick("White on black", "黑底白字"), Pick("Small caps", "小型大写字母"),
-            Pick("Large text", "大号文本"), Pick("Yellow on blue", "蓝底黄字"), Pick("Caption settings", "字幕设置"));
+            Pick("Choose subtitle file", "选择字幕文件"), captionSettings, "-", Pick("Audio", "音频"), audioSettings);
+        Labels(Sub(tracks.Items, captionSettings).Items, subtitleTiming, "-", Pick("Caption style", "字幕样式"),
+            Pick("Default", "默认"), Pick("White on black", "黑底白字"), Pick("Small caps", "小型大写字母"),
+            Pick("Large text", "大号文本"), Pick("Yellow on blue", "蓝底黄字"), "-", Pick("Windows caption settings", "Windows 字幕设置"));
+        var audio = Sub(tracks.Items, audioSettings).Items;
+        Labels(audio.Where(i => i is not ToggleMenuFlyoutItem).ToList(), Pick("Audio sync", "音画同步"),
+            "-", Pick("Audio output device", "音频输出设备"));
+        Require(audio.OfType<ToggleMenuFlyoutItem>().First().Text == Pick("System default device", "系统默认设备"),
+            "No default audio device");
         Require(tracks.Items.OfType<ToggleMenuFlyoutItem>().Count() == 1 + _player!.Tracks.Count, "Track list mismatch");
         StartupLog.Mark("PASS menu hierarchy");
         await Inspect((MenuFlyout)_more.Flyout, _more, Pick("Speed", "速度"));
         await Inspect((MenuFlyout)_more.Flyout, _more, Pick("Video settings", "视频设置"));
         await Inspect((MenuFlyout)_caption.Flyout, _caption);
-        await Inspect((MenuFlyout)_caption.Flyout, _caption, Pick("Caption style", "字幕样式"));
-        await Inspect((MenuFlyout)_stage.ContextFlyout, _more, Pick("Playback options", "播放选项"), Pick("Audio output device", "音频输出设备"));
-        await Inspect((MenuFlyout)_stage.ContextFlyout, _more, Pick("Playback options", "播放选项"), Pick("Chapters", "章节"));
-        await Inspect((MenuFlyout)_stage.ContextFlyout, _more, Pick("Playback options", "播放选项"), SeekMenuTitle);
-        await Inspect((MenuFlyout)_stage.ContextFlyout, _more, Pick("Playback options", "播放选项"), Pick("Additional speeds", "更多速度"));
+        await Inspect((MenuFlyout)_caption.Flyout, _caption, captionSettings);
+        await Inspect((MenuFlyout)_caption.Flyout, _caption, audioSettings);
+        await Inspect((MenuFlyout)_stage.ContextFlyout, _more, Pick("Chapters", "章节"));
+        await Inspect((MenuFlyout)_stage.ContextFlyout, _more, SeekMenuTitle);
         await CheckTimingAsync(_player!);
         Stable();
         await Inspect(DynamicMenu(menu => FileCommands(menu, CurrentFile!, () => { })), _more, Pick("Add to", "添加到"));
         _caption.Visibility = Collapsed;
-        try { await Inspect((MenuFlyout)_more.Flyout, _more, captionsTitle, Pick("Caption style", "字幕样式")); }
+        try { await Inspect((MenuFlyout)_more.Flyout, _more, captionsTitle, captionSettings); }
         finally { FitTransport(); }
         StartupLog.Mark("PASS shared caption menu, button, shortcuts and compact overflow");
 

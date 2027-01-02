@@ -128,6 +128,24 @@ internal sealed partial class PlayerWindow
             : _play.IsPointerOver ? Brush(dark ? 0x0FFFFFFFu : 0x09000000u) : Clear;
     }
 
+    private void StyleTransportButton(Button button)
+    {
+        // Use the low-contrast toolbar fill for hover. Keep a single WinUI
+        // transition so leaving partway through a fade reverses it in place.
+        if (Application.Current.Resources.TryGetValue("SubtleButtonStyle", out var resource) && resource is Style style)
+        {
+            button.Style = style;
+            button.ClearValue(Control.BackgroundProperty);
+        }
+        button.Loaded += (_, _) =>
+        {
+            if (VisualTreeHelper.GetChildrenCount(button) > 0 &&
+                VisualTreeHelper.GetChild(button, 0) is ContentPresenter presenter)
+                presenter.BackgroundTransition = _accessibility.AnimationsEnabled && !_captionAccessibility.HighContrast
+                    ? new BrushTransition { Duration = TimeSpan.FromMilliseconds(167) } : null;
+        };
+    }
+
     private void SetupTransport()
     {
         _stage.Place(_audio);
@@ -150,7 +168,7 @@ internal sealed partial class PlayerWindow
             }
 
         var actions = _transport.Place(Columns(0, -1, 0), row: 1);
-        actions.Margin = new(14, 0, 4, 0);
+        actions.Margin = new(NowInset, 0, NowInset, 0);
         actions.Place(_nowSlot);
         _nowButton = _nowSlot.Place(NowPlayingButton());
 
@@ -179,7 +197,6 @@ internal sealed partial class PlayerWindow
         _play.RegisterPropertyChangedCallback(ButtonBase.IsPointerOverProperty, (_, _) => UpdatePlayFeedback());
         _pictureIndex.MaxWidth = 112;
         _center = Row(8, _shuffle, _previous, _backTen, _play, _pictureIndex, _forwardThirty, _next, _repeat);
-        _center.Margin = new(-10, 0, 0, 0);
         actions.Place(_center, 1);
 
         const string captions = "M2 0H14Q16 0 16 2V10Q16 12 14 12H2Q0 12 0 10V2Q0 0 2 0Z " +
@@ -193,7 +210,11 @@ internal sealed partial class PlayerWindow
         _right = Row(8, _caption, _volumeButton, _screen, _compact, _more);
         foreach (var control in _right.Children.Concat(_center.Children).OfType<Button>())
         {
-            if (control != _play) control.Width = control.Height = 36;
+            if (control != _play)
+            {
+                control.Width = control.Height = 36;
+                StyleTransportButton(control);
+            }
             control.HorizontalContentAlignment = H.Center;
             control.VerticalContentAlignment = V.Center;
             control.IsEnabledChanged += (_, _) => UpdateTransportInk();

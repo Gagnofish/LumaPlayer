@@ -124,7 +124,8 @@ internal sealed partial class PlayerWindow
         Control(VirtualKey.V, VideoEnhancements, true);
         Control(VirtualKey.R, () => { if (_player?.Width > 0) RotateVideo(); }, true);
         Control(VirtualKey.Z, () => { if (_player?.Width > 0) ToggleFill(); }, true);
-        foreach (var (rate, key) in Speeds) Control(key, () => { if (!_stillImage) _player?.SetSpeed(rate); }, true);
+        foreach (var (rate, key) in Speeds)
+            if (key is { } shortcut) Control(shortcut, () => { if (!_stillImage) _player?.SetSpeed(rate); }, true);
         AddKey(VirtualKey.Space, PlayPause, inPlayback: true);
         AddKey(VirtualKey.F11, ToggleFullScreen, inPlayback: true);
         AddKey(VirtualKey.F, ToggleFullScreen, inPlayback: true);

@@ -49,6 +49,10 @@ internal sealed partial class PlayerWindow
                     surface.BorderBrush is not SolidColorBrush outline || outline.Color.A == 0 ||
                     card.BorderBrush is not SolidColorBrush body || body.Color != outline.Color)
                     throw new InvalidOperationException("Inconsistent settings card border on " + id);
+                if (card.ActualTheme == ElementTheme.Dark &&
+                    (outline.Color.A != 255 || surface.Background is not SolidColorBrush { Color.A: 255 } ||
+                     card.Background is not SolidColorBrush { Color.A: 255 }))
+                    throw new InvalidOperationException("Translucent dark card corners on " + id);
             }
         }
         page.ChangeView(null, page.ScrollableHeight, null, true);

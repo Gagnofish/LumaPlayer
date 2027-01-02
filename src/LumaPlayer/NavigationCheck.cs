@@ -39,8 +39,9 @@ internal sealed partial class PlayerWindow
             await CheckPageMotionAsync();
             await CheckNowPlayingAsync();
             await CheckCaptionCacheAsync(p);
-            var options = PlaybackOptions(p, true, sample).Items;
-            var commands = options.OfType<MenuFlyoutSubItem>().Single(s => s.Text == SeekMenuTitle);
+            var more = new MenuFlyout();
+            MoreCommands(more, false);
+            var commands = more.Items.OfType<MenuFlyoutSubItem>().Single(s => s.Text == SeekMenuTitle);
             Require(commands.Items.OfType<MenuFlyoutItem>().Select(i => i.KeyboardAcceleratorTextOverride)
                 .SequenceEqual(new[] { "G", ",", ".", "L" }), "Seek menu shortcuts");
 

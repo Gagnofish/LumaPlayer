@@ -6,12 +6,15 @@ namespace LumaPlayer;
 internal sealed partial class PlayerWindow
 {
     private static string NowPlayingTitle => Pick("Now playing", "正在播放");
+    private const double NowInset = 4;
+    private const double NowTileHeight = 72;
+    private const double NowHeight = NowTileHeight + 2 * NowInset;
     private readonly TextBlock _nowPlaying = Text("", 20, true);
     private readonly TextBlock _nowMeasure = Text("", 20, true);
     private readonly Grid _nowSlot = new();
     private readonly Grid _nowTile = new()
     {
-        Height = 72, CornerRadius = new(4), Margin = new(0, 0, 7, 0),
+        Height = NowTileHeight, CornerRadius = new(4), Margin = new(0, 0, 7, 0),
         Background = Brush(0xFF141414), VerticalAlignment = V.Center
     };
     private readonly Image _nowArtwork = new() { Stretch = Stretch.Uniform };
@@ -31,13 +34,17 @@ internal sealed partial class PlayerWindow
         {
             Rect = new Windows.Foundation.Rect(0, 0, e.NewSize.Width, e.NewSize.Height)
         };
-        var button = ButtonOf(row, $"{NowPlayingTitle} (Ctrl+N)", ToggleNowPlaying, double.NaN, 80);
+        var button = ButtonOf(row, $"{NowPlayingTitle} (Ctrl+N)", ToggleNowPlaying, double.NaN, NowHeight);
         button.HorizontalContentAlignment = H.Stretch;
         button.HorizontalAlignment = H.Left;
         _nowSlot.SizeChanged += (_, e) => button.MaxWidth = e.NewSize.Width;
-        button.VerticalContentAlignment = V.Center;
+        // Anchor to the client edge so the gap matches the left inset even
+        // when rounding the timeline leaves an odd number of physical pixels.
+        button.VerticalAlignment = V.Bottom;
+        button.Margin = new(0, 0, 0, NowInset);
+        button.VerticalContentAlignment = V.Stretch;
         button.CornerRadius = new(4);
-        button.Padding = new(4, 0, 6, 0);
+        button.Padding = new(NowInset, NowInset, 6, NowInset);
         AutomationProperties.SetName(button, NowPlayingTitle);
         AutomationProperties.SetAcceleratorKey(button, "Ctrl+N");
         AutomationProperties.SetAutomationId(button, "TransportNowPlaying");
@@ -59,9 +66,10 @@ internal sealed partial class PlayerWindow
         if (_nowButton == null || _nowButton.Visibility == Collapsed) return;
         _nowMeasure.Text = _nowPlaying.Text;
         _nowMeasure.FontSize = _nowPlaying.FontSize;
-        _nowMeasure.Measure(new(double.PositiveInfinity, 80));
+        _nowMeasure.Measure(new(double.PositiveInfinity, NowHeight));
         double tile = _layout?.Transport >= 680 ? _nowTile.Width + _nowTile.Margin.Right : 0;
-        _nowButton.Width = Math.Ceiling(_nowMeasure.DesiredSize.Width + tile + 10);
+        _nowButton.Width = Math.Ceiling(_nowMeasure.DesiredSize.Width + tile +
+            _nowButton.Padding.Left + _nowButton.Padding.Right);
     }
 
     private void ToggleNowPlaying()
@@ -78,7 +86,7 @@ internal sealed partial class PlayerWindow
         // In the browser the centered cluster omits the skip buttons. Keep
         // the same right edge as in playback, including compact spacing.
         int reserve = !_playingView && !_stillImage && width >= 740 ? width < 1000 ? 36 : 44 : 0;
-        _nowSlot.Margin = new(-9, 0, 12 + reserve, 0);
+        _nowSlot.Margin = new(0, 0, 2 + reserve, 0);
         _nowPlaying.FontSize = width < 680 ? 16 : 20;
         bool audio = file != null && MediaLibrary.IsAudio(file);
         _nowTile.Width = audio || _pictureFile ? 72 : 128;

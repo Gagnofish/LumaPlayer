@@ -321,13 +321,14 @@ internal sealed partial class PlayerWindow
         if (file == CurrentFile) name.Foreground = Accent;
         var history = _history.Entries.FirstOrDefault(entry => entry.Path == file);
         line.Place(Text(history?.Duration > 0 ? $"{Clock(history.Position)} / {Clock(history.Duration)}" :
-            Extension(file), 12, opacity: .6), 2).Margin = new(12, 0, 10, 0);
+            Extension(file), 12, opacity: .6), 2).Margin = new(12, 0, video ? VideoRowInset : 10, 0);
         if (updateSelection != null)
         {
             var choice = row.Place(new CheckBox
             {
-                Content = line, Height = video ? 56 : 44, Padding = new(4, 0, 0, 0),
+                Content = line, Height = video ? VideoRowHeight : 44, Padding = new(4, 0, 0, 0),
                 HorizontalAlignment = H.Stretch, HorizontalContentAlignment = H.Stretch,
+                VerticalContentAlignment = video ? V.Stretch : V.Center,
                 IsChecked = _librarySelection.Contains(file)
             });
             Label(choice, FileLabel(file));
@@ -350,8 +351,9 @@ internal sealed partial class PlayerWindow
                 StartAt(Array.IndexOf(list, file));
             else Accept(list, file);
         }
-        var play = ButtonOf(line, MpvPlayer.IsWebMedia(file) ? FileLabel(file) : file, PlayItem, double.NaN, video ? 56 : 44);
+        var play = ButtonOf(line, MpvPlayer.IsWebMedia(file) ? FileLabel(file) : file, PlayItem, double.NaN, video ? VideoRowHeight : 44);
         play.HorizontalAlignment = play.HorizontalContentAlignment = H.Stretch;
+        if (video) play.VerticalContentAlignment = V.Stretch;
         row.Place(play);
         var more = row.Place(Tool("\uE712", Pick("More options", "更多选项"), () => { }), 1);
         row.ContextFlyout = more.Flyout = DynamicMenu(menu => FileCommands(menu, file, PlayItem));

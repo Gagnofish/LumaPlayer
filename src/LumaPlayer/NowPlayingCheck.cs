@@ -55,10 +55,19 @@ internal sealed partial class PlayerWindow
             {
                 await Wait(() => _surface?.PreviewVisible == true, "live preview");
                 double scale = _root.XamlRoot.RasterizationScale;
+                var host = new System.Drawing.Point();
+                var videoOrigin = new System.Drawing.Point();
+                var button = _nowButton.TransformToVisual(_root).TransformPoint(new());
+                int Px(double dip) => (int)Math.Round(dip * scale);
                 if (!GetClientRect(_surface!.Handle, out var rect) ||
-                    Math.Abs(rect.Width - _nowTile.ActualWidth * scale) > 1 ||
-                    Math.Abs(rect.Height - _nowTile.ActualHeight * scale) > 1)
+                    !ClientToScreen(_hwnd, ref host) || !ClientToScreen(_surface.Handle, ref videoOrigin) ||
+                    rect.Width != Px(_nowTile.ActualWidth) || rect.Height != Px(_nowTile.ActualHeight))
                     throw new InvalidOperationException("The mpv window does not fill the preview");
+                int left = videoOrigin.X - host.X - Px(button.X);
+                int top = videoOrigin.Y - host.Y - Px(button.Y);
+                int bottom = Px(_nowButton.ActualHeight) - rect.Height - top;
+                if (new[] { left, top, bottom }.Any(gap => Math.Abs(gap - Px(4)) > 1))
+                    throw new InvalidOperationException($"Now playing preview padding {left}/{top}/{bottom}px");
             }
         }
         if (AutomationProperties.GetAcceleratorKey(_nowButton) != "Ctrl+N" ||
@@ -89,7 +98,9 @@ internal sealed partial class PlayerWindow
             await CheckSwitch(true);
             var playing = _nowButton.TransformToVisual(_root).TransformBounds(
                 new(0, 0, _nowButton.ActualWidth, _nowButton.ActualHeight));
-            if (Math.Abs(box.X - 5) > 1.5 || Math.Abs(playing.Width - box.Width) > 1.5 || Math.Abs(playing.X - box.X) > 1.5 ||
+            double inset = _root.ActualHeight - box.Bottom;
+            if (Math.Abs(box.X - 4) > .5 || Math.Abs(inset - box.X) * _root.XamlRoot.RasterizationScale > 1.1 ||
+                Math.Abs(playing.Width - box.Width) > 1.5 || Math.Abs(playing.X - box.X) > 1.5 ||
                 Math.Abs(playing.Y - box.Y) > 1.5 || Math.Abs(playing.Height - 80) > 1 || Math.Abs(box.Height - 80) > 1)
                 throw new InvalidOperationException($"Now playing target moved: {box} to {playing}");
             if (_nowTile.Visibility != Collapsed) throw new InvalidOperationException("Visible preview over video");

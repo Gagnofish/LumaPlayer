@@ -14,6 +14,8 @@ internal sealed partial class PlayerWindow
     private readonly FontIcon _muteIcon = Icon(VolumeDisplay.Glyph(100, false));
     private readonly FontIcon _popupSpeaker = Icon(VolumeDisplay.Glyph(100, false));
     private readonly TextBlock _volumeValue = Text("100", 12);
+    // The level's last digit leaves about one DIP of blank space in its advance.
+    private const double VolumeDigitBearing = 1;
     private Button _muteButton = null!;
     private bool _muted, _syncingVolume;
     private double _lastAudible = 100;
@@ -25,14 +27,18 @@ internal sealed partial class PlayerWindow
         // A stretched WinUI Slider grows beyond its 32 DIP template, but the
         // track stays at the top. Give it its measured height and center the
         // three controls independently within the same 42 DIP row.
-        var row = Columns(42, 9, 182, 10, 23);
+        // Mirror the two end cells around the slider. Align the last digit
+        // with the opposite edge of the 16 DIP speaker, even for one digit.
+        const double end = 36;
+        var row = Columns(end, 6, 182, 6, end);
         row.Height = 42;
-        _muteButton = row.Place(ButtonOf(_popupSpeaker, MuteAction, Mute, 42, 42));
+        _muteButton = row.Place(ButtonOf(_popupSpeaker, MuteAction, Mute, end, 42));
         _muteButton.HorizontalContentAlignment = H.Center;
         _muteButton.VerticalContentAlignment = V.Center;
         row.Place(_volume, 2);
         row.Place(_volumeValue, 4);
-        _volumeValue.HorizontalAlignment = H.Center;
+        _volumeValue.HorizontalAlignment = H.Right;
+        _volumeValue.Margin = new(0, 0, (end - _popupSpeaker.FontSize) / 2 - VolumeDigitBearing, 0);
         _volumeValue.TextTrimming = TextTrimming.None;
         AutomationProperties.SetAutomationId(_volumeButton, "TransportVolume");
         AutomationProperties.SetAutomationId(_muteButton, "VolumeMute");
