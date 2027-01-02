@@ -122,7 +122,11 @@ Open `Luma-test.mkv` in the installation folder. Turn the volume down before pla
 
 ## Updates
 
-Go to **Settings → Version and updates → Check for updates**. The app checks stable releases of [Luma Player](https://github.com/Gagnofish/LumaPlayer/releases/latest) and [mpv](https://github.com/mpv-player/mpv/releases/latest) independently. Automatic checks run at most once every 24 hours and can be turned off. They send no file paths or playback history. Downloads require your confirmation.
+Go to **Settings → About → Version and updates → Check for updates**. The app checks stable releases of [Luma Player](https://github.com/Gagnofish/LumaPlayer/releases/latest) and [mpv](https://github.com/mpv-player/mpv/releases/latest) independently. Checks send no file paths or playback history.
+
+With automatic checks enabled, the player checks about three seconds after startup if at least 24 hours have passed since the last attempt. This includes manual checks and offline attempts. Keeping the player open does not trigger another check. You can always check manually.
+
+When an update is available, a notice appears at the bottom of **Home**, above the playback controls. It stays off the video. Select **View updates** to see the versions. Downloads require your confirmation.
 
 - **Player updates** download and verify the Windows installer. Stay on the update page with playback paused to open it automatically. If you switch away, return to that page to launch it when you're ready.
 - **Engine updates** install a verified Windows x64 LGPL build of libmpv in a separate folder. Restart Luma Player to use it. The previous engine stays available for fallback. A custom DLL beside the executable takes priority and remains under your control.

@@ -106,7 +106,6 @@ internal sealed partial class PlayerWindow
                 // Keep automatic notices on Home, outside the video viewport.
                 if (_updateBar == null)
                 {
-                    _home.RowDefinitions.Add(new() { Height = GridLength.Auto });
                     _updateBar = _home.Place(new InfoBar
                     {
                         ActionButton = CommandButton(Pick("View updates", "查看更新"), () =>
@@ -115,7 +114,7 @@ internal sealed partial class PlayerWindow
                             if (_updateBar != null) _updateBar.IsOpen = false;
                         }),
                         Margin = new(0, 10, 0, 0)
-                    }, row: _home.RowDefinitions.Count - 1);
+                    }, row: 2);
                 }
                 _updateBar.Message = report.Summary;
                 _updateBar.IsOpen = true;

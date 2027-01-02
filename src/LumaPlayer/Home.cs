@@ -88,6 +88,9 @@ internal sealed partial class PlayerWindow
         };
         _home.RowDefinitions.Add(new() { Height = new GridLength(70) });
         _home.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
+        // A file launch can discover an update before Home is first built.
+        // Reserve the last row here so the notice can never become the title row.
+        _home.RowDefinitions.Add(new() { Height = GridLength.Auto });
         var pageTitle = _home.Place(Text(Pick("Home", "主页"), 40));
         pageTitle.VerticalAlignment = V.Top;
         pageTitle.Margin = new(56, 0, 0, 0);
