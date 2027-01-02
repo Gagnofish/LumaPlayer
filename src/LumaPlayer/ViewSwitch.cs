@@ -5,20 +5,23 @@ namespace LumaPlayer;
 internal sealed partial class PlayerWindow
 {
     private readonly Border _switchBackdrop = new() { Visibility = Collapsed, IsHitTestVisible = false };
+    private readonly Border _switchHeader = new() { Visibility = Collapsed, IsHitTestVisible = false };
+    private readonly Border _switchFooter = new() { Visibility = Collapsed, IsHitTestVisible = false };
+    private readonly Border _switchFooterTint = new() { Visibility = Collapsed, IsHitTestVisible = false };
     private Storyboard? _viewSwitch;
 
-    private void BeginViewSwitch(double from)
+    private void BeginViewSwitch(double from, double backdrop)
     {
         if (_viewSwitch is not { } motion) return;
         // Keep the live video at full resolution. Crossfade the actual browser
         // over it, anchored near the thumbnail. No frame capture or player seek.
         double to = _playingView ? 0 : 1;
         var duration = TimeSpan.FromMilliseconds(Math.Max(90, 300 * Math.Abs(to - from)));
-        void Animate(DependencyObject target, string property, double start, double end)
+        void Animate(DependencyObject target, string property, double start, double end, double fraction = 1)
         {
             var animation = new DoubleAnimation
             {
-                From = start, To = end, Duration = duration,
+                From = start, To = end, Duration = duration * fraction,
                 EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
             };
             Storyboard.SetTarget(animation, target);
@@ -29,14 +32,19 @@ internal sealed partial class PlayerWindow
         try
         {
             _surface?.ProjectPage(true);
+            _switchHeader.Background = _switchFooter.Background = Brush(0xB31D1D1D);
+            _switchFooterTint.Background = _pageBackground.Background;
+            _switchFooterTint.Visibility = Visibility.Visible;
             _switchBackdrop.Background = Brush(_root.ActualTheme == ElementTheme.Dark ? 0xFF202020u : 0xFFF3F3F3u);
-            _switchBackdrop.Visibility = Visibility.Visible;
+            _switchHeader.Visibility = _switchFooter.Visibility = _switchBackdrop.Visibility = Visibility.Visible;
             _navigation.IsHitTestVisible = !_playingView;
             var zoom = new ScaleTransform { CenterX = 72, CenterY = _root.ActualHeight - _transport.ActualHeight };
             _navigation.RenderTransform = zoom;
             Animate(zoom, "ScaleX", .96 + .04 * from, .96 + .04 * to);
             Animate(zoom, "ScaleY", .96 + .04 * from, .96 + .04 * to);
-            foreach (var layer in new UIElement[] { _navigation, _pageBackground, _switchBackdrop })
+            // Mask the previous frame early, before the library text settles.
+            Animate(_switchBackdrop, "Opacity", backdrop, to, _playingView ? 1 : .45);
+            foreach (var layer in new UIElement[] { _navigation, _pageBackground, _switchFooterTint })
                 Animate(layer, "Opacity", from, to);
             if (_playingView && _audio.Visibility == Visibility.Visible) Animate(_audio, "Opacity", 1 - from, 1);
 
@@ -70,19 +78,23 @@ internal sealed partial class PlayerWindow
         }
     }
 
-    private void EndViewSwitch()
+    private void EndViewSwitch(bool reversing = false)
     {
         if (_viewSwitch is not { } motion) return;
         _viewSwitch = null;
         motion.Stop();
-        _switchBackdrop.Visibility = Collapsed;
+        _switchHeader.Visibility = _switchFooter.Visibility = _switchBackdrop.Visibility = Collapsed;
+        _switchFooterTint.Visibility = Collapsed;
         _navigation.IsHitTestVisible = true;
         _navigation.Visibility = _pageBackground.Visibility = _playingView ? Collapsed : Visibility.Visible;
         _navigation.ClearValue(UIElement.RenderTransformProperty);
         _nowPlaying.ClearValue(UIElement.RenderTransformProperty);
         _nowTile.ClearValue(UIElement.RenderTransformProperty);
-        _surface?.ProjectPage(false);
+        // A second click should reverse the existing full-size projection
+        // without first resizing mpv to the thumbnail for a single frame.
+        if (reversing) return;
         if (!_playingView && !_closing) MoveVideo();
+        _surface?.ProjectPage(false);
         if (!_closing) TintChrome();
     }
 }

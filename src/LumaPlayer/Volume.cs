@@ -48,10 +48,10 @@ internal sealed partial class PlayerWindow
             style.BasedOn = theme;
         style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(9)));
         style.Setters.Add(new Setter(Control.CornerRadiusProperty, new CornerRadius(8)));
-        InstallFlyout(_volumeButton, new Flyout
+        InstallFlyout(_volumeButton, WithMotion(new Flyout
         {
             Content = row, FlyoutPresenterStyle = style, Placement = FlyoutPlacementMode.Top
-        });
+        }));
         _volume.ValueChanged += (_, _) =>
         {
             if (!_syncingVolume) SetVolume(_volume.Value);

@@ -11,10 +11,16 @@ internal sealed partial class PlayerWindow
     private int _otherFlyouts, _subtitleStyle;
     private bool _fill;
 
-    private static MenuFlyout DynamicMenu(Action<MenuFlyout> populate)
+    private MenuFlyout DynamicMenu(Action<MenuFlyout> populate)
     {
-        var menu = new MenuFlyout { ShouldConstrainToRootBounds = false };
-        menu.Opening += (_, _) => { menu.Items.Clear(); populate(menu); };
+        var menu = new MenuFlyout { ShouldConstrainToRootBounds = false, AreOpenCloseAnimationsEnabled = false };
+        menu.Opening += (sender, _) =>
+        {
+            if (sender is not MenuFlyout current) return;
+            current.Items.Clear();
+            populate(current);
+            PreparePanel(current.Items);
+        };
         return menu;
     }
 
@@ -236,12 +242,12 @@ internal sealed partial class PlayerWindow
 
     private MenuFlyout CaptionMenu()
     {
-        var menu = new MenuFlyout();
-        menu.Opening += (_, _) =>
+        var menu = new MenuFlyout { AreOpenCloseAnimationsEnabled = false };
+        menu.Opening += (sender, _) =>
         {
             _captionsOpen = true;
             // A click can beat the queued work, including after a file change.
-            if (_player is { } p) RefreshCaptions(menu, p);
+            if (_player is { } p && sender is MenuFlyout current) RefreshCaptions(current, p);
         };
         menu.Closed += (_, _) => _captionsOpen = false;
         return menu;
@@ -266,6 +272,7 @@ internal sealed partial class PlayerWindow
         if (_captionState == state) return;
         menu.Items.Clear();
         CaptionCommands(menu.Items);
+        PreparePanel(menu.Items);
         // A toggle can flip locally even if mpv rejects the command, or the
         // user picked the already-selected track. Reconcile on the next open.
         foreach (var row in menu.Items)

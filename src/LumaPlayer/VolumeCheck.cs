@@ -75,8 +75,11 @@ internal sealed partial class PlayerWindow
             var centers = buttons.Select(b => Center((FrameworkElement)b.Content, _right) * scale).ToArray();
             if (centers.Length < (video ? 5 : 4) || centers.Min() <= 0 || centers.Max() - centers.Min() > 1)
                 throw new InvalidOperationException($"Transport centers {string.Join(", ", centers)}");
+            int entries = _flyoutEntrances;
             _volumeButton.Flyout.ShowAt(_volumeButton);
             await Task.Delay(450);
+            if (_flyoutEntrances - entries != (_accessibility.AnimationsEnabled ? 1 : 0))
+                throw new InvalidOperationException("Unexpected volume animation count");
             var row = (Grid)((Flyout)_volumeButton.Flyout).Content;
             row.UpdateLayout();
             var border = VolumeBorder(row);

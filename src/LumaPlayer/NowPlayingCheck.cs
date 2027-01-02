@@ -35,9 +35,16 @@ internal sealed partial class PlayerWindow
             if (_accessibility.AnimationsEnabled)
             {
                 if (_viewSwitch == null) throw new InvalidOperationException("Missing view transition");
+                if (_switchBackdrop.Visibility != Visibility.Visible || Grid.GetRow(_switchBackdrop) != 0 ||
+                    Grid.GetRowSpan(_switchBackdrop) != _root.RowDefinitions.Count ||
+                    _switchHeader.Visibility != Visibility.Visible || _switchFooter.Visibility != Visibility.Visible ||
+                    _switchFooterTint.Visibility != Visibility.Visible)
+                    throw new InvalidOperationException("View transition leaves an uncovered control row");
                 await Wait(() => _viewSwitch == null, "finish view transition");
             }
             if (_viewSwitch != null || _switchBackdrop.Visibility != Collapsed ||
+                _switchHeader.Visibility != Collapsed || _switchFooter.Visibility != Collapsed ||
+                _switchFooterTint.Visibility != Collapsed ||
                 !_navigation.IsHitTestVisible || _navigation.Visibility != (video ? Collapsed : Visibility.Visible) ||
                 _navigation.Opacity != 1 || _nowTile.Opacity != 1 ||
                 _nowPlaying.RenderTransform is TranslateTransform { X: not 0 })

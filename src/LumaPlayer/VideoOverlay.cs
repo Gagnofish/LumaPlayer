@@ -78,8 +78,7 @@ internal sealed class VideoOverlay : IDisposable
         _scene.Size = new Vector2(width, height);
         _headerHeight = (float)top;
         _footerTop = height - (float)bottom;
-        _header.SetBounds(0, width, _projectPage ? _footerTop : _headerHeight);
-        _footer.SetBounds(_footerTop, width, (float)bottom);
+        UpdateBands();
         _bridge.MoveAndResize(new Windows.Graphics.RectInt32(0, 0, frame.Width, frame.Height));
         _bridge.MoveInZOrderAtTop();
         if (!_bridge.IsVisible) _bridge.Show();
@@ -90,8 +89,17 @@ internal sealed class VideoOverlay : IDisposable
     public void ProjectPage(bool show)
     {
         if (show == _projectPage) return;
-        _header.SetBounds(0, _scene.Size.X, show ? _footerTop : _headerHeight);
         _projectPage = show;
+        UpdateBands();
+    }
+
+    private void UpdateBands()
+    {
+        // Sample a single surface during a transition. Two independently
+        // rounded captures can leave a seam at the top of the transport.
+        var size = _scene.Size;
+        _footer.SetBounds(_footerTop, size.X, _projectPage ? 0 : size.Y - _footerTop);
+        _header.SetBounds(0, size.X, _projectPage ? size.Y : _headerHeight);
     }
 
     public void Dispose()

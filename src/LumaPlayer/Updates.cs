@@ -65,7 +65,7 @@ internal sealed partial class PlayerWindow
             }
             else body.Children.Add(check);
         }
-        var automatic = new CheckBox { Content = Pick("Check for updates daily", "每天自动检查更新"), IsChecked = _updates.Automatic };
+        var automatic = new CheckBox { Content = Pick("Automatically check for updates", "自动检查更新"), IsChecked = _updates.Automatic };
         automatic.Click += (_, _) =>
         {
             if (_updates.SetAutomatic(automatic.IsChecked == true))

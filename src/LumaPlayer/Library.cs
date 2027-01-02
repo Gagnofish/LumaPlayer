@@ -354,12 +354,7 @@ internal sealed partial class PlayerWindow
         play.HorizontalAlignment = play.HorizontalContentAlignment = H.Stretch;
         row.Place(play);
         var more = row.Place(Tool("\uE712", Pick("More options", "更多选项"), () => { }), 1);
-        var options = new MenuFlyout { ShouldConstrainToRootBounds = false };
-        options.Opening += (sender, _) =>
-        {
-            if (sender is MenuFlyout menu) FileCommands(menu, file, PlayItem);
-        };
-        row.ContextFlyout = more.Flyout = options;
+        row.ContextFlyout = more.Flyout = DynamicMenu(menu => FileCommands(menu, file, PlayItem));
         return row;
     }
 
@@ -368,7 +363,6 @@ internal sealed partial class PlayerWindow
         var source = (_page, _detail, _group);
         var local = !MpvPlayer.IsWebMedia(file);
         var queue = _page == Location.Queue;
-        options.Items.Clear();
         options.Items.Add(MediaLibrary.IsPicture(file) ? Menu(Pick("Open", "打开"), play, "\uE8B9") :
             Menu(Pick("Play", "播放"), play, "\uE768"));
         if (!StringComparer.OrdinalIgnoreCase.Equals(file, CurrentFile))
@@ -597,7 +591,7 @@ internal sealed partial class PlayerWindow
 
     private MenuFlyout OpenCommands(bool queue)
     {
-        var menu = new MenuFlyout();
+        var menu = new MenuFlyout { AreOpenCloseAnimationsEnabled = false };
         var file = Command(queue ? Pick("Add files to play queue", "添加文件到播放队列") : Pick("Open file", "打开文件"),
             () => PickFiles(append: queue, forceQueue: queue), "\uE838", queue ? "Ctrl+Shift+I" : "Ctrl+O");
         var folder = Command(queue ? Pick("Add folder to play queue", "添加文件夹到播放队列") : Pick("Open folder", "打开文件夹"),
@@ -609,11 +603,13 @@ internal sealed partial class PlayerWindow
             item.MinHeight = 48;
             menu.Items.Add(item);
         }
-        menu.Opening += (_, _) =>
+        PreparePanel(menu.Items);
+        menu.Opening += (sender, _) =>
         {
             // Keep the accelerator gutter, but let a narrow window constrain the list.
             double width = Math.Min(queue ? (IsChinese ? 382 : 422) : 322, Math.Max(0, _root.ActualWidth - 28));
-            foreach (var item in menu.Items) item.MinWidth = width;
+            if (sender is MenuFlyout current)
+                foreach (var item in current.Items) item.MinWidth = width;
         };
         return menu;
     }

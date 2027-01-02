@@ -60,7 +60,7 @@ internal sealed partial class PlayerWindow
 
     private Flyout ShowAdjustment(StackPanel content)
     {
-        var popup = new Flyout { Content = content, Placement = FlyoutPlacementMode.TopEdgeAlignedRight };
+        var popup = WithMotion(new Flyout { Content = content, Placement = FlyoutPlacementMode.TopEdgeAlignedRight });
         TrackPopup(popup);
         RevealControls();
         popup.ShowAt(_more);

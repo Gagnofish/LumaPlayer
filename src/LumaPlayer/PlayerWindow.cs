@@ -64,9 +64,14 @@ internal sealed partial class PlayerWindow : Window
 
         foreach (var h in new[] { GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto })
             _root.RowDefinitions.Add(new() { Height = h });
+        // During a switch the video still fills the host, including the two
+        // control rows. Put their playback tint behind one continuous backdrop.
+        _root.Place(_switchHeader);
+        _root.Place(_switchFooter, row: 3);
+        Grid.SetRowSpan(_root.Place(_switchBackdrop), _root.RowDefinitions.Count);
+        _root.Place(_switchFooterTint, row: 3);
         // The restored page overlaps the title row to keep its heading fixed.
         // Paint their translucent tint once, including behind notifications.
-        _root.Place(_switchBackdrop, row: 2);
         Grid.SetRowSpan(_root.Place(_pageBackground), 3);
         _root.Place(_titleBar);
         _root.Place(_notice, row: 1);
@@ -108,15 +113,12 @@ internal sealed partial class PlayerWindow : Window
 
     private void SetupTitle()
     {
-        // The whole leading cell is a caption target. Windows clips the outer
-        // corner on restored windows, the inner edge stays square.
         _back = ButtonOf(TitleBackIcon(), "", Back, double.NaN, double.NaN);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_back, Pick("Back", "返回"));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAcceleratorKey(_back, "Alt+Left");
         _back.HorizontalAlignment = H.Stretch;
         _back.VerticalAlignment = V.Stretch;
         _back.MinWidth = _back.MinHeight = 0;
-        _back.CornerRadius = new(0);
         _back.Resources.ThemeDictionaries["Dark"] = new ResourceDictionary
         {
             ["ButtonBackgroundPointerOver"] = Brush(0x18FFFFFF),
@@ -145,9 +147,11 @@ internal sealed partial class PlayerWindow : Window
             // The restored inset belongs to the sidebar. Keep the right
             // page heading at the same height in both window states.
             if (!_playingView) _body.Margin = new(1, 34 - metrics.Height, 0, 0);
-            // Move the artwork and text as a group without shrinking the
-            // hover background or the draggable area on the browsing page.
-            _back.Padding = _brand.Margin = _title.Margin = new(0, metrics.Top, 0, metrics.Bottom);
+            _brand.Margin = _title.Margin = new(0, metrics.Top, 0, metrics.Bottom);
+            // Back fills the caption cell over video. Browsing uses a 40 × 28
+            // inset target centered on the same line as the logo and title.
+            _back.Margin = _playingView ? new(0) : new(4, metrics.Top + 2, 4, metrics.Bottom + 2);
+            _back.CornerRadius = new(_playingView ? 0 : 6);
             _heading.ColumnDefinitions[0].Width = new(metrics.Back);
             _heading.ColumnDefinitions[1].Width = new(metrics.Brand);
         }
@@ -181,15 +185,16 @@ internal sealed partial class PlayerWindow : Window
         _titleBar.RequestedTheme = _transport.RequestedTheme = foreground;
         ArrangeTitle();
         // Let the system tint the surface and supply the inactive-window fallback.
+        bool switching = _viewSwitch != null;
         bool overlay = _playingView && _surface?.Composited == true;
         var videoBase = overlay ? Clear : Brush(0xFF000000);
-        _root.Background = _viewSwitch != null ? Clear : _playingView ? videoBase :
+        _root.Background = switching ? Clear : _playingView ? videoBase :
             SystemBackdrop != null ? Clear : Brush(dark ? 0xFF202020 : 0xFFF3F3F3);
-        _stage.Background = videoBase;
+        _stage.Background = switching ? Clear : videoBase;
         var layer = Brush(dark ? 0x07FFFFFFu : 0x80FFFFFFu);
         var chrome = Brush(overlay ? 0xB31D1D1Du : 0xFF141414u);
-        _titleBar.Background = _playingView ? chrome : Clear;
-        _transport.Background = _playingView ? chrome : layer;
+        _titleBar.Background = !switching && _playingView ? chrome : Clear;
+        _transport.Background = switching ? Clear : _playingView ? chrome : layer;
         _transport.BorderBrush = _playingView ? Clear : Brush(0x32000000);
         _playCore.Background = _playingView ? Brush(0x0FFFFFFF) : dark ? Brush(0xFF303030) : Brush(0xFFFAFAFA);
         _pageBackground.Background = layer;
@@ -296,7 +301,7 @@ internal sealed partial class PlayerWindow : Window
 
     private void MoveVideo()
     {
-        if (_closing || _surface == null || _videoLayoutPending) return;
+        if (_closing || _surface == null || (_playingView && _videoLayoutPending)) return;
         if (_playingView && !_modal && _stage.XamlRoot is { } root &&
             _player is { Loaded: true, Width: > 0, Height: > 0 } player && CurrentFile != null)
         {
@@ -557,13 +562,14 @@ internal sealed partial class PlayerWindow : Window
     {
         if (visible && !opening && CurrentFile == null) return;
         double from = _viewSwitch != null ? _navigation.Opacity : _playingView ? 0 : 1;
-        EndViewSwitch();
+        double backdrop = _viewSwitch != null ? _switchBackdrop.Opacity : from;
         if (!visible && _full) SetFullScreen(false);
         if (!visible && _mini) MiniMode();
         bool returning = _playingView && !visible;
         bool entering = visible && !_playingView;
         bool animate = transition && (entering || returning) && _accessibility.AnimationsEnabled &&
             _player is { Loaded: true } && !_closing && !_modal && _root.IsLoaded;
+        EndViewSwitch(reversing: animate);
         if (animate) _viewSwitch = new();
         if (entering) RememberBrowsePage();
         if (visible && _pageMotion != null) ResetPageMotion();
@@ -585,7 +591,7 @@ internal sealed partial class PlayerWindow : Window
         RevealControls();
         TintChrome();
         UpdateLayout();
-        if (animate) BeginViewSwitch(from);
+        if (animate) BeginViewSwitch(from, backdrop);
         // A focused WinUI button consumes Space before the playback
         // accelerator. Never leave focus on Back or the Now playing tile.
         if (entering && !_modal && GetForegroundWindow() == _hwnd)

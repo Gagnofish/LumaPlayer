@@ -19,8 +19,10 @@ internal sealed class VideoSurface : IDisposable
     private (double Scale, double Top, double Bottom) _bands;
     internal bool Composited => _overlay != null;
     private bool _projectPage;
+    private int _warmupFrames;
     internal void ProjectPage(bool show)
     {
+        if (!show) RestoreOpacity();
         _projectPage = show;
         _overlay?.ProjectPage(show);
     }
@@ -102,6 +104,15 @@ internal sealed class VideoSurface : IDisposable
         }
         if (resize)
         {
+            // A hidden island won't paint. Let it present underneath the
+            // original XAML before exposing the full-size swap chain. Keep
+            // alpha nonzero so DWM doesn't cull the first composition pass.
+            if (_last == null && _projectPage && _overlay != null &&
+                SetLayeredWindowAttributes(Handle, 0, 1, LayerAlpha))
+            {
+                _warmupFrames = 3;
+                CompositionTarget.Rendering += OnWarmupFrame;
+            }
             var flags = NoActivate | (_last == null ? Show : NoZOrder);
             if (!SetWindowPos(Handle, 0, frame.X, 0, frame.Width, frame.Height, flags))
             {
@@ -110,6 +121,20 @@ internal sealed class VideoSurface : IDisposable
             }
         }
         _last = frame;
+    }
+
+    private void OnWarmupFrame(object? sender, object args)
+    {
+        if (_warmupFrames > 1) _warmupFrames--;
+        else RestoreOpacity();
+    }
+
+    private void RestoreOpacity()
+    {
+        if (_warmupFrames == 0) return;
+        CompositionTarget.Rendering -= OnWarmupFrame;
+        _warmupFrames = 0;
+        if (Handle != 0) SetLayeredWindowAttributes(Handle, 0, 255, LayerAlpha);
     }
 
     // Reuse the decoder's actual child window for the thumbnail. mpv keeps
@@ -153,6 +178,7 @@ internal sealed class VideoSurface : IDisposable
 
     private void ReleaseOverlay()
     {
+        RestoreOpacity();
         var overlay = _overlay;
         _overlay = null;
         try { overlay?.Dispose(); }

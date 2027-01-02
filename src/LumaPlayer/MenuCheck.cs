@@ -25,6 +25,7 @@ internal sealed partial class PlayerWindow
         bool Ready() => !_captionsOpen && _captionState == CaptionSnapshot(p);
         await Wait(Ready, "preparation");
         var first = menu.Items[0];
+        int entries = _flyoutEntrances;
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var intervals = new List<double>();
         double previous = 0;
@@ -42,6 +43,8 @@ internal sealed partial class PlayerWindow
             await Wait(() => first.IsLoaded && first.ActualHeight > 0, "layout");
             double layoutMs = clock.Elapsed.TotalMilliseconds;
             await Task.Delay(300);
+            if (_flyoutEntrances - entries != (_accessibility.AnimationsEnabled ? 1 : 0))
+                throw new InvalidOperationException("Unexpected caption menu animation count");
             p.SetSubtitleTrack(alternate);
             await Wait(() => p.ShowingSubtitles && p.SubtitleTrackId == alternate, "track change");
             if (!ReferenceEquals(first, menu.Items[0]))
@@ -70,6 +73,8 @@ internal sealed partial class PlayerWindow
         try
         {
             await Wait(() => refreshed.IsLoaded && refreshed.ActualHeight > 0 && _flyouts[_caption], "reopen");
+            if (_flyoutEntrances - entries != (_accessibility.AnimationsEnabled ? 2 : 0))
+                throw new InvalidOperationException("Unexpected caption menu animation on reopen");
             if (!ReferenceEquals(refreshed, menu.Items[0]))
                 throw new InvalidOperationException("Prepared caption rows were discarded");
         }
@@ -140,6 +145,7 @@ internal sealed partial class PlayerWindow
         }
         async Task Inspect(MenuFlyout menu, Button anchor, params string[] path)
         {
+            int entries = _flyoutEntrances;
             menu.ShowAt(anchor);
             try
             {
@@ -159,6 +165,9 @@ internal sealed partial class PlayerWindow
                     if (name == captionsTitle)
                         Require(Entries(items).SequenceEqual(captionEntries), "Compact caption menu differs");
                 }
+                int expected = _accessibility.AnimationsEnabled ? path.Length + 1 : 0;
+                Require(_flyoutEntrances - entries == expected,
+                    $"Expected {expected} panel entrances, got {_flyoutEntrances - entries} for {string.Join("/", path)}");
                 Require(items.Count > 0 && items.All(i => i.IsLoaded && i.ActualHeight > 0), "Unmeasured " + string.Join("/", path));
                 if (path.LastOrDefault() is { } current &&
                     new[] { Pick("Speed", "速度"), Pick("Caption style", "字幕样式"), Pick("Audio output device", "音频输出设备"), Pick("Chapters", "章节") }.Contains(current))
@@ -230,7 +239,7 @@ internal sealed partial class PlayerWindow
         await Inspect((MenuFlyout)_stage.ContextFlyout, _more, Pick("Playback options", "播放选项"), Pick("Additional speeds", "更多速度"));
         await CheckTimingAsync(_player!);
         Stable();
-        await Inspect(library, _more, Pick("Add to", "添加到"));
+        await Inspect(DynamicMenu(menu => FileCommands(menu, CurrentFile!, () => { })), _more, Pick("Add to", "添加到"));
         _caption.Visibility = Collapsed;
         try { await Inspect((MenuFlyout)_more.Flyout, _more, captionsTitle, Pick("Caption style", "字幕样式")); }
         finally { FitTransport(); }
