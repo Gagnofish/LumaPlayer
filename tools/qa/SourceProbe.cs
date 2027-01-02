@@ -1,0 +1,113 @@
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Automation.Provider;
+using Interop.UIAutomationClient;
+using static Interop.UIAutomationClient.UIA_PropertyIds;
+using static Interop.UIAutomationClient.UIA_PatternIds;
+using static Interop.UIAutomationClient.TreeScope;
+using Element=Interop.UIAutomationClient.IUIAutomationElement;
+
+namespace LumaPlayer;
+internal sealed partial class PlayerWindow
+{
+    private static IEnumerable<FrameworkElement> SourceElements(DependencyObject n) {
+        for(int i=0;i<VisualTreeHelper.GetChildrenCount(n);++i) {
+            var e=VisualTreeHelper.GetChild(n,i);
+            if(e is FrameworkElement el)yield return el;
+            foreach(var child in SourceElements(e)) yield return child;
+        }
+    }
+    private static void SourceInvoke(FrameworkElement e) {
+        var peer=FrameworkElementAutomationPeer.CreatePeerForElement(e)!;
+        ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)peer.GetPattern(PatternInterface.Invoke)).Invoke();
+    }
+    private static void SourceExpect(bool ok,string message) {
+        if (!ok)throw new InvalidOperationException(message);
+        StartupLog.Mark("SOURCES "+message);
+    }
+    private async Task SourceClick(FrameworkElement el,double offset)
+    {
+        var pt=el.XamlRoot.CoordinateConverter.ConvertLocalToScreen(el.TransformToVisual(_root).TransformPoint(new(offset,el.ActualHeight/2)));
+        var hit=WindowFromPoint(new(pt.X,pt.Y));
+        if (GetForegroundWindow()!=_hwnd || hit!=_hwnd && !IsChild(_hwnd,hit))throw new Exception("Not over the test window");
+        SetCursorPos(pt.X,pt.Y);await Task.Delay(90);
+        if (GetForegroundWindow()!=_hwnd)throw new Exception("Focus change");
+        mouse_event(2,0,0,0,0);mouse_event(4,0,0,0,0);
+        await Task.Delay(450);
+    }
+    private void FillNativeDialog(string? value) {
+        nint dialog=0;
+        for(int i=0;i<120;i++) {
+            dialog=GetForegroundWindow();
+            if(GetWindow(dialog,4)==_hwnd && GetClassLongW(dialog,-32)==32770 && HasFileView(dialog))break;
+            Thread.Sleep(50);
+        }
+        GetWindowThreadProcessId(dialog,out int pid);
+        SourceExpect(GetWindow(dialog,4)==_hwnd && GetClassLongW(dialog,-32)==32770 && pid==Environment.ProcessId && HasFileView(dialog),
+            "native Windows picker opened");
+        Thread.Sleep(440);
+        IUIAutomation ui=new CUIAutomation8();
+        var window=ui.ElementFromHandle(dialog);
+        Element? ByID(string id)=>window.FindFirst(TreeScope_Descendants,ui.CreatePropertyCondition(UIA_AutomationIdPropertyId,id));
+        if (value!=null) {
+            var edit=ByID("1148")??ByID("FileNameControlHost")??ByID("1001");
+            if (edit==null)throw new Exception("No filename edit");
+            var writer=(IUIAutomationValuePattern)edit.GetCurrentPattern(UIA_ValuePatternId);
+            writer.SetValue(value);
+            Thread.Sleep(130);
+        }
+        if(GetForegroundWindow()!=dialog)throw new Exception("Native window focus changed");
+        var button=ByID(value==null?"2":"1")??throw new Exception("No commit or cancel");
+        ((IUIAutomationInvokePattern)button.GetCurrentPattern(UIA_InvokePatternId)).Invoke();
+    }
+    private async Task CheckSourcesAsync() {
+        string name="测试列表";
+        _library.CreatePlaylist(name);
+        var root=Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory,"TestFiles"));
+        var sub=root.CreateSubdirectory("Episodes").CreateSubdirectory("Sub");
+        string first=Path.Combine(root.FullName,"Alpha.mp4"),second=Path.Combine(root.FullName,"Beta.mp3"),third=Path.Combine(sub.FullName,"Third.mp4");
+        foreach(var file in new[]{first,second,third})File.WriteAllText(file,"");
+        File.WriteAllText(Path.Combine(sub.FullName,"Notes.txt"),"");
+        var initial=CurrentFile;var gen=_player!.FileGeneration;
+        foreach(var list in new[]{false,true}) {
+            if(list)Navigate(Location.Playlist,name);else Navigate(Location.Queue);
+            await Task.Delay(720);
+            string[] Read()=>list?SortedPlaylist(name):_files;
+            var before=Read().Length;
+            SourceExpect(SortOrder==0 && (list?before==0:before==1),"A-Z and correct destination "+_page);
+            async Task<MenuFlyout> Open(int where) {
+                var b=SourceElements(_content).OfType<DropDownButton>().Single(x=>AutomationProperties.GetAutomationId(x)=="AddMedia");
+                var menu=(MenuFlyout)b.Flyout;
+                await SourceClick(b,where==0?14:where==1?b.ActualWidth/2:b.ActualWidth-12);
+                SourceExpect(!_modal && !_picking && menu.Items.Count==3 && menu.Items.All(i=>i.IsLoaded)
+                    && menu.Items.OfType<MenuFlyoutItem>().Select(i=>i.Text).SequenceEqual(new[]{"文件","文件夹","URL"}),
+                    _page+" menu only, hit "+where);
+                return menu;
+            }
+            var open=await Open(0);
+            var c=AppWindow.ClientSize;
+            await CaptureMenu(list?"playlist":"queue",0,0,c.Width-2,Math.Min(c.Height-2,405),()=>{});
+            open.Hide();await Task.Delay(280);
+            var urlMenu=await Open(2);
+            SourceInvoke(urlMenu.Items[2]);await Task.Delay(560);
+            var dlg=SourceElements(_root).OfType<ContentDialog>().Single();
+            var input=(TextBox)dlg.Content;
+            var url="https://example.invalid/"+(list?"List":"Queue")+".mp4";
+            input.Text=url;
+            SourceInvoke(SourceElements(dlg).OfType<Button>().Single(x=>x.Name=="PrimaryButton"));
+            await Task.Delay(690);
+            SourceExpect(Read().Contains(url) && Read().Length==before+1 && (!list || !_files.Contains(url)),_page+" URL only went to target");
+            foreach (int i in new[]{-1,0,1}) {
+                var menu=await Open(i<0?1:i);
+                var task=Task.Run(()=>FillNativeDialog(i switch {-1=>null,0=>$"\"{first}\" \"{second}\"",_=>sub.Parent!.FullName}));
+                SourceInvoke(menu.Items[Math.Max(i,0)]);
+                await task;
+                for(int j=0;j<100 && _picking;j++)await Task.Delay(60);
+                await Task.Delay(510);
+                SourceExpect(!_picking && Read().Length==before+(i==-1?1:i==0?3:4) && (i==-1 || Read().Contains(first) && Read().Contains(second)) &&
+                    (i!=1 || Read().Contains(third)), _page+" picker result "+i);
+            }
+            SourceExpect(_player.FileGeneration==gen && CurrentFile==initial && _player.Paused && _files.Length==5,"playback preserved "+_page);
+        }
+    }
+}

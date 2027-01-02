@@ -67,7 +67,7 @@ internal sealed partial class PlayerWindow
             ToggleNowPlaying();await Task.Delay(620);p.Seek(1);await Task.Delay(190);p.SetPaused(false);
             Move(486,303);await Task.Delay(100);await WaitHidden("back");
             ToggleNowPlaying();await Task.Delay(650);p.SetPaused(true);Inspect("home-after-idle");
-            // SOURCES
+            await CheckSourcesAsync();
             StartupLog.Mark("PASS probe");
         } catch(Exception e) {StartupLog.Mark($"FAIL probe {e}");Environment.ExitCode=1;}
         finally {await ShutDownAsync();}
