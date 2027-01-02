@@ -49,6 +49,8 @@ internal sealed partial class PlayerWindow
             await CaptureMenu(mode+"Full",0,0,c.Width,c.Height,()=>{});
             if(w>0&&h>0&&x>=0&&y>=0)
                 await CaptureMenu(mode+"Bar",x,y,Math.Min(w,c.Width-x),Math.Min(h,c.Height-y),()=>{});
+            if(Grid.GetRow(bar)!=2 || _home.RowDefinitions.Count!=3 || h<20 || Math.Abs(y+h-(c.Height-_transport.ActualHeight*scale))>2)
+                throw new Exception("Update bar does not sit directly above the transport.");
             if(bar.ActionButton is not Button b)throw new Exception("Missing View updates button");
             var peer=FrameworkElementAutomationPeer.CreatePeerForElement(b)!;
             ((IInvokeProvider)peer.GetPattern(PatternInterface.Invoke)).Invoke();

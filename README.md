@@ -48,9 +48,11 @@ See the [full list of registered file extensions](src/Luma.Core/MediaFormats.jso
 
 - **Music library** and **Video library** index your Windows Music and Videos folders in the background. Add or remove folders in **Settings**. Browse music by song, album, artist, or genre. Windows provides the available tags and cover art.
 - **Play queue** shows the current session and gives you access to recently played files. Use **Playlists** to save a selection for later. Right-click a library item and choose **Select** to work with multiple files. Press `Esc` to leave selection mode.
+- In **Play queue** or an open playlist, click **Add files**. Check files and folders, paste any direct HTTP or HTTPS media URLs on separate lines, then click **Add** once. Double-click folders to browse them. The picker keeps your checks between folders. Selecting a folder adds its audio and video files, including those in subfolders, without adding a library source.
+- **Sort by** offers A–Z by default, Z–A, date added, and folder. Sorting the queue keeps the current file playing. **Play next**, **Move up**, and **Move down** switch to custom order until you choose another sort.
 - If a file in a multi-item queue fails to open, the queue stays intact. Choose another item or retry the file.
 - Click the **Now playing** title or thumbnail at the bottom left to return to the page you were browsing. The live video moves to the thumbnail. Press Play or drag the timeline to see it update. Click the thumbnail to return to the large picture at the same position. Music shows the album cover, and narrow windows show the title alone.
-- Leave the pointer over the picture for about three seconds to hide the controls. Move it or pause to bring them back.
+- Playback starts at 80% volume. Leave the pointer over the picture for about three seconds to hide the pointer and controls. Move it or pause to bring them back.
 - Open **Settings → About** to view keyboard shortcuts or check for updates in a dialog. Close it to return to the same place in Settings.
 - To play one file from File Explorer, choose **Open with → Choose another app**, locate `LumaPlayer.exe`, and select **Just once**. This opens playback directly and defers library indexing until you browse.
 
@@ -120,7 +122,11 @@ Open `Luma-test.mkv` in the installation folder. Turn the volume down before pla
 
 ## Updates
 
-Go to **Settings → Version and updates → Check for updates**. The app checks stable releases of [Luma Player](https://github.com/Gagnofish/LumaPlayer/releases/latest) and [mpv](https://github.com/mpv-player/mpv/releases/latest) independently. Automatic checks run at most once every 24 hours and can be turned off. They send no file paths or playback history. Downloads require your confirmation.
+Go to **Settings → About → Version and updates → Check for updates**. The app checks stable releases of [Luma Player](https://github.com/Gagnofish/LumaPlayer/releases/latest) and [mpv](https://github.com/mpv-player/mpv/releases/latest) independently. Checks send no file paths or playback history.
+
+With automatic checks enabled, the player checks about three seconds after startup if at least 24 hours have passed since the last attempt. This includes manual checks and offline attempts. Keeping the player open does not trigger another check. You can always check manually.
+
+When an update is available, a notice appears at the bottom of **Home**, above the playback controls. It stays off the video. Select **View updates** to see the versions. Downloads require your confirmation.
 
 - **Player updates** download and verify the Windows installer. Stay on the update page with playback paused to open it automatically. If you switch away, return to that page to launch it when you're ready.
 - **Engine updates** install a verified Windows x64 LGPL build of libmpv in a separate folder. Restart Luma Player to use it. The previous engine stays available for fallback. A custom DLL beside the executable takes priority and remains under your control.
@@ -137,7 +143,7 @@ If the window won't open, run `Diagnose.cmd` in the installation folder. It chec
 | `Engines\` | Verified libmpv versions and their license files |
 | `startup.txt` and `last-error.txt` | Startup steps and any captured exception details |
 
-Clearing recent items leaves your files and library intact. Direct media URLs stay out of the history and library. Playback starts from the beginning if you stopped within the first five seconds, near the end, or in a file of unknown duration.
+Clearing recent items leaves your files and library intact. Direct media URLs stay out of the history and library index. When you add a URL to a saved playlist, the full address, including any access token in its query, is stored locally in `library.json`. Use the play queue for temporary links. Playback starts from the beginning if you stopped within the first five seconds, near the end, or in a file of unknown duration.
 
 To uninstall, open **Windows Settings → Apps → Installed apps**, find **Luma Player**, and choose **Uninstall**.
 
