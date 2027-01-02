@@ -63,6 +63,10 @@ try
         player.Count == 1 && engine.Count == 1, "restart restores both reminders without a request or an install action");
     var cache = Path.Combine(folder.FullName, "pending-updates.json");
     var remembered = File.ReadAllText(cache);
+    File.SetLastWriteTimeUtc(cache, DateTime.UtcNow.AddYears(-5));
+    for (int i = 0; i < 5; i++)
+        Check(NewCheck().PendingReminder() == both.Summary && player.Count == 1 && engine.Count == 1,
+            $"launch {i + 1} immediately restores even a five-year-old notice without network access");
     Check(!remembered.Contains("https:") && !remembered.Contains(digest[7..]) &&
         remembered.Contains("0.10.0") && remembered.Contains("0.43.0"), "a reminder holds versions only");
     var upgraded = new ReleaseCheck(new Version(0, 10, 0), folder.FullName, client);
@@ -80,9 +84,11 @@ try
     Check(!current.Skipped && !current.HasUpdate && current.Player.Status == Current && current.Engine.Status == Current &&
         player.Count == 3 && engine.Count == 3, "manual check still works inside the daily interval");
     var afterCurrent = await NewCheck().CheckAllAsync(true);
-    Check(afterCurrent.Skipped && afterCurrent.Reminder == "" && !File.Exists(cache) && player.Count == 3 && engine.Count == 3,
-        "a current result clears pending notices and respects the daily limit");
+    Check(afterCurrent.Skipped && afterCurrent.Reminder == both.Summary && player.Count == 3 && engine.Count == 3,
+        "an older feed response cannot acknowledge a newer release on the user's behalf");
 
+    // Start the single-component cases with a fresh notification history.
+    File.Delete(cache);
     player.Json = newPlayer;
     var playerOnly = await check.CheckAllAsync(false);
     Check(playerOnly.HasUpdate && playerOnly.Player.Status == Available && playerOnly.Engine.Status == Current,
@@ -157,7 +163,7 @@ try
         "rate-limited mpv response does not hide a valid installer");
     player.Status = engine.Status = HttpStatusCode.NotFound;
     var empty = await check.CheckAllAsync(false);
-    Check(!empty.HasUpdate && empty.Reminder == "" && empty.Player.Status == Unpublished && empty.Engine.Status == Unpublished,
+    Check(!empty.HasUpdate && empty.Player.Status == Unpublished && empty.Engine.Status == Unpublished,
         "repositories without releases");
 
     File.SetLastWriteTimeUtc(stamp, DateTime.UtcNow.AddDays(-2));

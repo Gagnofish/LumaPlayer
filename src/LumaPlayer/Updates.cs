@@ -17,7 +17,11 @@ internal sealed partial class PlayerWindow
     private async void StartUpdateCheck()
     {
         if (StartupLog.Diagnostic) return;
-        // Leave first paint and command-line playback alone.
+        // Restore an outstanding notice on every launch. Only the network
+        // check waits for startup and the daily reservation.
+        var reminder = await Task.Run(_updates.PendingReminder);
+        if (_closing) return;
+        if (reminder.Length > 0 && !_checking && _updateReport == null) ShowUpdateReminder(reminder);
         await Task.Delay(TimeSpan.FromSeconds(3));
         CheckUpdates(automatic: true);
     }
@@ -114,7 +118,10 @@ internal sealed partial class PlayerWindow
         {
             var report = await Task.Run(() => _updates.CheckAllAsync(automatic, _shutdownToken.Token));
             if (_closing) return;
-            if (!fromReminder) ShowUpdateReminder(report.Reminder);
+            // If the user just closed the startup reminder, don't open that
+            // same bar again when the delayed startup request completes.
+            if (!fromReminder && (!automatic || _updateBar?.Message != report.Reminder))
+                ShowUpdateReminder(report.Reminder);
             if (report.Skipped) return;
             _updateReport = report;
             _updateStatus = "";

@@ -4,9 +4,15 @@ $dir="$pwd/artifacts/next"
 $env:LUMAPLAYER_TEST_LANGUAGE='zh-CN'
 [void](New-Item -ItemType Directory -Path "$dir/test-profile" -Force)
 Set-Content "$dir/test-profile/updates.disabled" ""
-foreach ($mode in 'first','restart','updated'){
+foreach ($mode in 'first','offline','movie','restart','updated'){
   $env:LUMA_REMINDER=$mode
-  $app=Start-Process -FilePath "$dir/LumaPlayer.exe" -WorkingDirectory $dir -PassThru
+  if ($mode -eq 'offline') {
+    (Get-Item "$dir/test-profile/update-check").LastWriteTimeUtc=[DateTime]::UtcNow.AddDays(-400)
+    (Get-Item "$dir/test-profile/pending-updates.json").LastWriteTimeUtc=[DateTime]::UtcNow.AddDays(-400)
+  }
+  $params=@{FilePath="$dir/LumaPlayer.exe";WorkingDirectory=$dir;PassThru=$true}
+  if($mode -eq 'movie'){$params.ArgumentList="$dir\Luma-test.mkv"}
+  $app=Start-Process @params
   try{
       $done=$app.WaitForExit(18000)
       Get-Content "$env:LOCALAPPDATA/LumaPlayer/startup.txt" -Encoding UTF8
@@ -17,4 +23,4 @@ foreach ($mode in 'first','restart','updated'){
       $app.Dispose()
   }
 }
-if(Test-Path "$dir/samples.txt"){Get-Content "$dir/samples.txt"|Where-Object {$_ -like "STRIP details *"}}
+if(Test-Path "$dir/samples.txt"){Get-Content "$dir/samples.txt"|Where-Object {$_ -like "STRIP details *" -or $_ -like "STRIP film*"}}

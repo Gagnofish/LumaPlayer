@@ -78,7 +78,14 @@ public sealed partial class ReleaseCheck
     // always requires fresh, validated release metadata from this session.
     private sealed record Pending(Version? Player = null, Version? Engine = null);
 
-    private UpdateReport Report(ReleaseResult player, ReleaseResult engine)
+    private UpdateReport Report(ReleaseResult player, ReleaseResult engine) =>
+        new(Installed, _engine, player, engine) { Reminder = PendingReminder(player, engine) };
+
+    // A launch always consults local state, even if the next online check
+    // is days overdue. Only the installed versions age out these reminders.
+    public string PendingReminder() => PendingReminder(null, null);
+
+    private string PendingReminder(ReleaseResult? player, ReleaseResult? engine)
     {
         var path = Path.Combine(_folder, "pending-updates.json");
         var previous = new Pending();
@@ -89,15 +96,11 @@ public sealed partial class ReleaseCheck
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
 
-        static Version? Latest(ReleaseResult result, Version? prior, Version installed)
+        static Version? Latest(ReleaseResult? result, Version? prior, Version installed)
         {
-            var candidate = result.Status switch
-            {
-                ReleaseStatus.Available => result.Version,
-                ReleaseStatus.Skipped or ReleaseStatus.Failed => prior,
-                _ => null
-            };
-            return candidate is { Build: >= 0, Revision: -1 } && candidate > installed ? candidate : null;
+            if (prior is not { Build: >= 0, Revision: -1 } || prior <= installed) prior = null;
+            return result is { Status: ReleaseStatus.Available, Version: { } next } &&
+                next > installed && next > prior ? next : prior;
         }
 
         var pending = new Pending(Latest(player, previous.Player, Installed),
@@ -121,10 +124,7 @@ public sealed partial class ReleaseCheck
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
-        return new(Installed, _engine, player, engine)
-        {
-            Reminder = UpdateReport.Summarize(pending.Player, pending.Engine)
-        };
+        return UpdateReport.Summarize(pending.Player, pending.Engine);
     }
 
     internal static bool ParseVersion(string? tag, out Version version)

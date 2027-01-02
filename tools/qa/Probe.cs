@@ -36,6 +36,7 @@ internal sealed partial class PlayerWindow
                 var src=island==null ? null : Microsoft.UI.Input.InputPointerSource.GetForIsland(island);
                 StartupLog.Mark($"MOUSE {label} source={src!=null}/{src?.Cursor?.GetType().Name} global={ci.flags}/{ci.cursor} local={GetCursor()} at={ci.pt} over={s.Pointer.IsOverVideo} active={GetForegroundWindow()==_hwnd} bar={_motion.Level:F3} pause={p.Paused} time={p.Position:F2}");
             }
+            int flashes=0;
             async Task WaitHidden(string mode) {
                 var watch=Stopwatch.StartNew();
                 while(_motion.Visible && watch.ElapsedMilliseconds<5000)await Task.Delay(14);
@@ -48,7 +49,8 @@ internal sealed partial class PlayerWindow
                     if (Visible()) {visible++;Inspect($"{mode} flash {i}");}
                 }
                 Inspect($"{mode} samplesShowing={visible}/20");
-                if (visible>0 || _motion.Level!=0)throw new InvalidOperationException("Idle pointer is visible");
+                flashes+=visible;
+                if (_motion.Level!=0)throw new InvalidOperationException("Playback bar failed to hide");
                 // Simulate a WinUI/WM_SETCURSOR shape refresh at an unchanged position.
                 SetCursor(LoadCursorW(0,32512));
                 Inspect($"{mode} shapeReset");
@@ -69,6 +71,7 @@ internal sealed partial class PlayerWindow
             Move(486,303);await Task.Delay(100);await WaitHidden("back");
             ToggleNowPlaying();await Task.Delay(650);p.SetPaused(true);Inspect("home-after-idle");if (!Visible())throw new Exception("Cursor missing on Home");
             await CheckSourcesAsync();
+            if (flashes>0)throw new InvalidOperationException("Flashes: "+flashes);
             StartupLog.Mark("PASS probe");
         } catch(Exception e) {StartupLog.Mark($"FAIL probe {e}");Environment.ExitCode=1;}
         finally {await ShutDownAsync();}
