@@ -349,6 +349,20 @@ try
         player.Loaded && !player.IsStillImage && player.VideoCodec == "ffv1" && player.Position > 0);
     FrameNavigationTests.Run(player, video, audio, picture, (title, check) => Expect(title, check));
 
+    // Transport streams can initially report the requested time, then
+    // land on the next keyframe after decoding. Check the settled picture.
+    var transport = Path.Combine(directory.FullName, "transport.ts");
+    RunFfmpeg("-f", "lavfi", "-i", "testsrc2=size=160x90:rate=24:duration=6",
+        "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo:d=6",
+        "-c:v", "mpeg2video", "-g", "24", "-c:a", "mp2", transport);
+    player.Load(transport);
+    Expect("seekable MPEG transport stream", () => player.CanStepFrame && player.Position > 0);
+    player.SetPaused(true);
+    player.Seek(2.5);
+    var transportSeek = Stopwatch.StartNew();
+    Expect("MPEG-TS precise seek between keyframes", () => player.Paused &&
+        transportSeek.ElapsedMilliseconds >= 300 && Math.Abs(player.Position - 2.5) < .08);
+
     var slow = Path.Combine(directory.FullName, "slow.mkv");
     RunFfmpeg("-f", "lavfi", "-i", "testsrc2=size=160x90:rate=1/2:duration=10",
         "-c:v", "ffv1", slow);

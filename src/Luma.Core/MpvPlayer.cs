@@ -20,7 +20,7 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
     private ulong _generation;
     private bool _loadAccepted;
     private bool _started;
-    private bool _seekable, _leavingEnd, _pendingEnd;
+    private bool _seekable, _leavingEnd, _pendingEnd, _transportStream;
     private double? _seekTarget;
     private bool HasVideoFrames { get; set; }
     private double FrameDuration { get; set; }
@@ -152,7 +152,7 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
         _generation++;
         CancelTestFrame();
         _loadAccepted = _started = Loaded = Ended = false;
-        _seekable = _leavingEnd = _pendingEnd = HasVideoFrames = false;
+        _seekable = _leavingEnd = _pendingEnd = _transportStream = HasVideoFrames = false;
         FrameDuration = 0;
         _seekTarget = null;
         Position = Duration = SubtitleDelay = 0;
@@ -366,7 +366,7 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
                     break;
                 case EventId.FileLoaded when _started:
                     Loaded = true;
-                    Observe(_generation, "time-pos", "duration", "seekable", "width", "height", "container-fps",
+                    Observe(_generation, "time-pos", "duration", "seekable", "file-format", "width", "height", "container-fps",
                         "video-params/gamma", "audio-params/hr-channels", "audio-params/samplerate",
                         "hwdec-current", "sub-delay", "sub-pos", "osd-dimensions", "audio-delay",
                         "chapter-list", "chapter", "track-list", "eof-reached");
@@ -422,6 +422,14 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
             case "time-pos" when value.IsNumber: Position = TimelinePosition(value.Number); break;
             case "duration": Duration = value.Number; break;
             case "seekable": _seekable = value.Flag; break;
+            case "file-format":
+                bool transportStream = value.String.Split(',').Contains("mpegts");
+                if (_transportStream != transportStream)
+                {
+                    _transportStream = transportStream;
+                    if (HasVideoFrames) UpdateSeekPreroll();
+                }
+                break;
             case "container-fps": FrameDuration = value.Number > 0 ? 1 / value.Number : 0; break;
             case "width": Width = (int)value.Number; break;
             case "height": Height = (int)value.Number; break;
@@ -489,12 +497,16 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
                     codec, item["external"].Flag));
         }
         Tracks = tracks;
-        // Seek slightly before the indexed video timestamp to avoid
-        // decoding from the next GOP after a track switch. Audio-only
-        // demuxers such as ASF can expose this preroll as a timing offset.
-        if (hadVideoFrames != HasVideoFrames)
-            Send(Request.Control, "set", "hr-seek-demuxer-offset", HasVideoFrames ? "0.1" : "0");
+        if (hadVideoFrames != HasVideoFrames) UpdateSeekPreroll();
         PlaceSubtitles();
+    }
+
+    private void UpdateSeekPreroll()
+    {
+        // Seek slightly before the indexed timestamp to avoid decoding
+        // from the next GOP. MPEG-TS lacks a reliable keyframe index.
+        // Audio-only demuxers such as ASF can expose preroll as a timing offset.
+        Send(Request.Control, "set", "hr-seek-demuxer-offset", !HasVideoFrames ? "0" : _transportStream ? "1" : "0.1");
     }
 
     public void Dispose() => _ = DisposeAsync();
