@@ -1,5 +1,6 @@
 $ErrorActionPreference='Stop'
 foreach ($folder in "src/LumaPlayer","before/src/LumaPlayer"){
+    Copy-Item tools/qa/Strips.cs "$folder/Strips.cs"
     Copy-Item tools/qa/MotionProbe.cs "$folder/MotionProbe.cs"
     $f="$folder/PlayerWindow.cs"
     $code=(Get-Content -Raw $f).Replace("else StartUpdateCheck();","else await ProbeAsync();")

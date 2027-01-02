@@ -83,7 +83,11 @@ internal sealed partial class PlayerWindow
                 }
                 sub.Items[0].Loaded+=OnLoaded;
                 int prev=_flyoutEntrances;
-                clock.Start(); command.Expand();await Task.Delay(370);
+                if(tag.StartsWith("audio"))
+                    await CaptureMenu(tag,390,370,305,250,()=>{clock.Start(); command.Expand();});
+                else if(tag=="depth3")
+                    await CaptureMenu(tag,540,415,180,202,()=>{clock.Start(); command.Expand();});
+                else {clock.Start();command.Expand();await Task.Delay(370);}
                 OnLoaded(sub.Items[0],null!);sub.Items[0].Loaded-=OnLoaded;
                 StartupLog.Mark($"SUBMENU {tag} {_flyoutEntrances-prev} {string.Join(" / ",observations)}");
             }

@@ -50,8 +50,11 @@ internal sealed partial class PlayerWindow
         // readers. The track and speed pickers use a narrow accent rail in
         // place of the standard check column. A different theme can fall back
         // to the unmodified system template.
-        if (rail) choice.Loaded += (_, _) =>
+        // Size the rail before the popup measures the rows. Hiding the
+        // check column at Loaded makes a wide submenu jump by 28 DIP.
+        if (rail) choice.Loading += (_, _) =>
         {
+            choice.ApplyTemplate();
             if (choice.Icon != null || VisualTreeHelper.GetChildrenCount(choice) == 0 ||
                 VisualTreeHelper.GetChild(choice, 0) is not Grid root ||
                 root.Children.OfType<FontIcon>().FirstOrDefault(x => x.Name == "CheckGlyph") is not { } check)

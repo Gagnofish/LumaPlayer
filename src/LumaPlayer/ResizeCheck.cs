@@ -37,6 +37,28 @@ internal sealed partial class PlayerWindow
                 $"{AppWindow.ClientSize.Width} x {AppWindow.ClientSize.Height}, XAML " +
                 $"{_root.ActualWidth} x {_root.ActualHeight}, scale {scale}, pending {_videoLayoutPending}");
         }
+        async Task ResizePreview(SizeInt32 size)
+        {
+            // A timer tick must not be needed to catch up after layout. The
+            // sample is paused, so test the native child with polling stopped.
+            _timer.Stop();
+            try
+            {
+                await Resize(size);
+                bool visible = _layout?.Transport >= 680;
+                if (_surface == null || _surface.PreviewVisible != visible)
+                    throw new InvalidOperationException("Stale preview at compact width");
+                if (!visible) return;
+                var origin = new System.Drawing.Point();
+                var preview = new System.Drawing.Point();
+                if (!ClientToScreen(_hwnd, ref origin) || !ClientToScreen(_surface.Handle, ref preview))
+                    throw new InvalidOperationException("Missing preview window");
+                var tile = _nowTile.TransformToVisual(_root).TransformPoint(new());
+                Near(preview.X - origin.X, Pixels(tile.X), "Preview left");
+                Near(preview.Y - origin.Y, AppWindow.ClientSize.Height - Pixels(_root.ActualHeight - tile.Y), "Preview top");
+            }
+            finally { _timer.Start(); }
+        }
         int[] widths = [968, 950, 941, 939, 940, 927, 900, 831, 829, 739, 734, 678, 610, 540];
         foreach (bool playback in new[] { true, false })
         {
@@ -49,7 +71,9 @@ internal sealed partial class PlayerWindow
             foreach (var width in widths.Concat(widths.Reverse()))
             {
                 int height = Math.Clamp(width * 2 / 3, 380, 620);
-                await Resize(new(Pixels(width), Pixels(height)));
+                var size = new SizeInt32(Pixels(width), Pixels(height));
+                if (playback) await Resize(size);
+                else await ResizePreview(size);
                 double y = playback ? 16 : 23;
                 var arrow = (FrameworkElement)_back.Content;
                 Near(At(arrow).X, 24, "Back arrow X");
