@@ -103,6 +103,12 @@ internal sealed partial class PlayerWindow
                 throw new InvalidOperationException("Dialog dimmed the player behind " + id);
             if (overlay.ActualWidth > surface.ActualWidth + 1 || overlay.ActualHeight > surface.ActualHeight + 1)
                 throw new InvalidOperationException("Animated layer extends beyond the dialog for " + id);
+            void CheckDialogEdge()
+            {
+                if (surface.Shadow != null || surface.BorderBrush == null || surface.BorderThickness.Left <= 0)
+                    throw new InvalidOperationException("Expected a native dialog border without an outer shadow for " + id);
+            }
+            CheckDialogEdge();
             var center = surface.TransformToVisual(_root).TransformPoint(new(surface.ActualWidth / 2, surface.ActualHeight / 2));
             if (Math.Abs(center.X - _root.ActualWidth / 2) > 2 || Math.Abs(center.Y - _root.ActualHeight / 2) > 2 ||
                 surface.ActualWidth > _root.ActualWidth + 1 || surface.ActualHeight > _root.ActualHeight + 1)
@@ -133,8 +139,12 @@ internal sealed partial class PlayerWindow
                     AutomationProperties.GetName(b) == report.ActionLabel), "Update action");
                 Invoke(Descendants(body).OfType<Button>().Single(b => AutomationProperties.GetName(b) == report.ActionLabel));
                 await Wait(() => _confirmation == report && dialog.PrimaryButtonText == report.ActionLabel, "Confirm update");
+                _root.UpdateLayout();
+                CheckDialogEdge();
                 Invoke(close);
                 await Wait(() => _confirmation == null && Equals(dialog.Title, title), "Cancel update");
+                _root.UpdateLayout();
+                CheckDialogEdge();
                 if (!ReferenceEquals(_aboutDialog, dialog) || _updateDownload != null)
                     throw new InvalidOperationException("Update dialog changed after cancel");
                 _updateReport = null;

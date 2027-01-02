@@ -578,7 +578,25 @@ internal sealed partial class PlayerWindow
         dialog.Resources["ContentDialogSmokeFill"] = Clear;
         host.Place(dialog);
         _root.Children.Add(host);
-        try { return await dialog.ShowAsync(ContentDialogPlacement.InPlace); }
+        try
+        {
+            var result = dialog.ShowAsync(ContentDialogPlacement.InPlace);
+            // ShowAsync applies the template and puts a large ThemeShadow on
+            // its inner border. Remove it before the first frame. WinUI sets
+            // it again when the dialog resizes, including during update checks.
+            if (VisualTreeHelper.GetChildrenCount(dialog) == 0 ||
+                VisualTreeHelper.GetChild(dialog, 0) is not FrameworkElement template ||
+                template.FindName("BackgroundElement") is not Border surface)
+                return await result;
+
+            surface.Shadow = null;
+            var token = surface.RegisterPropertyChangedCallback(UIElement.ShadowProperty, static (sender, _) =>
+            {
+                if (sender is Border { Shadow: not null } panel) panel.Shadow = null;
+            });
+            try { return await result; }
+            finally { surface.UnregisterPropertyChangedCallback(UIElement.ShadowProperty, token); }
+        }
         finally { _root.Children.Remove(host); }
     }
 
