@@ -158,7 +158,13 @@ internal sealed partial class PlayerWindow : Window
     private async void Ready(object sender, RoutedEventArgs args)
     {
         _root.Loaded -= Ready;
-        _root.XamlRoot.Changed += (_, _) => QueueVideoLayout();
+        var scale = _root.XamlRoot.RasterizationScale;
+        _root.XamlRoot.Changed += (root, _) =>
+        {
+            if (scale == root.RasterizationScale) return;
+            scale = root.RasterizationScale;
+            QueueVideoLayout();
+        };
         TintChrome();
         UpdateLayout();
         _timer.Start();

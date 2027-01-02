@@ -21,14 +21,21 @@ internal sealed partial class PlayerWindow
         }
         async Task Resize(SizeInt32 size)
         {
-            AppWindow.ResizeClient(size);
+            // Use the observed frame insets. ResizeClient can add the standard
+            // non-client title even though this window extends into that area.
+            var window = AppWindow.Size;
+            var client = AppWindow.ClientSize;
+            AppWindow.Resize(new(size.Width + window.Width - client.Width,
+                size.Height + window.Height - client.Height));
             for (int i = 0; i < 50; i++)
             {
                 await Task.Delay(32);
                 if (Math.Abs(Pixels(_root.ActualWidth) - size.Width) <= 1 &&
                     Math.Abs(Pixels(_root.ActualHeight) - size.Height) <= 1 && !_videoLayoutPending) return;
             }
-            throw new TimeoutException($"Resize to {size.Width} x {size.Height}");
+            throw new TimeoutException($"Resize to {size.Width} x {size.Height}, client " +
+                $"{AppWindow.ClientSize.Width} x {AppWindow.ClientSize.Height}, XAML " +
+                $"{_root.ActualWidth} x {_root.ActualHeight}, scale {scale}, pending {_videoLayoutPending}");
         }
         int[] widths = [968, 950, 941, 939, 940, 927, 900, 831, 829, 739, 734, 678, 610, 540];
         foreach (bool playback in new[] { true, false })
