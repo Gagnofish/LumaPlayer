@@ -1,0 +1,32 @@
+name: Verify cursor and source selection on Windows
+on:
+  push:
+    branches: [test/add-source-0230]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: '10.0.x'
+      - name: Launch playback with a synthetic clip on the hosted Windows desktop
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') {throw 'Hosted only'}
+          ./tools/Get-Mpv.ps1
+          Copy-Item tools/qa/*.cs src/LumaPlayer/
+          $f='src/LumaPlayer/PlayerWindow.cs'
+          Set-Content $f ((Get-Content $f -Raw).Replace('else StartUpdateCheck();','else await ProbeAsync();'))
+          $f='src/Luma.Core/UiText.cs'
+          Set-Content $f ((Get-Content $f -Raw).Replace('if (StartupLog.Diagnostic && test is', 'if (test is'))
+          dotnet publish src/LumaPlayer -c Release -warnaserror -o artifacts/next
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./tools/qa/run.ps1 next
