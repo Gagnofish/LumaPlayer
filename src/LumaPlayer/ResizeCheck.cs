@@ -50,14 +50,14 @@ internal sealed partial class PlayerWindow
             {
                 int height = Math.Clamp(width * 2 / 3, 380, 620);
                 await Resize(new(Pixels(width), Pixels(height)));
-                double y = playback ? 14 : 23;
-                Near(At(_back).X, playback ? 22 : 24, "Back X");
-                Near(At(_brand).X, playback ? 65 : 68, "Icon X");
-                Near(At(_title, 0).X, playback ? 86 : 88, "Title X");
+                double y = playback ? 15 : 23;
+                Near(At(_back).X, 24, "Back X");
+                Near(At(_brand).X, 68, "Icon X");
+                Near(At(_title, 0).X, 88, "Title X");
                 foreach (FrameworkElement item in new FrameworkElement[] { _back, _brand, _title })
                     Near(At(item).Y, y, "Title row Y");
                 Near(At(_play).X, _root.ActualWidth / 2, "Play center");
-                Near(At(_play).Y, _root.ActualHeight - (playback ? 40 : 42), "Play bottom inset");
+                Near(At(_play).Y, _root.ActualHeight - 42, "Play bottom inset");
                 if (playback)
                 {
                     if (_pageBackground.Visibility != Collapsed)
@@ -66,7 +66,7 @@ internal sealed partial class PlayerWindow
                     Near(frame.Width, AppWindow.ClientSize.Width, "Video width");
                     Near(frame.Height, AppWindow.ClientSize.Height, "Video height");
                     Near(frame.Top, Pixels(30), "Video top");
-                    Near(frame.Bottom, AppWindow.ClientSize.Height - Pixels(113), "Video bottom");
+                    Near(frame.Bottom, AppWindow.ClientSize.Height - Pixels(117), "Video bottom");
                 }
                 else
                 {

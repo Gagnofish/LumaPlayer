@@ -34,13 +34,24 @@ internal sealed partial class PlayerWindow
             // The restored app window includes a thin non-XAML border on
             // Windows 11. A cleared region reveals the child client itself.
             int bottom = region == 0 ? initial.Height : box.Height;
+            if (surface.Composited)
+            {
+                if (region != 0) throw new InvalidOperationException("Composited video was clipped");
+                top = frame.Top;
+                bottom = frame.Bottom;
+            }
             double Edge(FrameworkElement row, double y = 0) =>
                 row.TransformToVisual(_root).TransformPoint(new(0, y)).Y * scale;
             double header = _notice.IsOpen ? Edge(_stage) : Edge(_titleBar, _titleBar.ActualHeight);
             double footer = Edge(_transport);
-            if (top != frame.Top || bottom != frame.Bottom || Math.Abs(top - header) > 1 ||
-                Math.Abs(bottom - footer) > 1 || Math.Abs(_titleBar.Opacity - _motion.Level) > .001 ||
-                Math.Abs(_transport.Opacity - _motion.Level) > .001 || _motion.CaptionLevel < _motion.Level)
+            // A compositor storyboard advances between XAML callbacks. Check
+            // its endpoints exactly and compare the two independent rows in flight.
+            bool inFlight = _slide != null && _motion.Running;
+            if (top != frame.Top || bottom != frame.Bottom || _motion.CaptionLevel < _motion.Level ||
+                (inFlight ? Math.Abs(_transport.Opacity - _titleBar.Opacity) > .03 :
+                    Math.Abs(top - header) > 1 || Math.Abs(bottom - footer) > 1 ||
+                    Math.Abs(_titleBar.Opacity - _motion.Level) > .001 ||
+                    Math.Abs(_transport.Opacity - _motion.Level) > .001))
                 throw new InvalidOperationException($"Clip {top}..{bottom}, rows {header:F1}..{footer:F1}, level {_motion.Level:F3}");
             samples++;
         }
@@ -69,16 +80,35 @@ internal sealed partial class PlayerWindow
             }
         }
 
+        // Measure UI callback spacing, not the video's decode rate. The
+        // compositor may present additional frames between these callbacks.
+        var gaps = new List<double>();
+        double last = 0;
+        void OnFrame(object? sender, object args)
+        {
+            var now = _chromeClock.Elapsed.TotalMilliseconds;
+            if (last > 0) gaps.Add(now - last);
+            last = now;
+        }
         // Pause only the normal playback poll, which would otherwise reveal
         // controls on a paused video. Keep the real composition callback live.
         _timer.Stop();
+        CompositionTarget.Rendering += OnFrame;
         try
         {
             Sample();
             AnimateChrome(false);
+            bool independent = _slide != null;
             long hide = await Observe(false);
+            last = 0;
             Notify("Motion check");
             long show = await Observe(true);
+            if (gaps.Count > 0)
+            {
+                gaps.Sort();
+                StartupLog.Mark($"Chrome pacing compositor={independent}, {gaps.Count} UI intervals, " +
+                    $"median={gaps[gaps.Count / 2]:F1}ms p95={gaps[(gaps.Count - 1) * 95 / 100]:F1}ms max={gaps[^1]:F1}ms");
+            }
             if (surface.Frame!.Value.Top <= _titleBar.ActualHeight * scale)
                 throw new InvalidOperationException("Video overlaps notification");
             _notice.IsOpen = false;
@@ -108,11 +138,12 @@ internal sealed partial class PlayerWindow
                 Sample();
             }
             if (_motion.Running || _motion.Level != 1) throw new InvalidOperationException("Reversal incomplete");
-            StartupLog.Mark($"PASS chrome motion {UiText.LanguageTag} animations={_accessibility.AnimationsEnabled} " +
+            StartupLog.Mark($"PASS chrome motion {UiText.LanguageTag} overlay={surface.Composited} animations={_accessibility.AnimationsEnabled} " +
                 $"hide={hide}ms show={show}ms, {samples} samples, viewport {initial.Width}x{initial.Height}");
         }
         finally
         {
+            CompositionTarget.Rendering -= OnFrame;
             _notice.IsOpen = false;
             RevealControls();
             _timer.Start();

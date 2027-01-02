@@ -18,7 +18,7 @@ internal sealed partial class PlayerWindow : Window
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(80) };
     private readonly InfoBar _notice = new() { Margin = new(12, 0, 12, 0) };
     private readonly PlaybackHistory _history = new();
-    private readonly Image _brand = new() { Height = 18, Width = 18, HorizontalAlignment = H.Center, VerticalAlignment = V.Center };
+    private readonly Viewbox _brand = TitleMark();
     private Button _back = null!;
     private readonly MediaLibrary _library = new();
     private readonly Windows.UI.ViewManagement.UISettings _accessibility = new();
@@ -99,10 +99,12 @@ internal sealed partial class PlayerWindow : Window
 
     private void SetupTitle()
     {
-        _back = ButtonOf(Icon("\uE72B", 12), "", Back, 40, 28);
+        _back = ButtonOf(TitleBackIcon(), "", Back, 40, 28);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_back, Pick("Back", "返回"));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAcceleratorKey(_back, "Alt+Left");
         _back.HorizontalAlignment = H.Center;
+        _back.HorizontalContentAlignment = H.Center;
+        _back.VerticalContentAlignment = V.Center;
         _back.IsEnabled = false;
         _titleBar.Place(_heading);
         _heading.Place(_back);
@@ -158,12 +160,17 @@ internal sealed partial class PlayerWindow : Window
         _titleBar.RequestedTheme = _transport.RequestedTheme = foreground;
         ArrangeTitle();
         // Let the system tint the surface and supply the inactive-window fallback.
-        _root.Background = _playingView ? Brush(0xFF000000) : SystemBackdrop != null ? Clear : Brush(dark ? 0xFF202020 : 0xFFF3F3F3);
+        bool overlay = _playingView && _surface?.Composited == true;
+        var videoBase = overlay ? Clear : Brush(0xFF000000);
+        _root.Background = _playingView ? videoBase :
+            SystemBackdrop != null ? Clear : Brush(dark ? 0xFF202020 : 0xFFF3F3F3);
+        _stage.Background = videoBase;
         var layer = Brush(dark ? 0x07FFFFFFu : 0x80FFFFFFu);
-        _titleBar.Background = _playingView ? Brush(0xFF141414) : Clear;
-        _transport.Background = _playingView ? Brush(0xFF141414) : layer;
+        var chrome = Brush(overlay ? 0xB31D1D1Du : 0xFF141414u);
+        _titleBar.Background = _playingView ? chrome : Clear;
+        _transport.Background = _playingView ? chrome : layer;
         _transport.BorderBrush = _playingView ? Clear : Brush(0x32000000);
-        _playCore.Background = _playingView ? Brush(0xFF222222) : dark ? Brush(0xFF303030) : Brush(0xFFFAFAFA);
+        _playCore.Background = _playingView ? Brush(0x0FFFFFFF) : dark ? Brush(0xFF303030) : Brush(0xFFFAFAFA);
         _pageBackground.Background = layer;
         if (_play != null) UpdateTransportInk();
         var bar = AppWindow.TitleBar;
@@ -220,7 +227,7 @@ internal sealed partial class PlayerWindow : Window
         try
         {
             var mark = await LoadAsset("Mark.png");
-            _brand.Source = _fallbackImage = mark;
+            _fallbackImage = mark;
             _audioImage.Source ??= mark;
             _heroImage.Source = await LoadAsset("Welcome.png");
         }
@@ -280,12 +287,19 @@ internal sealed partial class PlayerWindow : Window
                 bottom = Math.Min(bottom, frame.Height - upcoming);
             }
             player.SetSubtitleViewport(frame.Height, bottom);
-            _surface.Position(frame);
+            bool wasComposited = _surface.Composited;
+            _surface.Position(frame, _root, _titleBar.ActualHeight + _notice.ActualHeight, _transport.ActualHeight);
+            if (_surface.Composited != wasComposited) TintChrome();
             bool busy = _scrub.Active || _picking || _otherFlyouts > 0 || _flyouts.ContainsValue(true);
             _surface.Pointer.Update(busy ? null : _surface.Frame,
                 !busy && _motion.Level == 0 && !_motion.Visible && (_stillImage || !player.Paused && !player.Ended));
         }
-        else _surface.Hide();
+        else
+        {
+            bool wasComposited = _surface.Composited;
+            _surface.Hide();
+            if (wasComposited) TintChrome();
+        }
     }
 
     private void Notify(string text, bool problem = false)
@@ -412,7 +426,9 @@ internal sealed partial class PlayerWindow : Window
         _pictureFile = _stillImage = MediaLibrary.IsPicture(_files[index]);
         if (!advance) ShuffleRemaining();
         _loading = true;
-        _surface!.Hide();
+        bool leavingVideo = _surface!.Composited;
+        _surface.Hide();
+        if (leavingVideo) TintChrome();
         _notice.IsOpen = false;
         if (show && !_playingView) ShowVideo(true);
         else FitTransport();
@@ -517,6 +533,7 @@ internal sealed partial class PlayerWindow : Window
         if (!visible && _full) SetFullScreen(false);
         if (!visible && _mini) MiniMode();
         bool returning = _playingView && !visible;
+        if (visible && !_playingView) RememberBrowsePage();
         if (visible && _pageMotion != null) ResetPageMotion();
         _playingView = visible;
         _stage.Visibility = visible ? Visibility.Visible : Collapsed;
@@ -525,7 +542,7 @@ internal sealed partial class PlayerWindow : Window
         {
             _surface?.Hide();
             EnsureLibrary();
-            RenderPage(false);
+            RestoreBrowsePage();
             if (returning && _accessibility.AnimationsEnabled && _content.Content is FrameworkElement page)
             {
                 _pageMotion = Motion(entering: true, back: true);

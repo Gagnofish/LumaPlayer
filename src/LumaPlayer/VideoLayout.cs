@@ -6,8 +6,8 @@ internal readonly record struct VideoLayout(int X, int Width, int Height, int To
 {
     public bool Contains(int x, int y) => x >= X && x < X + Width && y >= Top && y < Bottom;
 
-    // Align both XAML translations and the HWND region to one physical pixel
-    // grid, including when a fractional DPI rounds up the original row height.
+    // Match pointer and subtitle bounds to the physical pixel grid. The
+    // fallback clip uses the same rounding, including at fractional DPI.
     internal static int CoveredPixels(double dip, double scale, double level) =>
         (int)Math.Round(Math.Round(dip * scale) * Math.Clamp(level, 0, 1));
 
@@ -38,6 +38,7 @@ internal sealed class ChromeMotion
     public double CaptionLevel { get; private set; } = 1;
     public bool Visible { get; private set; } = true;
     public bool Running => Level != (Visible ? 1 : 0);
+    public double DurationMs => (Visible ? ShowMs : HideMs) * (Visible ? 1 - _from : _from);
 
     public void Target(bool visible, long now, bool animate)
     {
@@ -65,8 +66,7 @@ internal sealed class ChromeMotion
         // Timing and easing fitted to the bottom seek track of Media Player
         // 11.2610.16 at 150% scaling. Keep the actual frame cadence independent.
         double distance = Visible ? 1 - _from : _from;
-        double duration = (Visible ? ShowMs : HideMs) * distance;
-        double t = Math.Clamp((now - _start) / duration, 0, 1);
+        double t = Math.Clamp((now - _start) / DurationMs, 0, 1);
         double remaining = Visible ? 1 - t : t;
         double cube = remaining * remaining * remaining;
         return Visible ? 1 - distance * cube : distance * (1 - cube);

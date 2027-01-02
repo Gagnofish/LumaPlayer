@@ -16,8 +16,8 @@ Check(home.Back * .75 == 36 && (home.Back + home.Brand / 2) * 1.5 == 102 &&
     "restored home back button, logo and title at 150%");
 Check(TitleCenter(maximized) * 1.5 == 27 && Math.Round((home.Height + 8) * 1.5) == 71 &&
     (maximized.Height + 8) * 1.5 == 63, "home search and title move together when maximized");
-Check(video == TitleLayout.Measure(true, true, 1.5) && TitleCenter(video) * 1.5 == 21 &&
-    video.Back + video.Brand == 86, "video keeps the compact title bar in both window states");
+Check(video == TitleLayout.Measure(true, true, 1.5) && TitleCenter(video) * 1.5 == 22.5 &&
+    video.Back + video.Brand == 88, "video keeps the compact title bar in both window states");
 
 foreach (double scale in new[] { 1, 1.25, 1.5, 1.75, 2, 2.5 })
 {
@@ -115,10 +115,12 @@ foreach (var scale in new[] { 1, 1.25, 1.5, 1.75, 2, 2.5 })
 
 var motion = new ChromeMotion();
 motion.Target(false, 0, true);
+Check(motion.DurationMs == ChromeMotion.HideMs, "compositor and subtitle clocks share the full hide duration");
 motion.Tick(ChromeMotion.HideMs / 2);
 Check(motion.Running && motion.Level is > .85 and < .90, "visible intermediate frame");
 motion.Target(true, 400, true);
 var start = motion.Level;
+Check(motion.DurationMs == ChromeMotion.ShowMs * (1 - start), "reveal duration scales with remaining distance");
 motion.Tick(401);
 Check(motion.Level > start && motion.Level - start < .02, "interrupt without jumping");
 for (int i = 402; i <= 400 + ChromeMotion.ShowMs; i++)
@@ -141,6 +143,7 @@ Check(ahead > 0 && ahead == motion.Level && motion.CaptionLevel > motion.Level,
     "subtitles anticipate the rising controls by one 24 fps frame");
 double rendered = motion.Level;
 motion.Target(false, 3042, true);
+Check(motion.DurationMs == ChromeMotion.HideMs * rendered, "interrupted reveal shortens the next hide");
 Check(motion.Level == rendered && motion.CaptionLevel == rendered,
     "reversing the reveal cancels lookahead without moving the bar");
 motion.Tick(3100);

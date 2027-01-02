@@ -57,10 +57,13 @@ public sealed class LumaVideoFrame {
     [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
     [DllImport("user32")] static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32")] static extern bool GetWindowRect(IntPtr hwnd, out Rect bounds);
+    [DllImport("user32")] static extern bool GetClientRect(IntPtr hwnd, out Rect bounds);
     [DllImport("user32")] static extern int GetWindowRgnBox(IntPtr hwnd, out Rect clip);
     [DllImport("user32")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
 
     public string Geometry;
+    public int Bottom;
+    public bool HasClip;
     public int Inset;
     public static LumaVideoFrame Read(IntPtr parent, uint processId) {
         if (parent == IntPtr.Zero) throw new InvalidOperationException("Missing test window.");
@@ -70,19 +73,22 @@ public sealed class LumaVideoFrame {
             owner != processId || !IsWindowVisible(host))
             throw new InvalidOperationException("No visible mpv host in the test window.");
 
-        // The HRGN is in physical pixels. Avoid PowerShell's DPI virtualization.
+        // UI Automation and the window region both use physical pixels.
         var previous = SetThreadDpiAwarenessContext(new IntPtr(-4));
         if (previous == IntPtr.Zero) throw new InvalidOperationException("Cannot read physical coordinates.");
         try {
-            Rect bounds, clip;
+            Rect bounds, clip, client;
             if (!GetWindowRect(host, out bounds)) throw new InvalidOperationException("Cannot read mpv bounds.");
             int width = bounds.Right - bounds.Left, height = bounds.Bottom - bounds.Top;
             int region = GetWindowRgnBox(host, out clip);
             if (width <= 0 || height <= 0 || region == 1)
                 throw new InvalidOperationException("Empty mpv host or clip.");
+            if (!GetClientRect(parent, out client) || Math.Abs(width - client.Right) > 1 ||
+                Math.Abs(height - client.Bottom) > 1)
+                throw new InvalidOperationException("The mpv host does not fill the player client.");
             return new LumaVideoFrame {
                 Geometry = String.Format("HWND {0} ({1},{2}) {3}x{4}", host, bounds.Left, bounds.Top, width, height),
-                // No window region means the entire host is visible.
+                Bottom = bounds.Bottom, HasClip = region != 0,
                 Inset = region == 0 ? 0 : height - clip.Bottom
             };
         } finally { SetThreadDpiAwarenessContext(previous); }
@@ -91,13 +97,24 @@ public sealed class LumaVideoFrame {
 '@
 }
 
-function Test-Chrome {
+function Test-Chrome($button) {
     $window = $player.MainWindowHandle
     $first = [LumaVideoFrame]::Read($window, $player.Id)
-    if ($first.Inset -le 0) { throw 'Cannot establish a visible transport clip before auto-hide.' }
+    $composited = !$first.HasClip
+    function Measure-TransportInset($frame) {
+        if (!$composited) { return $frame.Inset }
+        if ($frame.HasClip) { throw 'Unexpected mpv clip during composited playback.' }
+        # Follow the same WinUI button as it changes from Pause to Play.
+        # UIA can report an empty rectangle once the button leaves the window.
+        $rect = $button.Current.BoundingRectangle
+        if ($rect.IsEmpty -or $rect.Height -le 0) { return 0 }
+        return [Math]::Max(0, [int][Math]::Round($frame.Bottom - $rect.Top))
+    }
+    $initial = Measure-TransportInset $first
+    if ($initial -le 0) { throw 'Cannot establish a visible transport before auto-hide.' }
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $insets = [Collections.Generic.List[int]]::new()
-    $insets.Add($first.Inset)
+    $insets.Add($initial)
     $hiddenAt = $null
     do {
         Start-Sleep -Milliseconds 8
@@ -105,11 +122,12 @@ function Test-Chrome {
         if ($frame.Geometry -ne $first.Geometry) {
             throw "mpv host moved, resized or changed during auto-hide. $($first.Geometry) -> $($frame.Geometry)"
         }
-        if ($frame.Inset -lt 0 -or $frame.Inset -gt $insets[-1]) {
-            throw "Unexpected clip reversal or desktop input. Insets (px): $insets $($frame.Inset)"
+        $inset = Measure-TransportInset $frame
+        if ($inset -lt 0 -or $inset -gt $insets[-1]) {
+            throw "Unexpected transport reversal or desktop input. Insets (px): $insets $inset"
         }
-        if ($frame.Inset -ne $insets[-1]) { $insets.Add($frame.Inset) }
-        if ($frame.Inset -eq 0) {
+        if ($inset -ne $insets[-1]) { $insets.Add($inset) }
+        if ($inset -eq 0) {
             if ($null -eq $hiddenAt) { $hiddenAt = $clock.ElapsedMilliseconds }
             # Include delayed layout changes after the final animation tick.
             if ($clock.ElapsedMilliseconds - $hiddenAt -ge 400) { break }
@@ -118,26 +136,30 @@ function Test-Chrome {
             throw "Auto-hide did not settle. Keep the player active and pointer off the controls. Insets (px): $insets"
         }
     } while ($true)
-    Write-Host "PASS $CheckChrome stable $($first.Geometry), bottom clip (px): $insets"
+    Write-Host "PASS $CheckChrome stable $($first.Geometry), transport insets (px): $insets"
     if (!$animationsEnabled) { Write-Warning 'SKIP animation check. Windows animations are disabled.' }
+    elseif ($composited -and $insets.Count -lt 3) { Write-Warning 'UIA exposed only the auto-hide endpoints.' }
     elseif ($insets.Count -lt 3) { throw 'No intermediate clip observed between visible and hidden controls.' }
-    else { Write-Host "PASS $CheckChrome auto-hide, $($insets.Count - 2) intermediate clip positions" }
-    $pause = Find-Transport Pause 5
-    $pause.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    else { Write-Host "PASS $CheckChrome auto-hide, $($insets.Count - 2) intermediate positions" }
+    $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
     $clock.Restart()
     $last = 0
     $stages = 0
     do {
         Start-Sleep -Milliseconds 8
         $frame = [LumaVideoFrame]::Read($window, $player.Id)
-        if ($frame.Geometry -ne $first.Geometry -or $frame.Inset -lt $last -or $frame.Inset -gt $first.Inset) {
-            throw 'mpv bounds or clip changed unexpectedly during reveal'
+        $inset = Measure-TransportInset $frame
+        if ($frame.Geometry -ne $first.Geometry -or $inset -lt $last -or $inset -gt $initial) {
+            throw 'mpv bounds or transport position changed unexpectedly during reveal'
         }
-        if ($frame.Inset -gt $last) { $stages++ }
-        $last = $frame.Inset
+        if ($inset -gt $last) { $stages++ }
+        $last = $inset
         if ($clock.ElapsedMilliseconds -gt 3000) { throw 'Controls did not reappear on pause' }
-    } while ($last -lt $first.Inset)
-    if ($animationsEnabled -and $stages -lt 2) { throw 'No intermediate reveal frames' }
+    } while ($last -lt $initial)
+    if ($animationsEnabled -and $stages -lt 2) {
+        if (!$composited) { throw 'No intermediate reveal frames' }
+        Write-Warning 'UIA exposed only the reveal endpoints.'
+    }
     Write-Host "PASS $CheckChrome stable reveal on pause, $stages positions"
     $play = Find-Transport Play 5
     $play.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
@@ -162,9 +184,9 @@ try {
         $play = Find-Transport Play 5
     }
     $play.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-    $null = Find-Transport Pause 5
+    $pause = Find-Transport Pause 5
     Write-Host 'PASS mpv sample playback, pause and resume'
-    if ($CheckChrome) { Test-Chrome }
+    if ($CheckChrome) { Test-Chrome $pause }
     $null = Find-Transport Replay 35
     Write-Host 'PASS end-of-file icon and command'
     if (!$player.CloseMainWindow() -or !$player.WaitForExit(10000) -or $player.ExitCode -ne 0) {

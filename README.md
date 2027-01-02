@@ -49,12 +49,14 @@ See the [full list of registered file extensions](src/Luma.Core/MediaFormats.jso
 - **Music library** and **Video library** index your Windows Music and Videos folders in the background. Add or remove folders in **Settings**. Browse music by song, album, artist, or genre. Windows provides the available tags and cover art.
 - **Play queue** shows the current session and gives you access to recently played files. Use **Playlists** to save a selection for later. Right-click a library item and choose **Select** to work with multiple files. Press `Esc` to leave selection mode.
 - If a file in a multi-item queue fails to open, the queue stays intact. Choose another item or retry the file.
-- **Back** lets you browse while playback continues. Click the current title in the bottom bar to return to the player. During video playback, leave the pointer over the picture for about three seconds to hide the controls. Move it or pause to bring them back.
+- Click the **Now playing** thumbnail or title at the bottom left to switch between playback and the page you were browsing. Playback continues and the page keeps its scroll position. Smaller windows show the title alone.
+- Leave the pointer over the picture for about three seconds to hide the controls. Move it or pause to bring them back.
+- Open **Settings → About** to view keyboard shortcuts or check for updates in a dialog. Close it to return to the same place in Settings.
 - To play one file from File Explorer, choose **Open with → Choose another app**, locate `LumaPlayer.exe`, and select **Just once**. This opens playback directly and defers library indexing until you browse.
 
 ### Find a frame or repeat a section
 
-Right-click the playback area and open **Playback options → Seek and repeat**. These controls appear for seekable media with a known duration. Dragging the timeline on a local video previews nearby keyframes silently. Release the slider to seek to the chosen time. A paused video stays paused.
+Right-click the playback area and open **Playback options → Seek and repeat**. While browsing the library, open **Playback options** from the **…** menu on the playback bar. These controls appear for seekable media with a known duration. Dragging the timeline on a local video previews nearby keyframes silently. Release the slider to seek to the chosen time. A paused video stays paused.
 
 | Action | Shortcut | What to expect |
 | --- | --- | --- |
@@ -66,14 +68,14 @@ When a section is marked, the repeat button shows **A** or **A–B**. Click it t
 
 ### Audio, subtitles, and chapters
 
-Right-click a video and open **Playback options**. You can also press `A` for audio or `S` for subtitles. Press `V` to hide captions temporarily and press it again to restore the same track, timing, and height.
+Select **Languages and captions** beside the volume button. In a narrow window, choose **… → Languages and captions**. This menu combines subtitle tracks, external files, styles, audio tracks, output devices, and timing controls.
 
 | Task | How it works |
 | --- | --- |
-| Fix audio sync | Adjust audio in 0.05-second steps. Press **+** if the sound comes too early or **−** if it comes too late. |
-| Fix subtitle timing | Adjust subtitles in 0.1-second steps. Positive values delay the text. |
-| Keep subtitles visible | Bottom captions move above the playback bar as it appears. Raise them another 0–30% if needed. Burned-in text and explicitly positioned ASS effects cannot move independently of the picture. |
-| Jump to a chapter | **Chapters** appears when the file has chapters. Each entry shows its start time. Choosing a chapter while paused keeps playback paused. |
+| Fix audio sync | Choose **Audio sync**. Click **+** if the sound comes too early or **−** if it comes too late. Each click adjusts the sound by 0.05 seconds. |
+| Fix subtitle timing | Choose **Subtitle sync and position**. Click **+** to delay the text or **−** to show it earlier, in 0.1-second steps. |
+| Keep subtitles visible | Bottom captions move above the playback bar as it appears. In **Subtitle sync and position**, drag **Raise subtitles** to lift them another 0–30%. Burned-in text and explicitly positioned ASS effects cannot move independently of the picture. |
+| Jump to a chapter | Right-click the playback area and select **Playback options → Chapters**. This option appears for files with chapters. Choosing a chapter while paused keeps playback paused. |
 
 Audio delay, subtitle delay, and extra subtitle height reset when you open another file. The **…** menu also offers playback speed, the equalizer, and video settings. Hardware decoding is automatic, with software fallback. HDR output depends on your graphics driver, Windows settings, and display.
 
@@ -81,8 +83,8 @@ Audio delay, subtitle delay, and extra subtitle height reset when you open anoth
 
 Open `Luma-test.mkv` in the installation folder. Turn the volume down before playing the 24-second test clip.
 
-- Press `A` to switch between stereo FLAC and AC-3 5.1. The stereo track alternates left and right every two seconds. The surround track tests the front, center, low-frequency, and surround channels. Stereo devices may mix these channels together.
-- Press `S` to switch between English and Chinese channel labels or turn subtitles off.
+- Under **Languages and captions → Audio**, switch between stereo FLAC and AC-3 5.1. The stereo track alternates left and right every two seconds. The surround track tests the front, center, low-frequency, and surround channels. Stereo devices may mix these channels together.
+- Under **Captions** in the same menu, switch between English and Chinese channel labels or turn subtitles off.
 - Use **Playback options → Chapters** to jump between six four-second sections. The second half repeats the first set of channel tests.
 
 <details>
@@ -92,6 +94,7 @@ Open `Luma-test.mkv` in the installation folder. Turn the volume down before pla
 | --- | --- |
 | Open files, a folder, or a media URL | `Ctrl+O`, `Ctrl+Shift+O`, `Ctrl+U` |
 | Play, pause, or replay | `Space` or `Ctrl+P` |
+| Switch between Now playing and the previous page | `Ctrl+N` |
 | Seek 10 seconds backward or forward | `←` or `→` |
 | Go to a specific time | `G` |
 | Previous or next video frame | `,` or `.` |
@@ -100,10 +103,8 @@ Open `Luma-test.mkv` in the installation folder. Turn the volume down before pla
 | Previous or next item | `Ctrl+B` or `Ctrl+F` |
 | Adjust volume | `↑` or `↓` |
 | Mute or unmute | `M` or `Ctrl+0` |
-| Audio tracks, output devices, and sync | `A` |
-| Subtitle tracks, external files, sync, and height | `S` |
+| Languages and captions | `Ctrl+L`, `S`, or `A` |
 | Hide or restore subtitles | `V` |
-| Languages and subtitles | `Ctrl+L` |
 | Shuffle or cycle repeat modes | `Ctrl+H` or `Ctrl+T` |
 | Set speed to 0.25×, 0.5×, 1×, 1.5×, or 2× | Hold `Ctrl+Shift` and press `G`, `H`, `J`, `K`, or `L` |
 | Rotate, zoom to fill, or adjust video | `Ctrl+Shift+R`, `Ctrl+Shift+Z`, `Ctrl+Shift+V` |

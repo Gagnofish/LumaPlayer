@@ -4,8 +4,10 @@ namespace LumaPlayer;
 
 internal sealed partial class PlayerWindow
 {
-    // Keep the system-like overflow short. Only the video context menu and
-    // track shortcuts expose the additional libmpv controls.
+    private MenuFlyoutItem TimingCommand(MpvPlayer player, bool audio, bool withIcon = true) =>
+        Menu(MpvPlayer.Timing.TitleFor(audio), player.ForCurrentFile(() => SyncTiming(audio)),
+            withIcon ? (audio ? "\uE917" : "\uED1F") : null);
+
     private static MenuFlyoutSubItem OutputDevices(MpvPlayer player, bool withIcon = true)
     {
         var devices = Submenu(Pick("Audio output device", "音频输出设备"), withIcon ? "\uE767" : null);
@@ -24,8 +26,8 @@ internal sealed partial class PlayerWindow
     {
         var options = Submenu(Pick("Playback options", "播放选项"), "\uEF58");
         options.Items.Add(OutputDevices(player));
-        if (player.CanAdjustAudio) options.Items.Add(Menu(Pick("Audio sync", "音画同步"), () => SyncTiming(true), "\uE917"));
-        options.Items.Add(Menu(Pick("Subtitle sync", "字幕同步"), () => SyncTiming(false), "\uED1F"));
+        if (player.CanAdjustAudio) options.Items.Add(TimingCommand(player, audio: true));
+        options.Items.Add(TimingCommand(player, audio: false));
         if (player.CanSeek) options.Items.Add(SeekMenu(player));
         if (player.Chapters.Count > 0)
         {
@@ -47,27 +49,6 @@ internal sealed partial class PlayerWindow
         if (video) options.Items.Add(Menu(Pick("Zoom", "画面缩放"), VideoZoom, "\uE71E"));
         options.Items.Add(Menu(Pick("Media info", "媒体信息"), () => ShowMediaInfo(file, details: true), "\uE946"));
         return options;
-    }
-
-    private void ShowTracks(bool audio)
-    {
-        if (_stillImage || _player is not { Loaded: true } player || _closing) return;
-        RevealControls();
-        var menu = new MenuFlyout { Placement = FlyoutPlacementMode.Top };
-        if (audio)
-        {
-            TrackItems(menu.Items, player, audio: true);
-            menu.Items.Add(new MenuFlyoutSeparator());
-            menu.Items.Add(CaptionRow(OutputDevices(player, withIcon: false)));
-            if (player.CanAdjustAudio) menu.Items.Add(CaptionRow(Menu(Pick("Audio sync", "音画同步"), () => SyncTiming(true))));
-        }
-        else
-        {
-            SubtitleItems(menu.Items, player);
-            menu.Items.Add(CaptionRow(Menu(Pick("Subtitle sync", "字幕同步"), () => SyncTiming(false))));
-        }
-        TrackPopup(menu);
-        menu.ShowAt(_caption.Visibility == Collapsed ? _more : _caption);
     }
 
     private StackPanel AdjustmentBody() => new()

@@ -11,15 +11,23 @@ internal sealed partial class PlayerWindow
     {
         if (_picking || _modal || _playingView || _closing || _aboutDialog != null) return;
         _picking = _modal = true;
+        var body = new StackPanel { Spacing = updates ? 8 : 2, Padding = new(0, 0, 14, 0) };
+        var list = new ScrollViewer
+        {
+            Content = body, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, IsTabStop = true
+        };
+        void Fit(object sender, SizeChangedEventArgs? args) =>
+            list.MaxHeight = Math.Clamp(_root.ActualHeight - 218, 100, 510);
         try
         {
-            // WinUI scrolls just the content when space is tight, keeping the
-            // dialog buttons reachable without changing the Settings viewport.
-            var body = new StackPanel { Spacing = updates ? 8 : 2 };
+            // Keep the title and footer fixed, even when resizing the player.
+            Fit(_root, null);
+            _root.SizeChanged += Fit;
             var dialog = _aboutDialog = new ContentDialog
             {
                 XamlRoot = _root.XamlRoot, RequestedTheme = _root.RequestedTheme, Language = UiText.LanguageTag,
-                Title = updates ? UpdatesTitle : ShortcutsTitle, Content = body,
+                Title = updates ? UpdatesTitle : ShortcutsTitle, Content = list,
                 CloseButtonText = Pick("Close", "关闭")
             };
             dialog.Resources["ContentDialogMinWidth"] = 440d;
@@ -50,6 +58,7 @@ internal sealed partial class PlayerWindow
         }
         finally
         {
+            _root.SizeChanged -= Fit;
             _aboutDialog = null;
             _updateOptions = null;
             _confirmation = null;
@@ -86,6 +95,7 @@ internal sealed partial class PlayerWindow
         Shortcut(Pick("Adjust volume", "调节音量"), "↑  /  ↓");
         Shortcut(Pick("Mute", "静音"), "M");
         Group(Pick("Navigation", "导航"));
+        Shortcut(NowPlayingTitle, "Ctrl + N");
         Shortcut(Pick("Home", "主页"), "Ctrl + Shift + F");
         Shortcut(Pick("Music library", "音乐库"), "Ctrl + R");
         Shortcut(Pick("Video library", "视频库"), "Ctrl + D");
@@ -93,14 +103,12 @@ internal sealed partial class PlayerWindow
         Shortcut(Pick("Playlists", "播放列表"), "Ctrl + Y");
         Shortcut(Pick("Settings", "设置"), "Ctrl + G");
         Group(Pick("Audio and video", "音频和视频"));
-        Shortcut(Pick("Languages and captions", "语言和字幕"), "Ctrl + L");
+        Shortcut(Pick("Languages and captions", "语言和字幕"), "Ctrl + L  /  S  /  A");
         Shortcut(Pick("Equalizer", "均衡器"), "Ctrl + Shift + E");
         Shortcut(Pick("Video enhancements", "视频增强功能"), "Ctrl + Shift + V");
         Shortcut(Pick("Rotate video", "旋转视频"), "Ctrl + Shift + R");
         Shortcut(Pick("Zoom to fill", "缩放填充"), "Ctrl + Shift + Z");
         Shortcut(Pick("Mini player", "最小播放器"), "Ctrl + M");
-        Shortcut(Pick("Audio tracks and output device", "音轨和输出设备"), "A");
-        Shortcut(Pick("Subtitles and subtitle sync", "字幕和字幕同步"), "S");
         Shortcut(Pick("Show or hide subtitles", "显示或隐藏字幕"), "V");
         Shortcut(Pick("Toggle full screen", "切换全屏"), "F11 / F");
         Shortcut(Pick("Close dialog or exit full screen", "关闭对话框或退出全屏"), "Esc");

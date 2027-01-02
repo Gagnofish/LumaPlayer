@@ -76,7 +76,7 @@ internal sealed partial class PlayerWindow
                 throw new InvalidOperationException("Off-center or clipped dialog " + id);
             if (id == "AboutShortcuts")
             {
-                var list = Descendants(surface).OfType<ScrollViewer>().Single(s => s.Name == "ContentScrollViewer");
+                var list = (ScrollViewer)body;
                 await Wait(() => list.ScrollableHeight > 0, "Shortcut list viewport");
                 list.ChangeView(null, list.ScrollableHeight, null, true);
                 await Wait(() => list.VerticalOffset > 0 && Math.Abs(list.VerticalOffset - list.ScrollableHeight) < 2,

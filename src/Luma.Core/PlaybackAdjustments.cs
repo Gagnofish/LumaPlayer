@@ -53,7 +53,9 @@ public sealed partial class MpvPlayer
         private readonly ulong _file = player._generation;
         private double _delay = audio ? player.AudioDelay : player.SubtitleDelay;
         private bool Current => !player.IsDisposed && player.Loaded && player._generation == _file;
-        public string Title => audio ? Pick("Audio sync", "音画同步") : Pick("Subtitle sync", "字幕同步");
+        public static string TitleFor(bool audioTrack) => audioTrack
+            ? Pick("Audio sync", "音画同步") : Pick("Subtitle sync and position", "字幕同步与位置");
+        public string Title => TitleFor(audio);
         public string Hint => audio ? Pick("Positive values delay the audio.", "正值表示声音延后播放。") : Pick("Positive values delay the subtitles.", "正值表示字幕延后显示。");
         public string Step => audio ? Pick("0.05 s", "0.05 秒") : Pick("0.1 s", "0.1 秒");
         public string Readout => audio ? Pick($"{_delay:+0.00;-0.00;0.00} s", $"{_delay:+0.00;-0.00;0.00} 秒") : Pick($"{_delay:+0.0;-0.0;0.0} s", $"{_delay:+0.0;-0.0;0.0} 秒");

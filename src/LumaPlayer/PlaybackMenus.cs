@@ -161,7 +161,10 @@ internal sealed partial class PlayerWindow
             items.Add(Command(title, CycleRepeat, _repeatIcon.Glyph, "Ctrl+T"));
         }
 
-        // Keep mpv-specific controls out of the normal video overflow.
+        // Browsing hides the stage and its right-click menu. Keep seek,
+        // chapters and other playback controls available from the toolbar.
+        if (!context && !_playingView && !_stillImage)
+            items.Add(PlaybackOptions(_player, video, file));
         if (context)
         {
             items.Add(new MenuFlyoutSeparator());
@@ -220,8 +223,10 @@ internal sealed partial class PlayerWindow
                 () => { if (audio) p.SetAudioTrack(t.Id); else p.SetSubtitleTrack(t.Id); }, TrackDisplay.Details(t));
     }
 
-    private void SubtitleItems(IList<MenuFlyoutItemBase> items, MpvPlayer p)
+    // The toolbar, compact overflow, and keyboard all use the same menu.
+    private void CaptionCommands(IList<MenuFlyoutItemBase> items)
     {
+        if (_player is not { } p) return;
         TrackItems(items, p, audio: false);
         var pick = CaptionRow(Menu(Pick("Choose subtitle file", "选择字幕文件"), p.ForCurrentFile(() => PickFiles(true))));
         AutomationProperties.SetName(pick, Pick("Captions: Choose subtitle file", "字幕: 选择字幕文件"));
@@ -240,13 +245,11 @@ internal sealed partial class PlayerWindow
         settings.Margin = new(0, 3.5, 0, 0);
         styles.Items.Add(settings);
         items.Add(styles);
-    }
+        items.Add(CaptionRow(TimingCommand(p, audio: false, withIcon: false)));
 
-    private void CaptionCommands(IList<MenuFlyoutItemBase> items)
-    {
-        if (_player is not { } p) return;
-        SubtitleItems(items, p);
         TrackItems(items, p, audio: true);
+        items.Add(CaptionRow(OutputDevices(p, withIcon: false)));
+        if (p.CanAdjustAudio) items.Add(CaptionRow(TimingCommand(p, audio: true, withIcon: false)));
     }
 
     private async void SubtitleSettings()
@@ -261,7 +264,7 @@ internal sealed partial class PlayerWindow
 
     private void ShowCaptions()
     {
-        if (_stillImage) return;
+        if (_stillImage || _closing || _player is not { Loaded: true }) return;
         RevealControls();
         _caption.Flyout.ShowAt(_caption.Visibility == Collapsed ? _more : _caption);
     }

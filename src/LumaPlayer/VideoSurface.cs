@@ -10,6 +10,10 @@ internal sealed class VideoSurface : IDisposable
     private const uint Child = 0x40000000, ClipChildren = 0x02000000, ClipSiblings = 0x04000000, Disabled = 0x08000000;
     private const uint Show = 0x0040, NoActivate = 0x0010, NoZOrder = 0x0004;
     private VideoLayout? _last;
+    private VideoOverlay? _overlay;
+    private bool _overlayUnavailable;
+    private (double Scale, double Top, double Bottom) _bands;
+    internal bool Composited => _overlay != null;
     internal VideoPointer Pointer { get; }
     internal VideoLayout? Frame => _last;
     public nint Handle { get; private set; }
@@ -30,17 +34,39 @@ internal sealed class VideoSurface : IDisposable
             origin.Y, root.ActualHeight - origin.Y - target.ActualHeight, target.XamlRoot.RasterizationScale, visible, notice);
     }
 
-    public void Position(VideoLayout frame)
+    public void Position(VideoLayout frame, FrameworkElement root, double top, double bottom)
     {
         if (Handle == 0) return;
         if (frame.Width < 1 || frame.Bottom <= frame.Top) { Hide(); return; }
-        if (_last == frame) return;
-
-        // Clip only the outer STATIC, never resize mpv's D3D swap chain for
-        // chrome. Windows takes ownership of the region on success.
         bool resize = _last is not { } old || old.X != frame.X || old.Width != frame.Width || old.Height != frame.Height;
+        var bands = (root.XamlRoot.RasterizationScale, top, bottom);
+        if (!resize && _bands == bands && (_overlay != null || _last == frame))
+        {
+            // Keep hit testing and subtitle bounds current without sending
+            // any HWND resize or region messages during the animation.
+            _last = frame;
+            return;
+        }
+        _bands = bands;
+        if (!_overlayUnavailable)
+        {
+            try
+            {
+                _overlay ??= new VideoOverlay(Handle, root);
+                _overlay.Arrange(frame, _bands.Scale, top, bottom);
+            }
+            catch (Exception error)
+            {
+                _overlayUnavailable = true;
+                ReleaseOverlay();
+                StartupLog.Mark($"Using clipped video controls ({error.HResult:X8})");
+            }
+        }
+
+        // Keep an opaque, clipped fallback for unavailable composition sites.
+        // Windows takes ownership of the region on success.
         bool clipped = frame.Top != 0 || frame.Bottom != frame.Height;
-        if (clipped || _last is not { } prior || prior.Top != 0 || prior.Bottom != prior.Height)
+        if (_overlay == null && (clipped || _last is not { } prior || prior.Top != 0 || prior.Bottom != prior.Height))
         {
             nint region = clipped ? CreateRectRgn(0, frame.Top, frame.Width, frame.Bottom) : 0;
             // SetWindowPos will repaint the resized surface. Redrawing the old
@@ -70,16 +96,26 @@ internal sealed class VideoSurface : IDisposable
     [DllImport("user32")]
     private static extern int SetWindowRgn(nint window, nint region, bool redraw);
 
+    private void ReleaseOverlay()
+    {
+        var overlay = _overlay;
+        _overlay = null;
+        try { overlay?.Dispose(); }
+        catch (COMException) { /* The site's HWND may already have closed. */ }
+    }
+
     public void Hide()
     {
         Pointer.Update(null, idle: false);
         if (_last is not null) ShowWindow(Handle, 0);
+        ReleaseOverlay();
         _last = null;
     }
 
     public void Dispose()
     {
         Pointer.Dispose();
+        ReleaseOverlay();
         if (Handle != 0) DestroyWindow(Handle);
         Handle = 0;
     }

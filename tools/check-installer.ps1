@@ -128,7 +128,7 @@ try {
                 Get-Content -LiteralPath $log -Tail 40
                 throw "Failed playback navigation ($language)"
             }
-            Select-String -LiteralPath $log -Pattern 'PASS (chrome motion|page motion|resize|About dialogs)' |
+            Select-String -LiteralPath $log -Pattern 'Chrome pacing|PASS (chrome motion|page motion|resize|About dialogs|Now playing)' |
                 ForEach-Object { Write-Host $_.Line }
             Write-Host "PASS playback navigation ($language)"
         } finally {

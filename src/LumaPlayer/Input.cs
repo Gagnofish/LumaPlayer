@@ -100,6 +100,7 @@ internal sealed partial class PlayerWindow
             }
         });
         AddKey(VirtualKey.F, () => Navigate(Location.Home), ctrl: true, shift: true);
+        AddKey(VirtualKey.N, ToggleNowPlaying, ctrl: true);
         AddKey(VirtualKey.R, () => Navigate(Location.Music), ctrl: true);
         AddKey(VirtualKey.D, () => Navigate(Location.Videos), ctrl: true);
         AddKey(VirtualKey.Q, () => Navigate(Location.Queue), ctrl: true);
@@ -128,13 +129,13 @@ internal sealed partial class PlayerWindow
         AddKey(VirtualKey.F, ToggleFullScreen, inPlayback: true);
         AddKey(VirtualKey.M, Mute, inPlayback: true);
         AddKey(VirtualKey.Number0, Mute, ctrl: true);
-        AddKey(VirtualKey.S, () => ShowTracks(audio: false), inPlayback: true);
+        AddKey(VirtualKey.S, ShowCaptions, inPlayback: true);
         AddKey(VirtualKey.V, () =>
         {
             if (_stillImage || _player is not { Loaded: true } player) return;
-            if (!player.ToggleSubtitles()) ShowTracks(audio: false);
+            if (!player.ToggleSubtitles()) ShowCaptions();
         }, inPlayback: true);
-        AddKey(VirtualKey.A, () => ShowTracks(audio: true), inPlayback: true);
+        AddKey(VirtualKey.A, ShowCaptions, inPlayback: true);
         AddKey(VirtualKey.G, ShowTimeEntry, inPlayback: true);
         AddKey(VirtualKey.L, CycleSegment, inPlayback: true);
         // Win32 VK_OEM_COMMA and VK_OEM_PERIOD have no VirtualKey names.

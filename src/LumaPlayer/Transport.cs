@@ -18,7 +18,6 @@ internal sealed partial class PlayerWindow
     private readonly Grid _timeline = Columns(60, 0, 60);
     private readonly TextBlock _position = Text("0:00:00", 12);
     private readonly TextBlock _duration = Text("", 12);
-    private readonly TextBlock _nowPlaying = Text("", 18, true);
     private readonly TextBlock _pictureIndex = Text("", 14, true);
     private readonly Slider _seek = new() { StepFrequency = .1 };
     private readonly FrameworkElement _playIcon = TransportIcon(FluentPaths.Play, "\uF5B0", 18, 19.5);
@@ -33,7 +32,7 @@ internal sealed partial class PlayerWindow
     {
         Width = 42, Height = 42, CornerRadius = new(21), IsHitTestVisible = false, Background = Clear
     };
-    private readonly Border _ring = new() { Width = 50, Height = 50, CornerRadius = new(25) };
+    private readonly Border _ring = new() { Width = 50, Height = 50, CornerRadius = new(25), BorderThickness = new(4) };
     private readonly LinearGradientBrush _gradient = new()
     {
         StartPoint = new(.16, .29), EndPoint = new(.84, .71),
@@ -109,8 +108,7 @@ internal sealed partial class PlayerWindow
 
     private void UpdatePlayFeedback()
     {
-        // The opaque ring covers the Button's hover surface. Put the same
-        // subtle feedback inside it without scaling the ring or its hit area.
+        // Keep feedback inside the ring without changing its hit area.
         bool dark = _playingView || _root.ActualTheme == ElementTheme.Dark;
         if (_accessibility.AnimationsEnabled)
             _playFeedback.BackgroundTransition ??= new BrushTransition { Duration = TimeSpan.FromMilliseconds(83) };
@@ -145,10 +143,7 @@ internal sealed partial class PlayerWindow
 
         var actions = _transport.Place(Columns(0, -1, 0), row: 1);
         actions.Margin = new(14, 0, 4, 0);
-        _nowButton = ButtonOf(_nowPlaying, Pick("Now playing", "正在播放"), () => ShowVideo(true), double.NaN, 44);
-        _nowButton.HorizontalContentAlignment = _nowButton.HorizontalAlignment = H.Left;
-        _nowButton.Margin = new(0, 0, 16, 0);
-        actions.Place(_nowButton);
+        _nowButton = actions.Place(NowPlayingButton());
 
         _shuffleIcon.Foreground = Accent;
         _shuffle = ButtonOf(_shuffleOff, Pick("Shuffle", "随机播放"), Shuffle);
@@ -255,10 +250,10 @@ internal sealed partial class PlayerWindow
         _timeline.Margin = active ? new(14, 0, 14, 0) : new(16, 0, 16, 0);
         _timeline.Visibility = _play.Visibility = VisibleIf(!_stillImage);
         _transport.RowDefinitions[0].Height = new GridLength(_stillImage ? 0 : 32);
-        _transport.Height = (_mini ? 90 : _playingView ? 113 : 117) - (_stillImage ? 32 : 0);
+        _transport.Height = (_mini ? 90 : 117) - (_stillImage ? 32 : 0);
         _pictureIndex.Visibility = VisibleIf(_stillImage);
         if (_stillImage) _pictureIndex.Text = $"{_index + 1} / {_files.Length}";
-        _nowButton.Visibility = VisibleIf(active && (width >= 680 || _stillImage) && !_mini);
+        FitNowPlaying(width);
         _shuffle.Visibility = _repeat.Visibility = VisibleIf(!_stillImage && width >= 620);
         _previous.Visibility = _next.Visibility = VisibleIf(_stillImage || width >= 390);
         _backTen.Visibility = _forwardThirty.Visibility = VisibleIf(!_stillImage && active && _playingView && width >= 740);
@@ -289,7 +284,7 @@ internal sealed partial class PlayerWindow
         _seek.Value = 0;
         ResetSeek();
         _position.Text = Clock(0);
-        _ring.Background = Brush(0x31AAAAAA);
+        _ring.BorderBrush = Brush(0x31AAAAAA);
         _seek.IsEnabled = _next.IsEnabled = _previous.IsEnabled = _nowButton.IsEnabled = false;
         _updating = false;
         FitTransport();
@@ -313,7 +308,7 @@ internal sealed partial class PlayerWindow
                 return;
             }
             _play.IsEnabled = p.Loaded;
-            if (p.Loaded && _ring.Background != _gradient) _ring.Background = _gradient;
+            if (p.Loaded && _ring.BorderBrush != _gradient) _ring.BorderBrush = _gradient;
             _seek.IsEnabled = _backTen.IsEnabled = _forwardThirty.IsEnabled = p.CanSeek;
             // Consume the newest drag position only when mpv can take it.
             // Otherwise a stationary thumb could stay on a stale preview.
@@ -534,6 +529,7 @@ internal sealed partial class PlayerWindow
     private readonly System.Diagnostics.Stopwatch _chromeClock = System.Diagnostics.Stopwatch.StartNew();
     private readonly TranslateTransform _footerSlide = new(), _headerSlide = new();
     private bool _renderingChrome;
+    private Storyboard? _slide;
 
     private void RevealControls()
     {
@@ -556,12 +552,57 @@ internal sealed partial class PlayerWindow
     {
         // Keep both rows measured. An opacity or transform change must never
         // result in a second layout pass that changes the video aspect ratio.
-        _motion.Target(visible, _chromeClock.ElapsedMilliseconds, _playingView && _accessibility.AnimationsEnabled);
+        var now = _chromeClock.ElapsedMilliseconds;
+        _motion.Tick(now);
+        _motion.Target(visible, now, _playingView && _accessibility.AnimationsEnabled);
+        StopSlide();
         UpdateSnapRegion();
         _transport.IsHitTestVisible = _titleBar.IsHitTestVisible = visible;
         if (!_motion.Running) { DrawChrome(); return; }
+        BeginSlide();
         if (visible) MoveVideo();
         StartChromeRendering();
+    }
+
+    // Translation and opacity can run on the compositor independently of
+    // XAML layout, mpv polling and subtitle updates. Both rows use the same
+    // timeline, including when movement reverses during auto-hide.
+    private void BeginSlide()
+    {
+        var slide = new Storyboard();
+        var duration = TimeSpan.FromMilliseconds(_motion.DurationMs);
+        double level = _motion.Level, end = _motion.Visible ? 1 : 0;
+        void Animate(DependencyObject target, string property, double from, double to)
+        {
+            var animation = new DoubleAnimation
+            {
+                From = from, To = to, Duration = duration,
+                EasingFunction = new CubicEase { EasingMode = _motion.Visible ? EasingMode.EaseOut : EasingMode.EaseIn }
+            };
+            Storyboard.SetTarget(animation, target);
+            Storyboard.SetTargetProperty(animation, property);
+            slide.Children.Add(animation);
+        }
+        Animate(_titleBar, "Opacity", level, end);
+        Animate(_transport, "Opacity", level, end);
+        Animate(_headerSlide, "Y", _titleBar.ActualHeight * (level - 1), _titleBar.ActualHeight * (end - 1));
+        Animate(_footerSlide, "Y", _transport.ActualHeight * (1 - level), _transport.ActualHeight * (1 - end));
+        try
+        {
+            slide.Begin();
+            _slide = slide;
+        }
+        catch (Exception e) when (e is COMException or UnauthorizedAccessException)
+        {
+            // DrawChrome also handles Windows sessions without independent animations.
+            StartupLog.Mark($"Chrome animation fallback {e.HResult:X8}");
+        }
+    }
+
+    private void StopSlide()
+    {
+        _slide?.Stop();
+        _slide = null;
     }
 
     private void StartChromeRendering()
@@ -582,6 +623,7 @@ internal sealed partial class PlayerWindow
 
     private void StopChromeAnimation()
     {
+        StopSlide();
         if (!_renderingChrome) return;
         CompositionTarget.Rendering -= RenderChrome;
         _renderingChrome = false;
@@ -601,10 +643,13 @@ internal sealed partial class PlayerWindow
             }
             catch (Exception) { _captionHidden = false; }
         }
-        var scale = _root.XamlRoot?.RasterizationScale ?? 1;
-        _footerSlide.Y = VideoLayout.Slide(_transport.ActualHeight, scale, level);
-        _headerSlide.Y = -VideoLayout.Slide(_titleBar.ActualHeight, scale, level);
-        _titleBar.Opacity = _transport.Opacity = level;
+        if (_slide == null || !_motion.Running)
+        {
+            var scale = _root.XamlRoot?.RasterizationScale ?? 1;
+            _footerSlide.Y = VideoLayout.Slide(_transport.ActualHeight, scale, level);
+            _headerSlide.Y = -VideoLayout.Slide(_titleBar.ActualHeight, scale, level);
+            _titleBar.Opacity = _transport.Opacity = level;
+        }
         MoveVideo();
     }
 

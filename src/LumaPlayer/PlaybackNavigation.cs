@@ -126,8 +126,8 @@ internal sealed partial class PlayerWindow
         if (!segment.A.HasValue)
         {
             if (segment.MarkStart())
-                Notify(Pick($"Start set at {PlaybackTime.Format(segment.A!.Value)}. Press L to set the end.",
-                    $"起点 A 已设为 {PlaybackTime.Format(segment.A!.Value)}，按 L 设置终点 B。"));
+                Notify(Pick($"Start set at {PlaybackTime.Format(segment.A!.Value)}. Select “{EndSegmentTitle}” where the loop should end.",
+                    $"起点 A 已设为 {PlaybackTime.Format(segment.A!.Value)}，播放到想循环的片段末尾时选择“{EndSegmentTitle}”。"));
             else Notify(Pick("Choose a start at least half a second before the end.", "起点距结尾至少需要 0.5 秒。"));
         }
         else if (!segment.CanMarkEnd)
@@ -135,7 +135,7 @@ internal sealed partial class PlayerWindow
         else if (segment.MarkEnd())
         {
             ResetSeek();
-            Notify(Pick("Repeating A–B. Press L to stop repeating.", "正在循环播放 A–B 片段，按 L 取消。"));
+            Notify(Pick("Repeating A–B. Select A–B to stop repeating.", "正在循环播放，点击 A–B 取消。"));
         }
         RevealControls();
     }
