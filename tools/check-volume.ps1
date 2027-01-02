@@ -98,7 +98,7 @@ try {
     $value = Find-PlayerControl 'VolumeValue'
     $range = $slider.GetCurrentPattern([Windows.Automation.RangeValuePattern]::Pattern)
     $muteLabels = 'Mute', '静音'
-    Confirm-Volume 100 $muteLabels
+    Confirm-Volume 80 $muteLabels
     $range.SetValue(30)
     Confirm-Volume 30 $muteLabels
     Invoke-PlayerButton $mute

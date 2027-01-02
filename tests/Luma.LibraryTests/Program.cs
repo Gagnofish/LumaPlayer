@@ -93,6 +93,50 @@ try
     Check(legacy.Music.Count == 2 && legacy.AddedAt(song) == DateTimeOffset.MinValue &&
           legacy.AddedAt(loose) >= started, "legacy entries sort below newly imported files");
 
+    const string url = "https://example.invalid/media/Clip?token=Aa";
+    const string different = "https://example.invalid/media/Clip?token=aa";
+    var mixed = await MediaLibrary.ResolveSelectionAsync([loose, root, sub, song, url, url, different]);
+    Check(mixed.Length == 5 && mixed.ToHashSet().SetEquals([loose, song, movie, url, different]),
+          "files, recursive folders and case-sensitive URLs share one deduplicated import");
+    var art = Path.Combine(temp.FullName, "cover.jpg");
+    File.WriteAllText(art, "");
+    Check((await MediaLibrary.ResolveSelectionAsync([art], pictures: true)).SequenceEqual([art]),
+          "queue can include individually selected pictures");
+    foreach (string invalid in new[] { "https://user:pass@example.invalid/clip", "file:///video.mp4", missing, text, art })
+    {
+        bool rejected = false;
+        try { await MediaLibrary.ResolveSelectionAsync([song, invalid]); }
+        catch (InvalidDataException) { rejected = true; }
+        Check(rejected, "invalid mixed input cannot silently submit only part of the selection");
+    }
+    using (var canceled = new CancellationTokenSource())
+    {
+        canceled.Cancel();
+        bool stopped = false;
+        try { await MediaLibrary.ResolveSelectionAsync([root], token: canceled.Token); }
+        catch (OperationCanceledException) { stopped = true; }
+        Check(stopped, "cancel folder import");
+    }
+    var listFile = Path.Combine(temp.FullName, "lists.json");
+    File.WriteAllText(listFile, System.Text.Json.JsonSerializer.Serialize(new { Playlists = new { Original = new[] { song } } }));
+    var lists = new MediaLibrary(listFile);
+    lists.AddToPlaylist("Original", mixed);
+    var timestamp = lists.PlaylistAddedAt("original", movie);
+    Check(timestamp >= started && lists.PlaylistAddedAt("Original", song) == default &&
+          lists.PlaylistAddedAt("Original", url) == timestamp, "legacy playlist dates and new batch dates");
+    lists.AddToPlaylist("ORIGINAL", [url, movie, "file:///video.mp4", "https://user:pass@example.invalid/clip"]);
+    Check(lists.RenamePlaylist("Original", "Saved"), "rename mixed playlist");
+    lists = new MediaLibrary(listFile);
+    Check(lists.Playlists["Saved"].Count == mixed.Length && lists.Playlists["Saved"].ToHashSet().SetEquals(mixed) &&
+          lists.PlaylistAddedAt("Saved", url) == timestamp && !lists.Folders.Any() && !lists.Videos.Any() && !lists.Music.Any(),
+          "explicit playlist URLs and dates survive restart independently of library sources");
+    lists.RemoveFromPlaylist("Saved", url);
+    Check(lists.Playlists["Saved"].Contains(different) && !lists.Playlists["Saved"].Contains(url) &&
+          lists.PlaylistAddedAt("Saved", url) == default && lists.PlaylistAddedAt("Saved", different) == timestamp,
+          "removal respects case in a signed URL");
+    lists.DeletePlaylist("Saved");
+    Check(!File.ReadAllText(listFile).Contains("example.invalid"), "deleting the list also removes stored link dates");
+
     var library = new MediaLibrary(storage);
     Check(library.Theme == "Dark" && library.Music.Count == 0 && library.Videos.Count == 0 &&
           library.Folders.Count == 0 && library.Playlists.Count == 0, "new profile");

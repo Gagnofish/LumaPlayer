@@ -319,7 +319,10 @@ internal sealed partial class PlayerWindow : Window
             _pageBackground.Margin = new(layout.Expanded ? _navigation.OpenPaneLength : _navigation.CompactPaneLength, 0, 0, 0);
         }
         if (!resizing || layout.Transport != previous?.Transport) FitTransport();
-        QueueVideoLayout();
+        if (_playingView) QueueVideoLayout();
+        // The tile stays 128 x 72 when its row moves. Position the live
+        // child in this layout pass, including when the tile collapses.
+        else if (resizing && _viewSwitch == null) MoveVideo();
     }
 
     private bool _videoLayoutPending;
@@ -482,7 +485,7 @@ internal sealed partial class PlayerWindow : Window
 
     private async void Accept(IEnumerable<string> paths, string? first = null) => await OpenFilesAsync(paths, first);
 
-    private static string[] AvailableFiles(string[] paths) => paths.Distinct(StringComparer.OrdinalIgnoreCase)
+    private static string[] AvailableFiles(string[] paths) => paths.Distinct(MediaLibrary.MediaPaths)
         .Where(f => MpvPlayer.IsWebMedia(f) || File.Exists(f)).ToArray();
 
     private async Task OpenFilesAsync(IEnumerable<string> paths, string? first)
@@ -501,7 +504,7 @@ internal sealed partial class PlayerWindow : Window
         }
         // A slow drive may respond after the user opened a different file.
         if (_closing || _installing || startup && target != _player?.FileGeneration) return;
-        if (first != null && !files.Contains(first, StringComparer.OrdinalIgnoreCase))
+        if (first != null && !files.Contains(first, MediaLibrary.MediaPaths))
         {
             Notify(Pick("File not found. Check the file path or drive connection.", "找不到该文件。请检查路径或磁盘连接。"), true);
             return;
@@ -523,6 +526,15 @@ internal sealed partial class PlayerWindow : Window
         if (!await PrepareEngine(startup ? _launchEngine : null)) return;
         SavePosition();
         _index = -1;
+        if (!ReferenceEquals(paths, _files))
+        {
+            _queueAdded.Clear();
+            var added = DateTimeOffset.UtcNow;
+            foreach (var path in media) _queueAdded[path] = added;
+            // Keep an explicit Play all order (for example a Z–A playlist).
+            _queueOrder = 0;
+            if (media.Length > 1 && !media.SequenceEqual(SortQueue(media))) _queueOrder = CustomOrder;
+        }
         _files = media;
         StartAt(Math.Max(0, Array.IndexOf(media, first)), show: !startup || _playingView, subtitles: subs);
     }
@@ -740,7 +752,12 @@ internal sealed partial class PlayerWindow : Window
         _loading = false;
         _pictureFile = _stillImage = false;
         _additionalSubs = [];
-        if (!keepQueue) _files = [];
+        if (!keepQueue)
+        {
+            _files = [];
+            _queueAdded.Clear();
+            _queueOrder = 0;
+        }
         ShuffleRemaining();
         _player?.Stop();
         ReleaseSystemControls();

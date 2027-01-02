@@ -164,6 +164,14 @@ internal sealed partial class PlayerWindow
                     expand.Expand();
                     await Task.Delay(280);
                     items = parent.Items;
+                    for (DependencyObject? node = items[0]; node != null; node = VisualTreeHelper.GetParent(node))
+                    {
+                        if (node is not MenuFlyoutPresenter panel) continue;
+                        Require(VisualTreeHelper.GetChild(panel, 0) is not Border { Transitions.Count: > 0 } &&
+                            panel.Parent is not Microsoft.UI.Xaml.Controls.Primitives.Popup { ChildTransitions.Count: > 0 },
+                            "Duplicate submenu transition " + name);
+                        break;
+                    }
                     if (name == captionsTitle)
                         Require(Entries(items).SequenceEqual(captionEntries), "Compact caption menu differs");
                 }
@@ -257,18 +265,18 @@ internal sealed partial class PlayerWindow
         Stable();
         await Inspect(DynamicMenu(menu => FileCommands(menu, CurrentFile!, () => { })), _more, Pick("Add to", "添加到"));
         _caption.Visibility = Collapsed;
-        try { await Inspect((MenuFlyout)_more.Flyout, _more, captionsTitle, captionSettings); }
+        try
+        {
+            await Inspect((MenuFlyout)_more.Flyout, _more, captionsTitle, captionSettings);
+            await Inspect((MenuFlyout)_more.Flyout, _more, captionsTitle, audioSettings);
+        }
         finally { FitTransport(); }
         StartupLog.Mark("PASS shared caption menu, button, shortcuts and compact overflow");
 
-        foreach (bool queue in new[] { false, true })
-        {
-            var open = OpenCommands(queue);
-            open.ShouldConstrainToRootBounds = false;
-            await Inspect(open, _more);
-            if (queue) Labels(open.Items, Pick("Add files to play queue", "添加文件到播放队列"), Pick("Add folder to play queue", "添加文件夹到播放队列"), Pick("Add media from URL to play queue", "从 URL 将媒体添加到播放队列"));
-            else Labels(open.Items, Pick("Open file", "打开文件"), Pick("Open folder", "打开文件夹"), Pick("Open URL", "打开 URL"));
-        }
+        var open = OpenCommands();
+        open.ShouldConstrainToRootBounds = false;
+        await Inspect(open, _more);
+        Labels(open.Items, Pick("Open file", "打开文件"), Pick("Open folder", "打开文件夹"), Pick("Open URL", "打开 URL"));
         var dialog = EqualizerDialog();
         _modal = true;
         _surface?.Hide();

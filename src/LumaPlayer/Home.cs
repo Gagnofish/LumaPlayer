@@ -72,11 +72,10 @@ internal sealed partial class PlayerWindow
         _destinations[Location.Queue].Icon = QueueIcon();
         _navigation.Content = _body;
         _body.Place(_content);
-        _body.SizeChanged += (_, e) =>
-        {
-            // Clip the translated page, keeping the title and transport stationary.
-            _body.Clip = new RectangleGeometry { Rect = new(0, 0, e.NewSize.Width, e.NewSize.Height) };
-        };
+        // Reuse the page clip during a live resize.
+        var clip = new RectangleGeometry();
+        _body.Clip = clip;
+        _body.SizeChanged += (_, e) => clip.Rect = new(new(), e.NewSize);
         _navigation.ItemInvoked += (_, args) =>
         {
             if (args.InvokedItemContainer is NavigationViewItem { Tag: string playlist })
@@ -103,7 +102,7 @@ internal sealed partial class PlayerWindow
         {
             Content = Row(8, Icon("\uE838", 12), Text(Pick("Open file", "打开文件"))), HorizontalAlignment = H.Left,
             Background = Accent, Foreground = Ink, MinWidth = 134, MinHeight = 30, Padding = new(9, 3, 9, 4),
-            Flyout = OpenCommands(queue: false)
+            Flyout = OpenCommands()
         };
         foreach (var state in new[] { "", "PointerOver", "Pressed" })
         {

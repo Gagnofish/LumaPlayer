@@ -11,42 +11,87 @@ internal sealed partial class PlayerWindow
     private int _musicOrder, _videoOrder, _thumbnailGeneration;
     private readonly SemaphoreSlim _thumbnailSlots = new(3);
     private readonly HashSet<Grid> _videoTiles = [];
-    private int SortOrder => _page == Location.Music ? _musicOrder : _videoOrder;
+    private const int CustomOrder = 4;
+    private int _queueOrder;
+    private readonly Dictionary<string, DateTimeOffset> _queueAdded = new(MediaLibrary.MediaPaths);
+    private readonly Dictionary<string, int> _playlistOrders = new(StringComparer.OrdinalIgnoreCase);
+    private int SortOrder => _page switch
+    {
+        Location.Music => _musicOrder,
+        Location.Videos => _videoOrder,
+        Location.Queue => _queueOrder,
+        Location.Playlist => _playlistOrders.GetValueOrDefault(_detail!),
+        _ => 0
+    };
+
+    private void ChangeSort(int order)
+    {
+        if (order == SortOrder) return;
+        switch (_page)
+        {
+            case Location.Music: _musicOrder = order; break;
+            case Location.Videos: _videoOrder = order; break;
+            case Location.Playlist: _playlistOrders[_detail!] = order; break;
+            case Location.Queue:
+                _queueOrder = order;
+                ReorderQueue(SortQueue(_files));
+                FitTransport();
+                break;
+            default: return;
+        }
+        _librarySelection.Clear();
+        _pageStart = 0;
+        RenderPage(false);
+    }
 
     private FrameworkElement SortSelector()
     {
-        var scope = _page;
+        var scope = (_page, _detail);
         string[] orders = ["A - Z", "Z - A", Pick("Date added", "添加日期"), Pick("Folder", "文件夹")];
-        var value = Text(orders[SortOrder], 13);
+        var value = Text(SortOrder == CustomOrder ? Pick("Custom", "自定义") : orders[SortOrder], 13);
         value.Foreground = Accent;
         var sort = SubtleButton(Row(8, Text(Pick("Sort by", "排序依据"), 13), value, Icon("\uE70D", 10)),
             Pick($"Sort by {value.Text}", $"排序依据 {value.Text}"), () => { }, double.NaN, 32);
         sort.Padding = new(8, 0, 8, 0);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(sort, "MediaSort");
         sort.Flyout = DynamicMenu(menu =>
         {
             foreach (var (index, title) in orders.Index())
                 menu.Items.Add(Option(title, SortOrder == index, () =>
                 {
-                    if (_page != scope || index == SortOrder) return;
-                    if (scope == Location.Music) _musicOrder = index;
-                    else _videoOrder = index;
-                    _librarySelection.Clear();
-                    _pageStart = 0;
-                    RenderPage(false);
+                    if ((_page, _detail) == scope) ChangeSort(index);
                 }));
         });
         return sort;
     }
 
-    private string[] SortFiles(IEnumerable<string> paths)
+    private static string? MediaFolder(string path) =>
+        MpvPlayer.IsWebMedia(path) ? new Uri(path).Host : Path.GetDirectoryName(path);
+
+    private DateTimeOffset DateAdded(string path) => _page switch
+    {
+        Location.Playlist => _library.PlaylistAddedAt(_detail!, path),
+        Location.Queue => _queueAdded.GetValueOrDefault(path),
+        _ => _library.AddedAt(path)
+    };
+
+    private string[] SortedPlaylist(string name) => SortFiles(_library.Playlists.GetValueOrDefault(name) ?? [],
+        _playlistOrders.GetValueOrDefault(name), path => _library.PlaylistAddedAt(name, path));
+
+    private string[] SortQueue(string[] paths) => _queueOrder == CustomOrder ? paths :
+        SortFiles(paths, _queueOrder, path => _queueAdded.GetValueOrDefault(path));
+
+    private string[] SortFiles(IEnumerable<string> paths) => SortFiles(paths, SortOrder, _library.AddedAt);
+
+    private string[] SortFiles(IEnumerable<string> paths, int order, Func<string, DateTimeOffset> added)
     {
         string TitleOf(string path) => _songs.GetValueOrDefault(path)?.Title ?? FileLabel(path);
         var comparer = StringComparer.CurrentCultureIgnoreCase;
-        var sorted = SortOrder switch
+        var sorted = order switch
         {
             1 => paths.OrderByDescending(TitleOf, comparer),
-            2 => paths.OrderByDescending(_library.AddedAt).ThenBy(TitleOf, comparer),
-            3 => paths.OrderBy(Path.GetDirectoryName, comparer).ThenBy(TitleOf, comparer),
+            2 => paths.OrderByDescending(added).ThenBy(TitleOf, comparer),
+            3 => paths.OrderBy(MediaFolder, comparer).ThenBy(TitleOf, comparer),
             _ => paths.OrderBy(TitleOf, comparer)
         };
         return sorted.ThenBy(path => path, StringComparer.OrdinalIgnoreCase).ToArray();

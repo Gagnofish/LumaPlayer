@@ -11,7 +11,7 @@ internal sealed partial class PlayerWindow
     private static readonly string[] SubtitleTypes = [".srt", ".ass", ".ssa", ".vtt", ".sub", ".sup", ".idx", ".smi", ".lrc"];
     private static bool IsSubtitle(string path) => !MpvPlayer.IsWebMedia(path) && SubtitleTypes.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
 
-    private async void PickFiles(bool subtitles = false, bool append = false, bool forceQueue = false)
+    private async void PickFiles(bool subtitles = false, bool append = false)
     {
         if (_picking || _closing) return;
         _picking = true;
@@ -29,7 +29,7 @@ internal sealed partial class PlayerWindow
             else picker.FileTypeFilter.Add("*");
             var files = await ShowPickerAsync(() => picker.PickMultipleFilesAsync().AsTask());
             if (files == null || files.Count == 0 || _closing || subtitles && target?.Current != true) return;
-            if (append) Append(files.Select(f => f.Path), playlist: !forceQueue && _page == Location.Playlist);
+            if (append) Append(files.Select(f => f.Path));
             else Accept(files.Select(f => f.Path));
         }
         catch (Exception e) { Notify(Pick($"Couldn't select a file. {e.Message}", $"无法选择文件。{e.Message}"), true); }
@@ -85,7 +85,7 @@ internal sealed partial class PlayerWindow
         AddKey(VirtualKey.O, () => PickFiles(), ctrl: true);
         AddKey(VirtualKey.O, () => PickFolder(play: true), ctrl: true, shift: true);
         AddKey(VirtualKey.U, () => OpenUrl(false), ctrl: true);
-        AddKey(VirtualKey.I, () => PickFiles(append: true, forceQueue: true), ctrl: true, shift: true);
+        AddKey(VirtualKey.I, () => PickFiles(append: true), ctrl: true, shift: true);
         AddKey(VirtualKey.D, () => PickFolder(append: true), ctrl: true, shift: true);
         AddKey(VirtualKey.U, () => OpenUrl(true), ctrl: true, shift: true);
         AddKey(VirtualKey.Escape, () =>

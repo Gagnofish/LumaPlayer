@@ -38,7 +38,8 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
     public bool CanSeek => Loaded && !IsDisposed && !IsStillImage && _seekable && Duration > 0 && double.IsFinite(Duration);
     internal bool CanPreviewSeek => CanStepFrame && !Ended && !_frameSeekPending && !FrameStepsPending;
     internal bool ExactSeekPending => _seekTarget.HasValue;
-    public double Volume { get; private set; } = 100;
+    internal const int DefaultVolume = 80;
+    public double Volume { get; private set; } = DefaultVolume;
     public double Speed { get; private set; } = 1;
     public double SubtitleDelay { get; private set; }
     public int Width { get; private set; }
@@ -79,6 +80,7 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
             Option("load-scripts", "no");
             Option("osc", "no");
             Option("osd-level", "0");
+            Option("volume", Number(DefaultVolume));
             Option("input-default-bindings", "no");
             Option("input-vo-keyboard", "no");
             Option("input-cursor", "no");

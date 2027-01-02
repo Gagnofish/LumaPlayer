@@ -11,7 +11,7 @@ internal sealed class VideoSurface : IDisposable
     private const uint Child = 0x40000000, ClipChildren = 0x02000000, ClipSiblings = 0x04000000, Disabled = 0x08000000;
     private const uint Layered = 0x00080000, Transparent = 0x00000020, NoActivateStyle = 0x08000000;
     private const uint LayerAlpha = 2;
-    private const uint Show = 0x0040, NoActivate = 0x0010, NoZOrder = 0x0004;
+    private const uint Show = 0x0040, NoActivate = 0x0010, NoZOrder = 0x0004, NoSize = 0x0001;
     private readonly nint _parent;
     private VideoLayout? _last;
     private (int X, int Y, int Width, int Height, int Radius)? _preview;
@@ -189,7 +189,8 @@ internal sealed class VideoSurface : IDisposable
             return false;
         if (_preview == (x, y, w, h, radius)) return true;
         if (_last != null) Hide();
-        if (_preview is not { } previous || previous.Width != w || previous.Height != h || previous.Radius != radius)
+        bool moveOnly = _preview is { } previous && previous.Width == w && previous.Height == h && previous.Radius == radius;
+        if (!moveOnly)
         {
             nint region = CreateRoundRectRgn(0, 0, w + 1, h + 1, radius * 2, radius * 2);
             if (region == 0) return false;
@@ -199,8 +200,16 @@ internal sealed class VideoSurface : IDisposable
                 return false;
             }
         }
+        // A height drag only changes the origin. Leave mpv's swap chain,
+        // rounded region and stacking order alone until the tile changes size.
+        var flags = NoActivate | (moveOnly ? NoSize | NoZOrder : Show);
+        if (!SetWindowPos(Handle, 0, x, y, w, h, flags))
+        {
+            if (!moveOnly) SetWindowRgn(Handle, 0, false);
+            return false;
+        }
         _preview = (x, y, w, h, radius);
-        return SetWindowPos(Handle, 0, x, y, w, h, NoActivate | Show);
+        return true;
     }
 
     [DllImport("user32")]

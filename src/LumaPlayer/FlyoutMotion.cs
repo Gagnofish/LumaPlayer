@@ -1,4 +1,5 @@
 using Microsoft.UI.Composition;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Hosting;
 using System.Numerics;
 
@@ -16,16 +17,43 @@ internal sealed partial class PlayerWindow
         return popup;
     }
 
-    private void PreparePanel(IList<MenuFlyoutItemBase> items)
+    private void PreparePanel(IList<MenuFlyoutItemBase> items, bool nested = false)
     {
         // Attach once when building rows, including cached track lists.
         // Each submenu creates its own presenter only when opened.
         if (items.Count == 0) return;
+        if (nested) items[0].Loading += PrepareSubmenu;
         items[0].Loaded += EnterFlyout;
-        foreach (var child in items.OfType<MenuFlyoutSubItem>()) PreparePanel(child.Items);
+        foreach (var child in items.OfType<MenuFlyoutSubItem>()) PreparePanel(child.Items, nested: true);
     }
 
     private int _flyoutEntrances;
+
+    private static void PrepareSubmenu(FrameworkElement sender, object args)
+    {
+        // MenuFlyoutSubItem adds a theme transition in its first SizeChanged
+        // handler, independently of the flyout's AreOpenCloseAnimationsEnabled.
+        // Loaded is too late: the compositor has already queued that motion.
+        for (DependencyObject? node = sender; node != null; node = VisualTreeHelper.GetParent(node))
+        {
+            if (node is not MenuFlyoutPresenter presenter) continue;
+            presenter.SizeChanged -= OnSubmenuMeasured;
+            presenter.SizeChanged += OnSubmenuMeasured;
+            return;
+        }
+    }
+
+    private static void OnSubmenuMeasured(object sender, SizeChangedEventArgs args)
+    {
+        var presenter = (MenuFlyoutPresenter)sender;
+        presenter.SizeChanged -= OnSubmenuMeasured;
+        // Windowed popups animate the inner border. Constrained popups
+        // animate the presenter's parent instead.
+        if (VisualTreeHelper.GetChildrenCount(presenter) == 1 &&
+            VisualTreeHelper.GetChild(presenter, 0) is Border { Transitions.Count: > 0 } border)
+            border.Transitions.Clear();
+        else if (presenter.Parent is Popup popup) popup.ChildTransitions?.Clear();
+    }
 
     private void EnterFlyout(object sender, RoutedEventArgs args)
     {
@@ -35,7 +63,8 @@ internal sealed partial class PlayerWindow
         {
             if (parent is MenuFlyoutPresenter or FlyoutPresenter)
             {
-                if (node is Border { Child: ScrollViewer panel }) AnimatePanel(panel);
+                if (node is not Border { Child: ScrollViewer panel }) return;
+                AnimatePanel(panel);
                 return;
             }
             node = parent;

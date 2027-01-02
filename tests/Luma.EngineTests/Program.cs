@@ -100,6 +100,7 @@ try
     Expect("decode MKV, UTF-8 path, FFV1 + FLAC", () =>
         loaded == 1 && player.Loaded && player.Duration > 5.9 && player.Position > 0 &&
         player.Width == 160 && player.Height == 90 && player.VideoCodec == "ffv1" && player.AudioCodec == "flac");
+    Check(player.Volume == 80 && !player.Muted, "start playback at 80 percent volume");
     Expect("embedded audio and subtitle metadata", () => player.Tracks.Count == 3 &&
         player.Tracks.Any(t => t.Type == "audio" && t.Codec == "flac" && Language(t) == "zh") &&
         player.Tracks.Any(t => t.Type == "audio" && t.Codec == "aac" && t.Title == "原声") &&
@@ -297,6 +298,7 @@ try
         !player.ShowingSubtitles && !player.ToggleSubtitles(), "seek and subtitle state reset before the next item loads");
     Expect("reload with identical metadata", () => loaded == 2 && player.Tracks.Count == 3 &&
         player.Duration > 5.9 && player.Width == 160 && player.SubtitleDelay == 0 && player.Chapter == 0);
+    Check(player.Volume == 32, "loading another item preserves the chosen volume");
     Expect("fresh file shows its own forced subtitle", () => player.Position > 0 &&
         player.ShowingSubtitles && player.SubtitleTrackId == embedded.Id);
     player.GoToChapter(second);
