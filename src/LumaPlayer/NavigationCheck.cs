@@ -38,6 +38,7 @@ internal sealed partial class PlayerWindow
                     _surface is { Frame: not null, ProjectionPending: false };
             }, "Video ready");
             Require(_launchCover == null && _launchFade == null && _launchProgress == null &&
+                _switchHeader.Visibility == Collapsed && _titleBar.Background is SolidColorBrush { Color.A: > 0 } &&
                 _timer.Interval == PlaybackInterval && !p.WaitingForPresentation &&
                 _seek.Visibility == Visibility.Visible && _duration.Visibility == Visibility.Visible &&
                 _nowSlot.IsHitTestVisible && _nowPlaying.Text == FileLabel(sample) &&

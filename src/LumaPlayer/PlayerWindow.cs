@@ -220,6 +220,13 @@ internal sealed partial class PlayerWindow : Window
         _stage.Background = switching ? Clear : videoBase;
         var layer = Brush(dark ? 0x07FFFFFFu : 0x80FFFFFFu);
         var chrome = Brush(overlay ? 0xB31D1D1Du : opening ? 0xFF1D1D1Du : 0xFF141414u);
+        // The caption buttons must stay above the launch cover. Fade the
+        // title bar's tint underneath it, on the same layer as the footer.
+        if (!switching)
+        {
+            _switchHeader.Visibility = _launchCover != null ? Visibility.Visible : Collapsed;
+            if (_launchCover != null) _switchHeader.Background = chrome;
+        }
         _titleBar.Background = !switching && _playingView && _launchCover == null ? chrome : Clear;
         _transport.Background = switching ? Clear : _playingView ? chrome : layer;
         _transport.BorderBrush = _playingView ? Clear : Brush(0x32000000);
