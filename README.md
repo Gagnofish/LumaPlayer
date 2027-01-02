@@ -140,7 +140,7 @@ If the window won't open, run `Diagnose.cmd` in the installation folder. It chec
 | --- | --- |
 | `library.json` | Library folders, playlists, and appearance settings |
 | `history.json` | Up to 40 local file paths with timestamps, duration, and playback position |
-| `update-check` and `pending-updates.json` | Last check time and pending version numbers for the Home notice |
+| `update-check` and `pending-updates.json` | Last check time and pending version numbers for update notices |
 | `Engines\` | Verified libmpv versions and their license files |
 | `startup.txt` and `last-error.txt` | Startup steps and any captured exception details |
 

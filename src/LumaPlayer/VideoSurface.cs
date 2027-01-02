@@ -31,7 +31,7 @@ internal sealed class VideoSurface : IDisposable
     internal VideoLayout? Frame => _last;
     public nint Handle { get; private set; }
 
-    public VideoSurface(nint parent, SizeInt32 size, FrameworkElement root)
+    public VideoSurface(nint parent, SizeInt32 size, PlayerRoot root)
     {
         _parent = parent;
         Pointer = new VideoPointer(parent, root);

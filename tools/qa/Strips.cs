@@ -36,7 +36,7 @@ internal sealed partial class PlayerWindow
                     if(saved.Count==0 || !data.AsSpan().SequenceEqual(saved[^1].data))saved.Add((t,data));
                     signal.TrySetResult();
                     Thread.Sleep(2);
-                }while(false);
+                }while(name.StartsWith("change") && clock.ElapsedMilliseconds<930);
             } finally {
                 signal.TrySetResult();SelectObject(mem,prev);DeleteObject(dib);DeleteDC(mem);ReleaseDC(0,src);
             }

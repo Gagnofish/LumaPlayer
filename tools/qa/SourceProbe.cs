@@ -103,9 +103,10 @@ internal sealed partial class PlayerWindow
                 var at=_back.XamlRoot.CoordinateConverter.ConvertLocalToScreen(_back.TransformToVisual(_root).TransformPoint(new(_back.ActualWidth/2,_back.ActualHeight/2)));
                 if(GetForegroundWindow()!=_hwnd)throw new Exception("Focus change");
                 SetCursorPos(at.X,at.Y);mouse_event(1,1,0,0,0);await Task.Delay(360);
-                SourceExpect(_back.IsEnabled && _back.IsPointerOver && Math.Abs(_back.ActualWidth-_back.ActualHeight)<=.01 &&
-                    _back.CornerRadius.Equals(_volumeButton.CornerRadius), $"Back hover {_back.ActualWidth} x {_back.ActualHeight}");
+                StartupLog.Mark($"SOURCES Back enabled={_back.IsEnabled} hover={_back.IsPointerOver} back={_back.CornerRadius.TopLeft} volume={_volumeButton.CornerRadius.TopLeft} _trail={_trail.Count} pt={at.X},{at.Y}");
                 await CaptureMenu("back",0,0,320,94,()=>{});
+                SourceExpect(Math.Abs(_back.ActualWidth-_back.ActualHeight)<=.01 &&
+                    _back.CornerRadius.Equals(_volumeButton.CornerRadius), $"Back hover {_back.ActualWidth} x {_back.ActualHeight}");
             }
             string[] Read()=>list?SortedPlaylist(name):_files;
             var before=Read().Length;

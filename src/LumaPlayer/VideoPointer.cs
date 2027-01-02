@@ -6,9 +6,16 @@ using Microsoft.UI.Xaml.Hosting;
 
 namespace LumaPlayer;
 
+// WinUI resolves the nearest ProtectedCursor again after a synthetic move.
+// A null ProtectedCursor means "inherit", which would bring back the arrow.
+internal sealed partial class PlayerRoot : Grid
+{
+    internal void SetVideoCursor(InputCursor? cursor) => ProtectedCursor = cursor;
+}
+
 // mpv and its STATIC host pass input through to the XAML island underneath.
 // Keep WinUI's cursor and the native WM_SETCURSOR response in sync over video.
-internal sealed class VideoPointer(nint owner, FrameworkElement root) : IDisposable
+internal sealed class VideoPointer(nint owner, PlayerRoot root) : IDisposable
 {
     private const uint SetCursorMessage = 0x20, DestroyMessage = 0x82;
     private const int Client = 1;
@@ -20,6 +27,8 @@ internal sealed class VideoPointer(nint owner, FrameworkElement root) : IDisposa
     private Point? _hiddenAt;
     private InputPointerSource? _source;
     private InputCursor? _previousCursor;
+    private InputCursor? _transparent;
+    private nint _transparentHandle;
     internal Point? DiagnosticPoint { get; set; }
 
     private bool Position(out Point screen)
@@ -75,12 +84,37 @@ internal sealed class VideoPointer(nint owner, FrameworkElement root) : IDisposa
             if (idle && frame.HasValue && !wasHidden)
             {
                 _hiddenAt = point;
-                CompositionTarget.Rendered += OnRendered;
+                if (_transparentHandle == 0) CreateTransparentCursor();
+                if (_transparent != null) root.SetVideoCursor(_transparent);
             }
             Apply(point);
         }
         else RestorePointer();
         _frame = frame;
+    }
+
+    // IInputCursorStaticsInterop::CreateFromHCursor from the Windows App SDK.
+    // A monochrome cursor with all AND bits set and all XOR bits clear leaves
+    // every pixel unchanged, including on high DPI and HDR displays.
+    private void CreateTransparentCursor()
+    {
+        _transparentHandle = CreateCursor(0, 0, 0, 32, 32, Enumerable.Repeat((byte)255, 128).ToArray(), new byte[128]);
+        if (_transparentHandle == 0) return;
+        try
+        {
+            using var factory = WinRT.ActivationFactory.Get("Microsoft.UI.Input.InputCursor",
+                new Guid("ac6f5065-90c4-46ce-beb7-05e138e54117"));
+            var method = Marshal.ReadIntPtr(Marshal.ReadIntPtr(factory.ThisPtr), 6 * IntPtr.Size);
+            var create = Marshal.GetDelegateForFunctionPointer<CreateFromHCursor>(method);
+            Marshal.ThrowExceptionForHR(create(factory.ThisPtr, _transparentHandle, out var cursor));
+            try { _transparent = WinRT.MarshalInspectable<InputCursor>.FromAbi(cursor); }
+            finally { Marshal.Release(cursor); }
+        }
+        catch (Exception e) when (e is COMException or InvalidCastException or NotSupportedException)
+        {
+            // The island cursor can still be hidden on older runtimes.
+            StartupLog.Mark($"Cursor interop unavailable ({e.HResult:X8})");
+        }
     }
 
     // WinUI displays the cursor from its input island on a separate thread.
@@ -100,23 +134,16 @@ internal sealed class VideoPointer(nint owner, FrameworkElement root) : IDisposa
 
     private void RestorePointer()
     {
-        if (_hiddenAt.HasValue) CompositionTarget.Rendered -= OnRendered;
+        if (_hiddenAt.HasValue && _transparent != null) root.SetVideoCursor(null);
         _hiddenAt = null;
         if (_previousCursor == null) return;
         try
         {
-            if (_source != null && _source.Cursor == null) _source.Cursor = _previousCursor;
+            if (_source != null && (_source.Cursor == null || _source.Cursor == _transparent))
+                _source.Cursor = _previousCursor == _transparent ? InputSystemCursor.Create(InputSystemCursorShape.Arrow) : _previousCursor;
         }
         catch (Exception e) when (e is COMException or ObjectDisposedException) { _source = null; }
         _previousCursor = null;
-    }
-
-    // WinUI can assign its default cursor after delivering a synthetic move,
-    // even after the last chrome animation. Rendered observes those commits
-    // without requesting continuous frames while playback is idle.
-    private void OnRendered(object? sender, RenderedEventArgs args)
-    {
-        if (_hiddenAt.HasValue) OnPointerMoved();
     }
 
     internal void OnPointerMoved()
@@ -154,12 +181,19 @@ internal sealed class VideoPointer(nint owner, FrameworkElement root) : IDisposa
     {
         RestorePointer();
         _source = null;
+        _transparent?.Dispose();
+        _transparent = null;
+        if (_transparentHandle != 0) DestroyCursor(_transparentHandle);
+        _transparentHandle = 0;
         if (_island != 0 && _callback != null) RemoveWindowSubclass(_island, _callback, 1);
         _island = 0;
         _frame = null;
     }
 
     private delegate nint SubclassProc(nint hwnd, uint msg, nint wParam, nint lParam, nuint id, nuint data);
+    private delegate int CreateFromHCursor(nint factory, nint handle, out nint result);
+    [DllImport("user32")] private static extern nint CreateCursor(nint instance, int x, int y, int w, int h, byte[] andMask, byte[] xorMask);
+    [DllImport("user32")] private static extern bool DestroyCursor(nint handle);
     [DllImport("comctl32")] private static extern bool SetWindowSubclass(nint hwnd, SubclassProc callback, nuint id, nuint data);
     [DllImport("comctl32")] private static extern bool RemoveWindowSubclass(nint hwnd, SubclassProc callback, nuint id);
     [DllImport("comctl32")] private static extern nint DefSubclassProc(nint hwnd, uint msg, nint wParam, nint lParam);

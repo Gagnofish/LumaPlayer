@@ -364,7 +364,7 @@ internal sealed partial class PlayerWindow
             if (MediaLibrary.MediaPaths.Equals(file, CurrentFile) && _player is { Loaded: true } player)
             {
                 if (!_stillImage && (player.Paused || player.Ended)) player.SetPaused(false);
-                ShowVideo(true);
+                ShowVideo(true, transition: true);
             }
             else if (_page == Location.Queue && _player != null && ReferenceEquals(list, _files))
                 StartAt(Array.IndexOf(list, file));

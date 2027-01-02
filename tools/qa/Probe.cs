@@ -12,6 +12,25 @@ internal sealed partial class PlayerWindow
     [DllImport("user32")] private static extern void mouse_event(uint flags,int x,int y,uint data,nuint info);
     [StructLayout(LayoutKind.Sequential)] struct Shape {public int size,flags;public nint cursor;public P pt;}
     [DllImport("user32")] private static extern bool GetCursorInfo(ref Shape shape);
+    [DllImport("user32")]private static extern bool DrawIconEx(nint dc,int x,int y,nint cursor,int width,int height,uint step,nint brush,uint flags);
+    private async Task MeasureChange(){
+        var p=_player!;var c=AppWindow.ClientSize;
+        string original=CurrentFile!,blue=Path.Combine(AppContext.BaseDirectory,"Blue.mkv");
+        Navigate(Location.Videos);await Task.Delay(750);
+        string[] files=[original,blue];
+        for(int i=0;i<4;i++){
+            var requested=files[(i+1)%2];
+            await CaptureMenu("change"+i,(int)(c.Width*.62),(int)(c.Height*.45),24,20,()=>{
+                if(i==0||i==3)Accept(files,requested);else StartAt((i+1)%2);
+            });
+            StartupLog.Mark($"SWITCH test {i} {CurrentFile==requested} {_playingView} {p.PlaybackReady} {p.Paused} waiting {p.WaitingForPresentation} switch={_viewSwitch!=null} position={p.Position:F3} pending={_surface?.ProjectionPending} comp={_surface?.Composited}");
+            SourceExpect(_playingView && CurrentFile==requested && _viewSwitch==null && p.PlaybackReady && !p.Paused && _surface is {Frame:not null,ProjectionPending:false},"switch "+i);
+            if(i==2){ToggleNowPlaying();await Task.Delay(680);}
+        }
+        p.SetPaused(true);await Task.Delay(260);ToggleNowPlaying();await Task.Delay(700);
+        _files=[original];_index=0;
+        Navigate(Location.Home);await Task.Delay(640);
+    }
     private async Task ProbeAsync()
     {
         if (Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")!="github-hosted" || !File.Exists("Luma-test.mkv"))return;
@@ -26,7 +45,20 @@ internal sealed partial class PlayerWindow
             bool Visible() {
                 var ci=new Shape {size=Marshal.SizeOf<Shape>()};
                 if(!GetCursorInfo(ref ci))throw new Exception("No cursor info");
-                return (ci.flags&1)!=0 && ci.cursor!=0;
+                if((ci.flags&1)==0 || ci.cursor==0)return false;
+                if(ci.cursor==LoadCursorW(0,32512))return true;
+                var dc=GetDC(0);var mem=CreateCompatibleDC(dc);
+                var dib=CreateDIBSection(dc,new int[]{40,48,-48,0x200001,0,0,0,0,0,0},0,out var bits,0,0);
+                var old=SelectObject(mem,dib);
+                try{
+                    var before=Enumerable.Repeat(0x007f8040,48*48).ToArray();var after=new int[48*48];
+                    Marshal.Copy(before,0,bits,before.Length);
+                    if(!DrawIconEx(mem,0,0,ci.cursor,48,48,0,0,3))return true;
+                    GdiFlush();Marshal.Copy(bits,after,0,after.Length);
+                    bool painted=after.Any(px=>(px&0xffffff)!=0x007f8040);
+                    StartupLog.Mark($"MOUSE shape {ci.cursor} draws pixels {painted}");
+                    return painted;
+                }finally{SelectObject(mem,old);DeleteObject(dib);DeleteDC(mem);ReleaseDC(0,dc);}
             }
             void Inspect(string label) {
                 var ci=new Shape {size=Marshal.SizeOf<Shape>()};
@@ -70,6 +102,7 @@ internal sealed partial class PlayerWindow
             ToggleNowPlaying();await Task.Delay(620);p.Seek(1);await Task.Delay(190);p.SetPaused(false);
             Move(486,303);await Task.Delay(100);await WaitHidden("back");
             ToggleNowPlaying();await Task.Delay(650);p.SetPaused(true);Inspect("home-after-idle");if (!Visible())throw new Exception("Cursor missing on Home");
+            await MeasureChange();
             await CheckSourcesAsync();
             if (flashes>0)throw new InvalidOperationException("Flashes: "+flashes);
             StartupLog.Mark("PASS probe");

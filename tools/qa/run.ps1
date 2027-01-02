@@ -19,6 +19,7 @@ $old=[MotionTest]::Current()
 [void][MotionTest]::Animate(1)
 $dir="$pwd/artifacts/$version"
 Copy-Item native/win-x64/libmpv-2.dll $dir
+Copy-Item tools/qa/blue.mkv "$dir/Blue.mkv"
 Copy-Item tools/qa/clip.mkv "$dir/Luma-test.mkv"
 $env:LUMAPLAYER_TEST_LANGUAGE='zh-CN'
 $env:LUMAPLAYER_CHECK_PLAYBACK='1'

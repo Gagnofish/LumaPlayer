@@ -10,7 +10,7 @@ internal sealed partial class PlayerWindow : Window
     private readonly nint _hwnd;
     private readonly string[] _startupFiles;
     private readonly Border _backing = new();
-    private readonly Grid _root = new() { Background = Clear };
+    private readonly PlayerRoot _root = new() { Background = Clear };
     private readonly Grid _titleBar = Columns(0, 138);
     private readonly Grid _heading = Columns(48, 40, 0);
     private TitleLayout? _titleLayout;
@@ -215,10 +215,12 @@ internal sealed partial class PlayerWindow : Window
         // Let the system tint the surface and supply the inactive-window fallback.
         bool switching = _viewSwitch != null;
         bool overlay = _playingView && _surface?.Composited == true;
-        _backing.Background = _playingView ? Brush(_surface?.ProjectionPending == true ? 0xFF202020u : 0xFF000000u) : null;
-        bool opening = _playingView && !overlay &&
-            (_launchProgress != null || _homeOnBack && _surface?.ProjectionPending == true);
-        var videoBase = overlay ? Clear : Brush(opening ? 0xFF202020u : 0xFF000000u);
+        // Only the shell launch logo has a grey background. Preparing the
+        // next composition island must not turn a black playing surface grey.
+        bool opening = _playingView && (_launchCover != null || _launchProgress != null);
+        var backing = Brush(opening ? 0xFF202020u : 0xFF000000u);
+        _backing.Background = _playingView ? backing : null;
+        var videoBase = overlay ? Clear : backing;
         _root.Background = switching ? Clear : _playingView ? videoBase :
             SystemBackdrop != null ? Clear : Brush(dark ? 0xFF202020 : 0xFFF3F3F3);
         _stage.Background = switching ? Clear : videoBase;
@@ -382,8 +384,9 @@ internal sealed partial class PlayerWindow : Window
         }
         else
         {
-            // Keep the first-frame mask across intermediate metadata events.
-            if (_playingView && _surface is { Frame: null, ProjectionPending: true } && CurrentFile != null &&
+            // A new video either has a masked host or reuses the current
+            // video surface. Keep both intact across metadata-only events.
+            if (_playingView && !_modal && (_surface.ProjectionPending || _surface.Composited) && CurrentFile != null &&
                 (_loading || _player?.PlaybackReady == false ||
                     _player is { AudioOnly: false } pending && (pending.Width <= 0 || pending.Height <= 0))) return;
             if (_viewSwitch != null && !_playingView && !_modal && CurrentFile != null) return;
@@ -558,14 +561,20 @@ internal sealed partial class PlayerWindow : Window
         _pictureFile = _stillImage = MediaLibrary.IsPicture(_files[index]);
         if (!advance) ShuffleRemaining();
         _loading = true;
-        bool leavingVideo = _surface!.Composited;
-        _surface.Hide();
-        if (show || _playingView) _surface.Prepare(VideoClientSize());
-        if (leavingVideo) TintChrome();
+        bool localVideo = !_pictureFile && !MpvPlayer.IsWebMedia(CurrentFile) && !MediaLibrary.IsAudio(CurrentFile!);
+        bool stageVideo = localVideo && (show || _playingView);
+        bool reuse = stageVideo && _playingView && _surface is { Composited: true, ProjectionPending: false };
+        if (!reuse)
+        {
+            bool leavingVideo = _surface!.Composited;
+            _surface.Hide();
+            if (show || _playingView) _surface.Prepare(VideoClientSize());
+            if (leavingVideo) TintChrome();
+        }
         DismissResumeNotice();
         _notice.IsOpen = false;
         _audio.Visibility = Collapsed;
-        if (show && !_playingView) ShowVideo(true);
+        if (show && !_playingView) ShowVideo(true, transition: stageVideo);
         else FitTransport();
         if (!_playingView && _page == Location.Queue) RenderPage(false);
         _audioTitle.Text = _nowPlaying.Text = _songs.GetValueOrDefault(CurrentFile!)?.Title ?? FileLabel(CurrentFile!);
@@ -575,7 +584,7 @@ internal sealed partial class PlayerWindow : Window
         ResetSeek();
         _play.IsEnabled = _seek.IsEnabled = false;
         _resumeFrom = StartupLog.Diagnostic || _pictureFile ? 0 : _history.ResumePosition(CurrentFile!);
-        _player.Load(CurrentFile!, _resumeFrom, holdFirstFrame: _launchProgress != null);
+        _player.Load(CurrentFile!, _resumeFrom, holdFirstFrame: _launchProgress != null || stageVideo);
         if (_index < 0 || _player == null) return;
         if (_player.WaitingForPresentation)
         {
@@ -637,6 +646,8 @@ internal sealed partial class PlayerWindow : Window
         }
         if (_player == null || CurrentFile == null) return;
         if (_launchCover != null && _player is not { PlaybackReady: true, Width: > 0, Height: > 0 }) return;
+        // Keep the previous readout until mpv has the new resume point.
+        if (_fastPollUntil != 0 && !_player.PlaybackReady) return;
         if (_player.Loaded)
         {
             if (_pictureFile)
@@ -704,8 +715,8 @@ internal sealed partial class PlayerWindow : Window
         if (!visible && _mini) MiniMode();
         bool returning = _playingView && !visible;
         bool entering = visible && !_playingView;
-        bool animate = transition && (entering || returning) && _accessibility.AnimationsEnabled &&
-            _player is { Loaded: true } && !_closing && !_modal && _root.IsLoaded;
+        bool animate = transition && (entering || returning) && (_accessibility.AnimationsEnabled || entering && _loading) &&
+            (_player is { Loaded: true } || entering && _loading) && !_closing && !_modal && _root.IsLoaded;
         EndViewSwitch(reversing: animate);
         if (animate)
         {

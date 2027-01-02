@@ -18,7 +18,8 @@ internal sealed partial class PlayerWindow
         // Keep the live video at full resolution. Crossfade the actual browser
         // over it, anchored near the thumbnail. No frame capture or player seek.
         double to = _playingView ? 0 : 1;
-        var duration = TimeSpan.FromMilliseconds(Math.Max(90, 300 * Math.Abs(to - from)));
+        bool opening = _playingView && _loading;
+        var duration = TimeSpan.FromMilliseconds(opening ? 100 : Math.Max(90, 300 * Math.Abs(to - from)));
         void Animate(DependencyObject target, string property, double start, double end, double fraction = 1)
         {
             var animation = new DoubleAnimation
@@ -84,7 +85,7 @@ internal sealed partial class PlayerWindow
                     await Task.Run(DwmFlush);
                 if (motion == _viewSwitch) EndViewSwitch();
             };
-            if (_playingView && _surface is { Frame: null } or { ProjectionPending: true } &&
+            if (opening || _playingView && _surface is { Frame: null } or { ProjectionPending: true } &&
                 _player is { PlaybackReady: true, Width: > 0, Height: > 0 })
             {
                 // Keep the library opaque until the resized island has drawn
@@ -131,6 +132,9 @@ internal sealed partial class PlayerWindow
     private async void OnSwitchRendered(object? sender, RenderedEventArgs args)
     {
         if (_videoLayoutPending) return;
+        // A playlist click can arrive before the new file has dimensions.
+        // Keep the actual page visible through decode and the first commit.
+        if (_loading || _player is { AudioOnly: false } && _surface?.Frame == null) return;
         CompositionTarget.Rendered -= OnSwitchRendered;
         if (_viewSwitch is not { } motion) return;
         try
@@ -141,7 +145,9 @@ internal sealed partial class PlayerWindow
                 if (_viewSwitch != motion || _closing) return;
                 surface.RevealProjection();
             }
-            motion.Begin();
+            _player?.ReleaseFirstFrame();
+            if (_accessibility.AnimationsEnabled) motion.Begin();
+            else EndViewSwitch();
         }
         catch (Exception e)
         {

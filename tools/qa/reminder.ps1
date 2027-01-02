@@ -13,7 +13,7 @@ foreach ($mode in 'first','offline','picture','music','movie','restart','updated
     (Get-Item "$dir/test-profile/pending-updates.json").LastWriteTimeUtc=[DateTime]::UtcNow.AddDays(-400)
   }
   $params=@{FilePath="$dir/LumaPlayer.exe";WorkingDirectory=$dir;PassThru=$true}
-  if($mode -eq 'movie'){$params.ArgumentList="$dir\Luma-test.mkv"}
+  if($mode -eq 'movie'){$params.ArgumentList="$dir\Blue.mkv"}
   if($mode -eq 'picture'){$params.ArgumentList="$dir\Lake.png"}
   if($mode -eq 'music'){$params.ArgumentList="$dir\Silent.flac"}
   $app=Start-Process @params
