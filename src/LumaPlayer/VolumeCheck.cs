@@ -81,7 +81,8 @@ internal sealed partial class PlayerWindow
                 var duration = face.BackgroundTransition?.Duration.TotalMilliseconds ?? 0;
                 if (_accessibility.AnimationsEnabled && !_captionAccessibility.HighContrast
                     ? duration < 150 || duration > 200 : duration != 0)
-                    throw new InvalidOperationException($"Unexpected hover transition {duration} ms");
+                    throw new InvalidOperationException($"Unexpected hover transition {duration} ms on " +
+                        Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(button));
             }
             var centers = buttons.Select(b => Center((FrameworkElement)b.Content, _right) * scale).ToArray();
             if (centers.Length < (video ? 5 : 4) || centers.Min() <= 0 || centers.Max() - centers.Min() > 1)

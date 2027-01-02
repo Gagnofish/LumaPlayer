@@ -17,15 +17,21 @@ internal sealed partial class PlayerWindow
         }
         content.IsHitTestVisible = false;
         button.Loaded += ConfigureButtonFeedback;
+        // A collapsed control can load before it has a presenter. Its first
+        // non-zero arrangement is when the visual actually becomes available.
+        button.SizeChanged += ConfigureButtonFeedback;
         return button;
     }
 
-    private void ConfigureButtonFeedback(object sender, RoutedEventArgs args)
+    private void ConfigureButtonFeedback(object sender, object args)
     {
         var button = (Button)sender;
-        if (VisualTreeHelper.GetChildrenCount(button) > 0 &&
-            VisualTreeHelper.GetChild(button, 0) is ContentPresenter presenter)
-            presenter.BackgroundTransition = _accessibility.AnimationsEnabled && !_captionAccessibility.HighContrast
-                ? new BrushTransition { Duration = TimeSpan.FromMilliseconds(167) } : null;
+        if (VisualTreeHelper.GetChildrenCount(button) == 0 ||
+            VisualTreeHelper.GetChild(button, 0) is not ContentPresenter presenter) return;
+        var duration = TimeSpan.FromMilliseconds(167);
+        if (!_accessibility.AnimationsEnabled || _captionAccessibility.HighContrast)
+            presenter.BackgroundTransition = null;
+        else if (presenter.BackgroundTransition?.Duration != duration)
+            presenter.BackgroundTransition = new BrushTransition { Duration = duration };
     }
 }
