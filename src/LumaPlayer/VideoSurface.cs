@@ -31,10 +31,10 @@ internal sealed class VideoSurface : IDisposable
     internal VideoLayout? Frame => _last;
     public nint Handle { get; private set; }
 
-    public VideoSurface(nint parent, SizeInt32 size)
+    public VideoSurface(nint parent, SizeInt32 size, PlayerRoot root)
     {
         _parent = parent;
-        Pointer = new VideoPointer(parent);
+        Pointer = new VideoPointer(parent, root);
         // A plain STATIC paints with the system dialog brush before the
         // swap chain arrives. Use the dark rectangle style even in light mode.
         const uint BlackRect = 0x00000004;

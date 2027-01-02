@@ -7,6 +7,8 @@ namespace LumaPlayer;
 
 internal static class View
 {
+    public const double ButtonRadius = 6;
+
     public static SolidColorBrush Brush(uint color) => new(Color.FromArgb(
         (byte)(color >> 24), (byte)(color >> 16), (byte)(color >> 8), (byte)color));
     public static SolidColorBrush Accent { get; } = Brush(0xFFFF8533);
@@ -50,7 +52,7 @@ internal static class View
         var button = new Button
         {
             Background = Clear, BorderBrush = Clear, BorderThickness = new(0),
-            Content = content, Padding = new(0), CornerRadius = new(6), Width = width, Height = height,
+            Content = content, Padding = new(0), CornerRadius = new(ButtonRadius), Width = width, Height = height,
             VerticalAlignment = V.Center
         };
         button.Resources["ButtonBackgroundDisabled"] = Clear;

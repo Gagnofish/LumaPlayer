@@ -48,7 +48,7 @@ See the [full list of registered file extensions](src/Luma.Core/MediaFormats.jso
 
 - **Music library** and **Video library** index your Windows Music and Videos folders in the background. Add or remove folders in **Settings**. Browse music by song, album, artist, or genre. Windows provides the available tags and cover art.
 - **Play queue** shows the current session and gives you access to recently played files. Use **Playlists** to save a selection for later. Right-click a library item and choose **Select** to work with multiple files. Press `Esc` to leave selection mode.
-- In **Play queue** or an open playlist, click **Add files**. Check files and folders, paste any direct HTTP or HTTPS media URLs on separate lines, then click **Add** once. Double-click folders to browse them. The picker keeps your checks between folders. Selecting a folder adds its audio and video files, including those in subfolders, without adding a library source.
+- In **Play queue** or an open playlist, click anywhere on **Add files**, including the arrow, and choose **Files**, **Folder**, or **URL**. Use the Windows picker to select multiple files or one folder. Folder imports include audio and video in subfolders without adding a library source. For **URL**, paste direct HTTP or HTTPS media links, one per line.
 - **Sort by** offers A–Z by default, Z–A, date added, and folder. Sorting the queue keeps the current file playing. **Play next**, **Move up**, and **Move down** switch to custom order until you choose another sort.
 - If a file in a multi-item queue fails to open, the queue stays intact. Choose another item or retry the file.
 - Click the **Now playing** title or thumbnail at the bottom left to return to the page you were browsing. The live video moves to the thumbnail. Press Play or drag the timeline to see it update. Click the thumbnail to return to the large picture at the same position. Music shows the album cover, and narrow windows show the title alone.
@@ -124,9 +124,9 @@ Open `Luma-test.mkv` in the installation folder. Turn the volume down before pla
 
 Go to **Settings → About → Version and updates → Check for updates**. The app checks stable releases of [Luma Player](https://github.com/Gagnofish/LumaPlayer/releases/latest) and [mpv](https://github.com/mpv-player/mpv/releases/latest) independently. Checks send no file paths or playback history.
 
-With automatic checks enabled, the player checks about three seconds after startup if at least 24 hours have passed since the last attempt. This includes manual checks and offline attempts. Keeping the player open does not trigger another check. You can always check manually.
+The player checks automatically about three seconds after startup if at least 24 hours have passed since the last attempt. This includes manual checks and offline attempts. Keeping the player open does not trigger another check. You can always check manually.
 
-When an update is available, a notice appears at the bottom of **Home**, above the playback controls. It stays off the video. Select **View updates** to see the versions. Downloads require your confirmation.
+On **Home**, the update notice appears above the playback controls. When you open a video, picture, or song, it appears at the top of the player. It hides and returns with the controls. Closing the notice dismisses it for the current session. It returns on every launch, even offline, and on manual checks until you install the update. Reminders never expire. Select **View updates** to review the versions. Downloads require your confirmation.
 
 - **Player updates** download and verify the Windows installer. Stay on the update page with playback paused to open it automatically. If you switch away, return to that page to launch it when you're ready.
 - **Engine updates** install a verified Windows x64 LGPL build of libmpv in a separate folder. Restart Luma Player to use it. The previous engine stays available for fallback. A custom DLL beside the executable takes priority and remains under your control.
@@ -140,6 +140,7 @@ If the window won't open, run `Diagnose.cmd` in the installation folder. It chec
 | --- | --- |
 | `library.json` | Library folders, playlists, and appearance settings |
 | `history.json` | Up to 40 local file paths with timestamps, duration, and playback position |
+| `update-check` and `pending-updates.json` | Last check time and pending version numbers for update notices |
 | `Engines\` | Verified libmpv versions and their license files |
 | `startup.txt` and `last-error.txt` | Startup steps and any captured exception details |
 

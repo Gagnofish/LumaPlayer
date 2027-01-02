@@ -58,23 +58,52 @@ try
         player.Count == 1 && engine.Count == 1, "one automatic check compares both independent stable releases numerically");
     Check(ReleaseCheck.ReleasePage.AbsoluteUri == "https://github.com/Gagnofish/LumaPlayer/releases/latest",
         "fixed browser link ignores release JSON URLs");
-    Check((await NewCheck().CheckAllAsync(true)).Skipped && player.Count == 1 && engine.Count == 1,
-        "one cross-launch daily limit covers both repositories");
+    var restart = await NewCheck().CheckAllAsync(true);
+    Check(restart.Skipped && !restart.HasUpdate && restart.Reminder == both.Summary &&
+        player.Count == 1 && engine.Count == 1, "restart restores both reminders without a request or an install action");
+    var cache = Path.Combine(folder.FullName, "pending-updates.json");
+    var remembered = File.ReadAllText(cache);
+    File.SetLastWriteTimeUtc(cache, DateTime.UtcNow.AddYears(-5));
+    for (int i = 0; i < 5; i++)
+        Check(NewCheck().PendingReminder() == both.Summary && player.Count == 1 && engine.Count == 1,
+            $"launch {i + 1} immediately restores even a five-year-old notice without network access");
+    Check(!remembered.Contains("https:") && !remembered.Contains(digest[7..]) &&
+        remembered.Contains("0.10.0") && remembered.Contains("0.43.0"), "a reminder holds versions only");
+    var upgraded = new ReleaseCheck(new Version(0, 10, 0), folder.FullName, client);
+    var partial = await upgraded.CheckAllAsync(true);
+    Check(partial.Skipped && partial.Reminder.Contains("0.43.0") && !partial.Reminder.Contains("0.10.0"),
+        "updating the player clears only its own reminder within the same day");
     var stamp = Path.Combine(folder.FullName, "update-check");
     File.SetLastWriteTimeUtc(stamp, DateTime.UtcNow.AddDays(-2));
-    Check(check.SetAutomatic(false) && !NewCheck().Automatic && (await NewCheck().CheckAllAsync(true)).Skipped &&
-        player.Count == 1 && engine.Count == 1, "persist opt-out for both repositories");
+    File.WriteAllText(Path.Combine(folder.FullName, "updates.disabled"), "");
+    Check((await NewCheck().CheckAllAsync(true)).HasUpdate && player.Count == 2 && engine.Count == 2,
+        "a legacy disabled marker cannot suppress a due check after upgrade");
     player.Json = currentPlayer;
     engine.Json = currentEngine;
     var current = await check.CheckAllAsync(false);
     Check(!current.Skipped && !current.HasUpdate && current.Player.Status == Current && current.Engine.Status == Current &&
-        player.Count == 2 && engine.Count == 2, "manual check while opted out compares both installed versions");
-    Check(check.SetAutomatic(true) && NewCheck().Automatic, "re-enable automatic checks");
+        player.Count == 3 && engine.Count == 3, "manual check still works inside the daily interval");
+    var afterCurrent = await NewCheck().CheckAllAsync(true);
+    Check(afterCurrent.Skipped && afterCurrent.Reminder == both.Summary && player.Count == 3 && engine.Count == 3,
+        "an older feed response cannot acknowledge a newer release on the user's behalf");
 
+    // Start the single-component cases with a fresh notification history.
+    File.Delete(cache);
     player.Json = newPlayer;
     var playerOnly = await check.CheckAllAsync(false);
     Check(playerOnly.HasUpdate && playerOnly.Player.Status == Available && playerOnly.Engine.Status == Current,
         "new installer with current mpv");
+    Check(playerOnly.Reminder == playerOnly.Summary && (await NewCheck().CheckAllAsync(true)).Reminder == playerOnly.Summary,
+        "a manual check also remembers the update for the next launch");
+    player.Offline = true;
+    var failedRetry = await check.CheckAllAsync(false);
+    Check(failedRetry.Reminder == playerOnly.Summary && !failedRetry.HasUpdate,
+        "a temporary network failure preserves a pending notice without enabling installation");
+    player.Offline = false;
+    Check((await upgraded.CheckAllAsync(true)).Reminder == "" && !File.Exists(cache),
+        "opening the installed release stops reminders before the next online check");
+    File.WriteAllText(cache, "{invalid");
+    Check((await NewCheck().CheckAllAsync(true)).Reminder == "", "ignore damaged reminder data");
     player.Json = Release(playerRepo, "v0.2.7");
     engine.Json = newEngine;
     var engineOnly = await check.CheckAllAsync(false);

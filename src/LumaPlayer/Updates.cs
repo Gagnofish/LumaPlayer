@@ -17,7 +17,11 @@ internal sealed partial class PlayerWindow
     private async void StartUpdateCheck()
     {
         if (StartupLog.Diagnostic) return;
-        // Leave first paint and command-line playback alone.
+        // Restore an outstanding notice on every launch. Only the network
+        // check waits for startup and the daily reservation.
+        var reminder = await Task.Run(_updates.PendingReminder);
+        if (_closing) return;
+        if (reminder.Length > 0 && !_checking && _updateReport == null) ShowUpdateReminder(reminder);
         await Task.Delay(TimeSpan.FromSeconds(3));
         CheckUpdates(automatic: true);
     }
@@ -65,25 +69,57 @@ internal sealed partial class PlayerWindow
             }
             else body.Children.Add(check);
         }
-        var automatic = new CheckBox { Content = Pick("Automatically check for updates", "自动检查更新"), IsChecked = _updates.Automatic };
-        automatic.Click += (_, _) =>
-        {
-            if (_updates.SetAutomatic(automatic.IsChecked == true))
-            {
-                if (!_updates.Automatic && _updateBar != null) _updateBar.IsOpen = false;
-                return;
-            }
-            automatic.IsChecked = _updates.Automatic;
-            Notify(Pick("Couldn't save settings. Check your write permissions.", "无法保存设置，请检查本机写入权限。"), true);
-        };
-        body.Children.Add(automatic);
-        Detail(Pick("Check for stable releases of Luma Player and mpv on their official GitHub pages. Updates download only after you confirm.", "同时检查 Luma Player 和 mpv 官方 GitHub 的正式版。确认后才会下载更新。"));
+        Detail(Pick("Luma Player automatically checks GitHub for stable releases of the player and mpv. Updates download only after you confirm.", "播放器会自动检查 Luma Player 和 mpv 官方 GitHub 上的正式版。确认后才会下载更新。"));
         Detail("WinUI 3   ·   x64   ·   libmpv + FFmpeg");
         Detail(Pick("See docs/libmpv.md for the official mpv build's LGPL license and source code.", "官方 LGPL 内核的许可与源码见 docs/libmpv.md。"));
         Detail(Pick("Recently played history stays on this device. You can remove entries from Play queue > Recently played.", "最近播放记录只保存在本机。可在播放队列中移除最近播放记录。"));
     }
 
-    private async void CheckUpdates(bool automatic)
+    private void ShowUpdateReminder(string message)
+    {
+        if (message.Length == 0)
+        {
+            if (_updateBar != null) _updateBar.IsOpen = false;
+            return;
+        }
+        // Closing the bar dismisses only this presentation. A subsequent
+        // check or launch can show it again without interrupting playback.
+        if (_updateBar == null)
+        {
+            var bar = _updateBar = new InfoBar();
+            bar.ActionButton = CommandButton(Pick("View updates", "查看更新"), () =>
+            {
+                if (_picking || _modal || _closing) return;
+                bar.IsOpen = false;
+                ShowAbout(updates: true);
+                if (_updateReport?.Summary != bar.Message)
+                    CheckUpdates(automatic: false, fromReminder: true);
+            });
+            // Collapse the margin too, so a closed notice reserves no video pixels.
+            bar.Closed += (sender, _) => { if (!sender.IsOpen) sender.Visibility = Collapsed; };
+        }
+        _updateBar.Message = message;
+        PlaceUpdateReminder();
+        _updateBar.Visibility = Visibility.Visible;
+        _updateBar.IsOpen = true;
+        if (_playingView) RevealControls();
+    }
+
+    // Move one InfoBar between Home and the playback overlay. Its close
+    // state survives navigation, playback changes and the live thumbnail.
+    private void PlaceUpdateReminder()
+    {
+        if (_updateBar is not { } bar) return;
+        var host = _playingView ? _notifications : _home;
+        if (bar.Parent == host) return;
+        if (bar.Parent is Panel previous) previous.Children.Remove(bar);
+        bar.RequestedTheme = _playingView ? ElementTheme.Dark : ElementTheme.Default;
+        bar.HorizontalAlignment = _playingView ? H.Center : H.Stretch;
+        bar.Margin = _playingView ? new(12, 8, 12, 8) : new(0, 10, 0, 0);
+        host.Place(bar, row: _playingView ? 0 : 2);
+    }
+
+    private async void CheckUpdates(bool automatic, bool fromReminder = false)
     {
         if (_checking || _confirmation != null || _launchingInstaller || _updateDownload != null || _closing || StartupLog.Diagnostic) return;
         if (automatic && _pendingInstaller != null) return;
@@ -97,28 +133,14 @@ internal sealed partial class PlayerWindow
         try
         {
             var report = await Task.Run(() => _updates.CheckAllAsync(automatic, _shutdownToken.Token));
-            if (_closing || report.Skipped || (automatic && !_updates.Automatic)) return;
+            if (_closing) return;
+            // If the user just closed the startup reminder, don't open that
+            // same bar again when the delayed startup request completes.
+            if (!fromReminder && (!automatic || _updateBar?.Message != report.Reminder))
+                ShowUpdateReminder(report.Reminder);
+            if (report.Skipped) return;
             _updateReport = report;
             _updateStatus = "";
-            if (_updateBar != null) _updateBar.IsOpen = false;
-            if (automatic && report.HasUpdate)
-            {
-                // Keep automatic notices on Home, outside the video viewport.
-                if (_updateBar == null)
-                {
-                    _updateBar = _home.Place(new InfoBar
-                    {
-                        ActionButton = CommandButton(Pick("View updates", "查看更新"), () =>
-                        {
-                            ShowAbout(updates: true);
-                            if (_updateBar != null) _updateBar.IsOpen = false;
-                        }),
-                        Margin = new(0, 10, 0, 0)
-                    }, row: 2);
-                }
-                _updateBar.Message = report.Summary;
-                _updateBar.IsOpen = true;
-            }
         }
         catch (OperationCanceledException) when (_closing) { }
         catch (Exception)

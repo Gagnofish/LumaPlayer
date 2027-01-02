@@ -244,12 +244,17 @@ internal sealed partial class PlayerWindow
         _transport.PointerExited += (_, _) => _overControls = false;
         _titleBar.PointerEntered += (_, _) => _overControls = true;
         _titleBar.PointerExited += (_, _) => _overControls = false;
+        _notifications.PointerEntered += (_, _) => _overControls = true;
+        _notifications.PointerExited += (_, _) => _overControls = false;
         _transport.RenderTransform = _footerSlide;
         _titleBar.RenderTransform = _headerSlide;
         _root.AddHandler(UIElement.PointerMovedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, args) =>
         {
             if (_playingView && args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse)
+            {
+                _surface?.Pointer.OnPointerMoved();
                 CheckMouseMovement();
+            }
         }), true);
         IdleTransport();
     }
@@ -581,7 +586,7 @@ internal sealed partial class PlayerWindow
         _motion.Target(visible, now, _playingView && _accessibility.AnimationsEnabled);
         StopSlide();
         UpdateSnapRegion();
-        _transport.IsHitTestVisible = _titleBar.IsHitTestVisible = visible;
+        _notifications.IsHitTestVisible = _transport.IsHitTestVisible = _titleBar.IsHitTestVisible = visible;
         if (!_motion.Running) { DrawChrome(); return; }
         BeginSlide();
         if (visible) MoveVideo();
@@ -608,6 +613,7 @@ internal sealed partial class PlayerWindow
             slide.Children.Add(animation);
         }
         Animate(_titleBar, "Opacity", level, end);
+        Animate(_notifications, "Opacity", level, end);
         Animate(_transport, "Opacity", level, end);
         Animate(_headerSlide, "Y", _titleBar.ActualHeight * (level - 1), _titleBar.ActualHeight * (end - 1));
         Animate(_footerSlide, "Y", _transport.ActualHeight * (1 - level), _transport.ActualHeight * (1 - end));
@@ -672,7 +678,7 @@ internal sealed partial class PlayerWindow
             var scale = _root.XamlRoot?.RasterizationScale ?? 1;
             _footerSlide.Y = VideoLayout.Slide(_transport.ActualHeight, scale, level);
             _headerSlide.Y = -VideoLayout.Slide(_titleBar.ActualHeight, scale, level);
-            _titleBar.Opacity = _transport.Opacity = level;
+            _notifications.Opacity = _titleBar.Opacity = _transport.Opacity = level;
         }
         MoveVideo();
     }

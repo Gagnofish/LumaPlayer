@@ -56,6 +56,19 @@ internal sealed partial class PlayerWindow
                 _resumeLabel.Text.Contains("0:20:37"), "Resume notice layout");
             await Wait(() => !NoticeVisible && _notifications.ActualHeight == 0, "Resume notice auto-dismiss");
             StartupLog.Mark($"PASS resume notice {UiText.LanguageTag} centered, auto-dismissed");
+            ShowUpdateReminder("Luma Player 1.0.0");
+            ShowResumeNotice(1237);
+            await Wait(() => _updateBar is { IsLoaded: true, IsOpen: true, ActualHeight: > 0 } &&
+                _resumeNotice.ActualHeight > 0 && !_videoLayoutPending, "Playback notices");
+            var bar = _updateBar!;
+            double top = bar.TransformToVisual(_root).TransformPoint(new()).Y;
+            double resume = _resumeNotice.TransformToVisual(_root).TransformPoint(new()).Y;
+            Require(top >= _titleBar.ActualHeight && resume >= top + bar.ActualHeight &&
+                resume + _resumeNotice.ActualHeight <= _stage.TransformToVisual(_root).TransformPoint(new()).Y + 1,
+                "Update and resume notices overlap");
+            DismissResumeNotice();
+            bar.IsOpen = false;
+            await Wait(() => _notifications.ActualHeight == 0, "Update notice leaves no empty row");
             await CheckResizeAsync();
             Require(!_homeOnBack && _backing.RequestedTheme == _root.RequestedTheme &&
                 SystemBackdrop is not LaunchBackdrop && ReferenceEquals(_navigation.Content, _body) &&
@@ -142,7 +155,17 @@ internal sealed partial class PlayerWindow
             await Wait(() => _page == Location.Queue && CurrentFile == null, "Recover broken item");
             Require(_files.Length == 2 && _files[0] == sample, "Preserve queue");
             StartAt(0);
-            await Wait(() => p.CanSeek && p.Position > 0 && !p.Paused && p.Segment.A == null, "Play after recovery");
+            Require(_viewSwitch != null && _navigation.Visibility == Visibility.Visible,
+                "Keep queue visible while opening local video");
+            await Wait(() => p.CanSeek && p.Position > 0 && !p.Paused && p.Segment.A == null &&
+                !p.WaitingForPresentation && _viewSwitch == null &&
+                _surface is { Frame: not null, ProjectionPending: false }, "Play after recovery");
+            bool projected = _surface!.Composited;
+            StartAt(0);
+            Require(!projected || _surface is { Frame: not null, ProjectionPending: false, Composited: true },
+                "Retain the playback surface between local videos");
+            await Wait(() => p.PlaybackReady && p.Position > 0 && !p.Paused && !p.WaitingForPresentation,
+                "Present the replacement video");
             StartupLog.Mark($"PASS playback navigation {UiText.LanguageTag}");
         }
         catch (Exception e)

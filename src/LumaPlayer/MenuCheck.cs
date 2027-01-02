@@ -277,6 +277,14 @@ internal sealed partial class PlayerWindow
         open.ShouldConstrainToRootBounds = false;
         await Inspect(open, _more);
         Labels(open.Items, Pick("Open file", "打开文件"), Pick("Open folder", "打开文件夹"), Pick("Open URL", "打开 URL"));
+        foreach (var target in new[] { QueueTarget, new AddTarget("Test") })
+        {
+            var menu = OpenCommands(target);
+            Labels(menu.Items, Pick("Files", "文件"), Pick("Folder", "文件夹"), "URL");
+            Require(menu.Items.OfType<MenuFlyoutItem>().All(item =>
+                string.IsNullOrEmpty(item.KeyboardAcceleratorTextOverride) && item.KeyboardAccelerators.Count == 0),
+                "Unexpected shortcut in the Add files menu");
+        }
         var dialog = EqualizerDialog();
         _modal = true;
         _surface?.Hide();

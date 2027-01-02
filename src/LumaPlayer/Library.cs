@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.Windows.Storage.Pickers;
 
@@ -136,8 +137,15 @@ internal sealed partial class PlayerWindow
         else header.Place(Text(heading, 40));
         if (_page is Location.Queue or Location.Playlist)
         {
-            var playlist = _page == Location.Playlist ? _detail : null;
-            var add = CommandButton(Pick("Add files", "添加文件"), () => AddMedia(playlist), "\uE838");
+            var target = _page == Location.Playlist ? new AddTarget(_detail!) : QueueTarget;
+            var label = Pick("Add files", "添加文件");
+            // One hit target, including the chevron. No default file action.
+            var add = new DropDownButton
+            {
+                Content = Row(7, Icon("\uE838", 14), Text(label)),
+                Flyout = OpenCommands(target)
+            };
+            AutomationProperties.SetName(add, label);
             AutomationProperties.SetAutomationId(add, "AddMedia");
             header.Place(add, 1);
         }
@@ -356,7 +364,7 @@ internal sealed partial class PlayerWindow
             if (MediaLibrary.MediaPaths.Equals(file, CurrentFile) && _player is { Loaded: true } player)
             {
                 if (!_stillImage && (player.Paused || player.Ended)) player.SetPaused(false);
-                ShowVideo(true);
+                ShowVideo(true, transition: true);
             }
             else if (_page == Location.Queue && _player != null && ReferenceEquals(list, _files))
                 StartAt(Array.IndexOf(list, file));
@@ -623,8 +631,7 @@ internal sealed partial class PlayerWindow
         finally { _root.Children.Remove(host); }
     }
 
-    private async Task<bool> Confirm(string title, object content, string primary, bool accentPrimary = false,
-        Action<ContentDialog>? configure = null)
+    private async Task<bool> Confirm(string title, object content, string primary, bool accentPrimary = false)
     {
         if (_picking || _closing) return false;
         _picking = true;
@@ -636,7 +643,6 @@ internal sealed partial class PlayerWindow
                 Title = title, Content = content, PrimaryButtonText = primary, CloseButtonText = Pick("Cancel", "取消"),
                 XamlRoot = _root.XamlRoot, RequestedTheme = _root.RequestedTheme
             };
-            configure?.Invoke(dialog);
             if (accentPrimary && Application.Current.Resources.TryGetValue("AccentButtonStyle", out var style))
             {
                 // Emphasize the action without making Enter automatically
@@ -656,36 +662,80 @@ internal sealed partial class PlayerWindow
         finally { _picking = _modal = false; MoveVideo(); }
     }
 
-    private MenuFlyout OpenCommands()
+    // Bind the destination when building the menu. Navigation while a folder
+    // is being scanned must not redirect its contents to another playlist.
+    private sealed record AddTarget(string? Playlist);
+    private static readonly AddTarget QueueTarget = new(Playlist: null);
+
+    private async Task AddSelectionAsync(AddTarget target, IEnumerable<string> selection)
+    {
+        if (_closing) return;
+        string[] paths;
+        try
+        {
+            paths = await MediaLibrary.ResolveSelectionAsync(selection, pictures: target.Playlist == null,
+                token: _shutdownToken.Token);
+        }
+        catch (OperationCanceledException) when (_closing) { return; }
+        catch (InvalidDataException)
+        {
+            Notify(Pick("Choose an available media file.", "请选择可用的媒体文件。"), true);
+            return;
+        }
+        if (_closing) return;
+        if (paths.Length == 0)
+            Notify(Pick("There are no playable files in this folder.", "此文件夹中没有可播放的文件。"));
+        else if (target.Playlist is { } playlist)
+        {
+            await Task.Run(() => _library.AddToPlaylist(playlist, paths));
+            if (!_closing && !_playingView && _page is Location.Playlist or Location.Playlists) RenderPage(false);
+        }
+        else Append(paths);
+    }
+
+    private MenuFlyout OpenCommands(AddTarget? add = null)
     {
         var menu = new MenuFlyout { AreOpenCloseAnimationsEnabled = false };
-        var file = Command(Pick("Open file", "打开文件"), () => PickFiles(), "\uE838", "Ctrl+O");
-        var folder = Command(Pick("Open folder", "打开文件夹"), () => PickFolder(play: true), "\uE8B7", "Ctrl+Shift+O");
-        var link = Command(Pick("Open URL", "打开 URL"), () => OpenUrl(false), "\uE71B", "Ctrl+U");
+        if (add != null) menu.Placement = FlyoutPlacementMode.BottomEdgeAlignedRight;
+        var file = Command(add == null ? Pick("Open file", "打开文件") : Pick("Files", "文件"),
+            () => PickFiles(add: add), "\uE838", add == null ? "Ctrl+O" : "");
+        var folder = Command(add == null ? Pick("Open folder", "打开文件夹") : Pick("Folder", "文件夹"),
+            () => PickFolder(play: add == null, add: add), "\uE8B7", add == null ? "Ctrl+Shift+O" : "");
+        var link = Command(add == null ? Pick("Open URL", "打开 URL") : "URL",
+            () => OpenUrl(add), "\uE71B", add == null ? "Ctrl+U" : "");
         foreach (var item in new[] { file, folder, link })
         {
-            item.MinHeight = 48;
+            item.MinHeight = add == null ? 48 : 40;
             menu.Items.Add(item);
         }
         PreparePanel(menu.Items);
         menu.Opening += (sender, _) =>
         {
             // Keep the accelerator gutter, but let a narrow window constrain the list.
-            double width = Math.Min(322, Math.Max(0, _root.ActualWidth - 28));
+            double preferred = add == null ? 322 : 160;
+            double width = Math.Min(preferred, Math.Max(0, _root.ActualWidth - 28));
             if (sender is MenuFlyout current)
                 foreach (var item in current.Items) item.MinWidth = width;
         };
         return menu;
     }
 
-    private async void OpenUrl(bool queue)
+    private async void OpenUrl(AddTarget? add = null)
     {
-        var input = new TextBox { PlaceholderText = "https://", AcceptsReturn = false, MinWidth = 300 };
-        if (!await Confirm(queue ? Pick("Add media from URL to play queue", "从 URL 将媒体添加到播放队列") : Pick("Open URL", "打开 URL"), input, queue ? Pick("Add", "添加") : Pick("Open", "打开"))) return;
-        var url = input.Text.Trim();
-        if (!MpvPlayer.IsWebMedia(url)) { Notify(Pick("Enter an HTTP or HTTPS media URL.", "请输入 HTTP 或 HTTPS 媒体地址。"), true); return; }
-        string[] urls = [url];
-        if (queue) Append(urls);
+        var input = new TextBox
+        {
+            PlaceholderText = add == null ? "https://" : Pick("Paste media URLs, one per line", "粘贴媒体 URL，每行一项"),
+            MinWidth = 300, MaxHeight = 128, AcceptsReturn = add != null, IsSpellCheckEnabled = false
+        };
+        if (!await Confirm(add == null ? Pick("Open URL", "打开 URL") : Pick("Add URL", "添加 URL"), input,
+                add == null ? Pick("Open", "打开") : Pick("Add", "添加"))) return;
+        var urls = input.Text.Split(['\r', '\n'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (urls.Length == 0 || !urls.All(MpvPlayer.IsWebMedia))
+        {
+            Notify(Pick("Enter an HTTP or HTTPS media URL.", "请输入 HTTP 或 HTTPS 媒体地址。"), true);
+            return;
+        }
+        if (add != null) await AddSelectionAsync(add, urls);
         else Accept(urls);
     }
 
@@ -728,9 +778,9 @@ internal sealed partial class PlayerWindow
         RenderPage(false);
     }
 
-    private async void PickFolder(bool play = false, bool music = false, bool append = false)
+    private async void PickFolder(bool play = false, bool music = false, AddTarget? add = null)
     {
-        if (_picking || _closing || _refreshing) return;
+        if (_picking || _closing || _refreshing && add == null) return;
         _picking = true;
         try
         {
@@ -741,13 +791,12 @@ internal sealed partial class PlayerWindow
             };
             var folder = await ShowPickerAsync(() => picker.PickSingleFolderAsync().AsTask());
             if (folder == null || _closing) return;
-            if (play || append)
+            if (add != null) await AddSelectionAsync(add, new[] { folder.Path });
+            else if (play)
             {
-                var paths = append ? await MediaLibrary.ResolveSelectionAsync(new[] { folder.Path }) :
-                    await Task.Run(() => Directory.EnumerateFiles(folder.Path)
+                var paths = await Task.Run(() => Directory.EnumerateFiles(folder.Path)
                     .Where(MediaLibrary.IsMedia).Order(StringComparer.CurrentCultureIgnoreCase).ToArray());
                 if (paths.Length == 0) Notify(Pick("There are no playable files in this folder.", "此文件夹中没有可播放的文件。"));
-                else if (append) Append(paths);
                 else Accept(paths);
             }
             else RefreshLibrary(folder.Path);
