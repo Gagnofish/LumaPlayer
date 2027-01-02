@@ -155,7 +155,17 @@ internal sealed partial class PlayerWindow
             await Wait(() => _page == Location.Queue && CurrentFile == null, "Recover broken item");
             Require(_files.Length == 2 && _files[0] == sample, "Preserve queue");
             StartAt(0);
-            await Wait(() => p.CanSeek && p.Position > 0 && !p.Paused && p.Segment.A == null, "Play after recovery");
+            Require(_viewSwitch != null && _navigation.Visibility == Visibility.Visible,
+                "Keep queue visible while opening local video");
+            await Wait(() => p.CanSeek && p.Position > 0 && !p.Paused && p.Segment.A == null &&
+                !p.WaitingForPresentation && _viewSwitch == null &&
+                _surface is { Frame: not null, ProjectionPending: false }, "Play after recovery");
+            bool projected = _surface!.Composited;
+            StartAt(0);
+            Require(!projected || _surface is { Frame: not null, ProjectionPending: false, Composited: true },
+                "Retain the playback surface between local videos");
+            await Wait(() => p.PlaybackReady && p.Position > 0 && !p.Paused && !p.WaitingForPresentation,
+                "Present the replacement video");
             StartupLog.Mark($"PASS playback navigation {UiText.LanguageTag}");
         }
         catch (Exception e)

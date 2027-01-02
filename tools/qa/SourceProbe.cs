@@ -102,7 +102,13 @@ internal sealed partial class PlayerWindow
             if(!list) {
                 var at=_back.XamlRoot.CoordinateConverter.ConvertLocalToScreen(_back.TransformToVisual(_root).TransformPoint(new(_back.ActualWidth/2,_back.ActualHeight/2)));
                 if(GetForegroundWindow()!=_hwnd)throw new Exception("Focus change");
-                SetCursorPos(at.X,at.Y);mouse_event(1,1,0,0,0);await Task.Delay(360);
+                foreach(int delta in new[]{90,48,29,19,13,9,6,4,1,0}){
+                    SetCursorPos(at.X,at.Y+delta);await Task.Delay(34);
+                }
+                await Task.Delay(240);
+                GetCursorPos(out var actual);var hit=WindowFromPoint(actual);
+                var htc=SendMessageW(_hwnd,0x84,0,(nint)(actual.X+(actual.Y<<16)));
+                StartupLog.Mark($"SOURCES Back actual={actual} hit={hit==_hwnd} ht={htc} input={_back.IsHitTestVisible} title={_titleBar.IsHitTestVisible} heading={_heading.IsHitTestVisible} over={_overCaption}");
                 StartupLog.Mark($"SOURCES Back enabled={_back.IsEnabled} hover={_back.IsPointerOver} back={_back.CornerRadius.TopLeft} volume={_volumeButton.CornerRadius.TopLeft} _trail={_trail.Count} pt={at.X},{at.Y}");
                 await CaptureMenu("back",0,0,320,94,()=>{});
                 SourceExpect(Math.Abs(_back.ActualWidth-_back.ActualHeight)<=.01 &&

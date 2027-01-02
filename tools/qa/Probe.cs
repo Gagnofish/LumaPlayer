@@ -28,7 +28,7 @@ internal sealed partial class PlayerWindow
             if(i==2){ToggleNowPlaying();await Task.Delay(680);}
         }
         p.SetPaused(true);await Task.Delay(260);ToggleNowPlaying();await Task.Delay(700);
-        _files=[original];_index=0;
+        _files=[original];_index=0;_queueOrder=0;_queueAdded.Remove(blue);
         Navigate(Location.Home);await Task.Delay(640);
     }
     private async Task ProbeAsync()

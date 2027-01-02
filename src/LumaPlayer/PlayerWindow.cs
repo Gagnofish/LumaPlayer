@@ -715,8 +715,8 @@ internal sealed partial class PlayerWindow : Window
         if (!visible && _mini) MiniMode();
         bool returning = _playingView && !visible;
         bool entering = visible && !_playingView;
-        bool animate = transition && (entering || returning) && (_accessibility.AnimationsEnabled || entering && _loading) &&
-            (_player is { Loaded: true } || entering && _loading) && !_closing && !_modal && _root.IsLoaded;
+        bool animate = transition && (entering || returning) && !_closing && !_modal && _root.IsLoaded &&
+            (entering && _loading || _accessibility.AnimationsEnabled && _player is { Loaded: true });
         EndViewSwitch(reversing: animate);
         if (animate)
         {
