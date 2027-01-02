@@ -24,7 +24,6 @@ internal sealed class VideoSurface : IDisposable
     internal bool ProjectionPending { get; private set; }
     internal void ProjectPage(bool show)
     {
-        if (!show) RevealProjection();
         _projectPage = show;
         _overlay?.ProjectPage(show);
     }

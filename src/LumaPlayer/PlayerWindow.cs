@@ -354,6 +354,7 @@ internal sealed partial class PlayerWindow : Window
             }
             player.SetSubtitleViewport(frame.Height, bottom);
             bool wasComposited = _surface.Composited;
+            if (_launchCover != null && !wasComposited) _surface.ProjectPage(true);
             _surface.Position(frame, _root, _titleBar.ActualHeight + _notifications.ActualHeight, _transport.ActualHeight,
                 behindCover: _launchCover != null);
             if (_surface.Composited != wasComposited) TintChrome();
@@ -612,11 +613,7 @@ internal sealed partial class PlayerWindow : Window
             _player.ReleaseFirstFrame();
         }
         if (_player == null || CurrentFile == null) return;
-        if (_launchCover != null)
-        {
-            if (_player.PlaybackReady) MoveVideo();
-            return;
-        }
+        if (_launchCover != null && _player is not { PlaybackReady: true, Width: > 0, Height: > 0 }) return;
         if (_player.Loaded)
         {
             if (_pictureFile)
@@ -652,7 +649,12 @@ internal sealed partial class PlayerWindow : Window
             (_player.PlaybackReady || _player.Width > 0 || _player.AudioOnly))
         {
             UpdateControls(now);
-            EndFileLaunch(showTitle: true);
+            RestoreLaunchControls(animate: true);
+        }
+        if (_launchCover != null)
+        {
+            MoveVideo();
+            return;
         }
         if (!StartupLog.Diagnostic) SyncSystemControls(now);
         if (!_checkingSubtitles) UpdateChrome(now);

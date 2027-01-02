@@ -10,7 +10,6 @@ internal sealed partial class PlayerWindow
     private Border? _launchCover;
     private ProgressBar? _launchProgress;
     private Storyboard? _launchFade;
-    private TaskCompletionSource? _coverRemoved;
     private readonly Task<string[]>? _launchFiles;
     private readonly Task<bool>? _launchEngine;
     private bool _homeOnBack;
@@ -103,6 +102,7 @@ internal sealed partial class PlayerWindow
         var motion = _launchFade = new Storyboard();
         AddEntrance(motion, _launchCover, "Opacity", 1, 0);
         AddEntrance(motion, _heading, "Opacity", 0, 1);
+        if (_launchProgress == null) AddTitleEntrance(motion);
         motion.Completed += (_, _) =>
         {
             if (_launchFade != motion) return;
@@ -125,12 +125,11 @@ internal sealed partial class PlayerWindow
         _heading.Opacity = 1;
         _back.IsHitTestVisible = true;
         Canvas.SetZIndex(_titleBar, 0);
-        _coverRemoved?.TrySetResult();
-        _coverRemoved = null;
+        if (_viewSwitch == null) _surface?.ProjectPage(false);
         if (!_closing) TintChrome();
     }
 
-    private void EndFileLaunch(bool showTitle = false)
+    private void EndFileLaunch()
     {
         if (!_playingView && _homeOnBack)
         {
@@ -141,6 +140,11 @@ internal sealed partial class PlayerWindow
             AutomationProperties.SetName(_back, Pick("Back", "返回"));
         }
         RemoveLaunchCover();
+        RestoreLaunchControls(animate: false);
+    }
+
+    private void RestoreLaunchControls(bool animate)
+    {
         if (_launchProgress == null) return;
         _launchProgress.IsIndeterminate = false;
         _timeline.Children.Remove(_launchProgress);
@@ -150,17 +154,22 @@ internal sealed partial class PlayerWindow
         _nowSlot.IsHitTestVisible = true;
         if (_closing) return;
         TintChrome();
-        if (!showTitle || !_accessibility.AnimationsEnabled) return;
+        // If the frame arrived early, the title joins the logo's timeline.
+        if (!animate || !_accessibility.AnimationsEnabled || _launchCover != null && _launchFade == null) return;
+        var entrance = new Storyboard();
+        AddTitleEntrance(entrance);
+        try { entrance.Begin(); }
+        catch (Exception e) when (e is COMException or UnauthorizedAccessException) { }
+    }
 
+    private void AddTitleEntrance(Storyboard entrance)
+    {
         // The clip on the outer slot keeps the file name inside the footer.
         // Leave the text transform free for the library/playing transition.
         var slide = new TranslateTransform();
         _nowSlot.RenderTransform = slide;
-        var entrance = new Storyboard();
         AddEntrance(entrance, _nowSlot, "Opacity", 0, 1);
         AddEntrance(entrance, slide, "Y", 16, 0);
-        try { entrance.Begin(); }
-        catch (Exception e) when (e is COMException or UnauthorizedAccessException) { }
     }
 
     private static void AddEntrance(Storyboard motion, DependencyObject target, string property, double from, double to)
