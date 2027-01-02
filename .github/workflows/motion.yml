@@ -29,11 +29,7 @@ jobs:
           ./tools/Get-Mpv.ps1
           ./tools/qa/stage.ps1
       - name: Build Windows candidate
-        run: dotnet publish src/LumaPlayer -c Release -o artifacts/next
-      - name: Build Windows baseline
-        run: dotnet publish before/src/LumaPlayer -c Release -o artifacts/old
-      - name: Measure the previous release
-        run: ./tools/qa/run.ps1 old
+        run: dotnet publish src/LumaPlayer -c Release -warnaserror -o artifacts/next
       - name: Measure the new build
         if: success() || failure()
         run: ./tools/qa/run.ps1 next

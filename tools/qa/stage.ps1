@@ -17,3 +17,6 @@ foreach ($folder in "src/LumaPlayer","before/src/LumaPlayer"){
 Copy-Item tools/qa/Lists.cs src/LumaPlayer/Lists.cs
 $f="src/LumaPlayer/MotionProbe.cs"
 Set-Content $f ((Get-Content $f -Raw).Replace('// NEWTEST','await ListsAsync();'))
+
+$f="src/Luma.Core/UiText.cs"
+Set-Content $f ((Get-Content $f -Raw).Replace('if (StartupLog.Diagnostic && test is', 'if (test is'))

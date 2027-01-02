@@ -164,6 +164,14 @@ internal sealed partial class PlayerWindow
                     expand.Expand();
                     await Task.Delay(280);
                     items = parent.Items;
+                    for (DependencyObject? node = items[0]; node != null; node = VisualTreeHelper.GetParent(node))
+                    {
+                        if (node is not MenuFlyoutPresenter panel) continue;
+                        Require(VisualTreeHelper.GetChild(panel, 0) is not Border { Transitions.Count: > 0 } &&
+                            panel.Parent is not Microsoft.UI.Xaml.Controls.Primitives.Popup { ChildTransitions.Count: > 0 },
+                            "Duplicate submenu transition " + name);
+                        break;
+                    }
                     if (name == captionsTitle)
                         Require(Entries(items).SequenceEqual(captionEntries), "Compact caption menu differs");
                 }
@@ -257,7 +265,11 @@ internal sealed partial class PlayerWindow
         Stable();
         await Inspect(DynamicMenu(menu => FileCommands(menu, CurrentFile!, () => { })), _more, Pick("Add to", "添加到"));
         _caption.Visibility = Collapsed;
-        try { await Inspect((MenuFlyout)_more.Flyout, _more, captionsTitle, captionSettings); }
+        try
+        {
+            await Inspect((MenuFlyout)_more.Flyout, _more, captionsTitle, captionSettings);
+            await Inspect((MenuFlyout)_more.Flyout, _more, captionsTitle, audioSettings);
+        }
         finally { FitTransport(); }
         StartupLog.Mark("PASS shared caption menu, button, shortcuts and compact overflow");
 

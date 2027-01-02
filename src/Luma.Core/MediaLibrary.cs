@@ -89,8 +89,11 @@ public sealed class MediaLibrary
     /// <summary>UTC library import time, or MinValue for unknown and pre-upgrade entries.</summary>
     public DateTimeOffset AddedAt(string path) => _added.GetValueOrDefault(path);
 
-    public DateTimeOffset PlaylistAddedAt(string name, string path) =>
-        _data.PlaylistAdded.TryGetValue(name, out var dates) ? dates.GetValueOrDefault(path) : default;
+    public DateTimeOffset PlaylistAddedAt(string name, string path)
+    {
+        lock (_lock)
+            return _data.PlaylistAdded.TryGetValue(name, out var dates) ? dates.GetValueOrDefault(path) : default;
+    }
 
     public Task AddFolderAsync(string path) => Task.Run(() =>
     {

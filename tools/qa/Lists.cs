@@ -52,9 +52,24 @@ internal sealed partial class PlayerWindow
             Check(data.Length==2 && data[0].Folder && data[1].Path==a && !dlg.IsPrimaryButtonEnabled,"mixed browser and filter");
             foreach(var entry in data)entries.SelectedItems.Add(entry);
             var url=Elements(dlg).OfType<TextBox>().Single(e=>AutomationProperties.GetAutomationId(e)=="MediaAddresses");
+            var apply=Elements(dlg).OfType<Button>().Single(el=>el.Name=="PrimaryButton");
+            if(!list) {
+                url.Text="not a media address";
+                await Task.Delay(100);
+                Click(apply);await Task.Delay(250);
+                Check(_picking && entries.SelectedItems.Count==2 && _files.Length==1,"invalid paste preserves selection");
+                win=AppWindow.Size;c=AppWindow.ClientSize;
+                AppWindow.Resize(new(556+win.Width-c.Width,390+win.Height-c.Height));
+                await Task.Delay(370);
+                await CaptureMenu("small",0,0,553,386,()=>{});
+                AppWindow.Resize(new(950+win.Width-c.Width,645+win.Height-c.Height));await Task.Delay(450);
+            }
             url.Text=u;
             await Task.Delay(170);
-            if(!list) await CaptureMenu("picker",135,0,680,640,()=>{});
+            if(!list) {
+                await CaptureMenu("picker",135,0,680,640,()=>{});
+                Check(Elements(dlg).OfType<TextBlock>().Any(t=>t.Text==Pick("3 selected","已选择 3 项")),"selection count includes URL");
+            }
             var primary=Elements(dlg).OfType<Button>().Single(el=>el.Name=="PrimaryButton");
             Check(dlg.IsPrimaryButtonEnabled && primary.IsEnabled,"enabled with checks and URL");
             Click(primary);await Task.Delay(810);

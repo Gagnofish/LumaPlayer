@@ -15,7 +15,15 @@ internal sealed partial class PlayerWindow
         if (!await Confirm(Pick("Add files", "添加文件"), picker.Body, Pick("Add", "添加"), true,
                 dialog => picker.Attach(dialog, _lastMediaFolder))) return;
         _lastMediaFolder = picker.Folder;
-        Append(picker.Files, playlist);
+        if (playlist == null) Append(picker.Files);
+        else
+        {
+            // A large selection can revalidate thousands of files and write
+            // the playlist index. Keep those disk accesses off the UI thread.
+            var tracks = picker.Files;
+            await Task.Run(() => _library.AddToPlaylist(playlist, tracks));
+            if (!_closing && !_playingView && _page is Location.Playlist or Location.Playlists) RenderPage(false);
+        }
     }
 }
 
@@ -39,6 +47,10 @@ internal sealed class MediaPicker(bool pictures, CancellationToken shutdown) : I
         PlaceholderText = Pick("Paste media URLs or full paths, one per line", "可粘贴媒体 URL 或完整路径，每行一项")
     };
     private readonly TextBlock _status = WrappedText("", 12, opacity: .8);
+    private readonly CheckBox _current = new()
+    {
+        Content = Text(Pick("This folder", "当前文件夹"), 13), MinWidth = 0, MinHeight = 28, IsEnabled = false
+    };
     private readonly ListView _list = new()
     {
         SelectionMode = ListViewSelectionMode.Multiple, IsMultiSelectCheckBoxEnabled = true,
@@ -70,8 +82,6 @@ internal sealed class MediaPicker(bool pictures, CancellationToken shutdown) : I
         dialog.PrimaryButtonClick += Add;
         dialog.Closing += (_, _) => _lifetime.Cancel();
         var root = dialog.XamlRoot;
-        Body.MaxWidth = Math.Max(210, root.Size.Width - 84);
-        _list.Height = Math.Clamp(root.Size.Height - 370, 92, 280);
         _location.PlaceholderText = Pick("This PC", "此电脑");
         AutomationProperties.SetName(_location, Pick("Folder path", "文件夹路径"));
         AutomationProperties.SetName(_links, _links.PlaceholderText);
@@ -82,7 +92,7 @@ internal sealed class MediaPicker(bool pictures, CancellationToken shutdown) : I
         {
             if (e.Key != VirtualKey.Enter) return;
             e.Handled = true;
-            Browse(_location.Text);
+            Go();
         };
         _location.TextChanged += (_, _) => Update();
         _links.TextChanged += (_, _) => Update();
@@ -93,25 +103,41 @@ internal sealed class MediaPicker(bool pictures, CancellationToken shutdown) : I
         _up = bar.Place(ButtonOf(Icon("\uE74A"), Pick("Up one level", "上一级"),
             () => Browse(Folder == null ? null : Path.GetDirectoryName(Folder)), 32, 32), 1);
         bar.Place(_location, 2);
-        bar.Place(ButtonOf(Icon("\uE72A"), Pick("Go to folder", "转到文件夹"), () => Browse(_location.Text), 32, 32), 3);
+        bar.Place(ButtonOf(Icon("\uE72A"), Pick("Go to folder", "转到文件夹"), Go, 32, 32), 3);
         Body.Children.Add(bar);
 
-        var shortcuts = Row(4);
+        var shortcuts = new Grid { ColumnSpacing = 4 };
+        var icons = new List<FontIcon>();
         void Shortcut(string title, string glyph, string path)
         {
-            if (path.Length > 0) shortcuts.Children.Add(ButtonOf(Icon(glyph), title, () => Browse(path), 32, 32));
+            if (path.Length == 0) return;
+            var icon = Icon(glyph, 14);
+            icons.Add(icon);
+            shortcuts.ColumnDefinitions.Add(new());
+            var button = ButtonOf(Row(6, icon, Text(title, 13)), title, () => Browse(path), double.NaN, 32);
+            button.HorizontalAlignment = H.Stretch;
+            shortcuts.Place(button, shortcuts.Children.Count);
         }
         string Special(Environment.SpecialFolder folder) => Environment.GetFolderPath(folder, Environment.SpecialFolderOption.DoNotVerify);
         var home = Special(Environment.SpecialFolder.UserProfile);
         var videos = Special(Environment.SpecialFolder.MyVideos);
-        Shortcut(Pick("Home folder", "用户文件夹"), "\uE80F", home);
+        Shortcut(Pick("Home", "用户目录"), "\uE80F", home);
         Shortcut(Pick("Desktop", "桌面"), "\uE770", Special(Environment.SpecialFolder.DesktopDirectory));
         Shortcut(Pick("Downloads", "下载"), "\uE896", Path.Combine(home, "Downloads"));
         Shortcut(Pick("Music", "音乐"), "\uE8D6", Special(Environment.SpecialFolder.MyMusic));
         Shortcut(Pick("Videos", "视频"), "\uE8B2", videos);
         Body.Children.Add(shortcuts);
-        Body.Children.Add(WrappedText(Pick("Check files and folders. Double-click a folder to open it.",
-            "勾选文件或文件夹，双击文件夹进入。"), 13));
+        var heading = Columns(0, -1);
+        heading.Place(WrappedText(Pick("Check items. Double-click a folder to open it.", "勾选文件或文件夹，双击文件夹进入。"), 13));
+        heading.Place(_current, 1);
+        _current.Click += (_, _) =>
+        {
+            if (Folder == null) return;
+            if (_current.IsChecked == true) _checked.Add(Folder);
+            else _checked.Remove(Folder);
+            Update();
+        };
+        Body.Children.Add(heading);
 
         _list.SelectionChanged += (_, e) =>
         {
@@ -136,16 +162,36 @@ internal sealed class MediaPicker(bool pictures, CancellationToken shutdown) : I
         Body.Children.Add(_links);
         var footer = Columns(0, -1);
         footer.Place(_status);
-        _clear = footer.Place(ButtonOf(Icon("\uE711", 12), Pick("Clear selection", "清空选择"), () =>
+        _clear = footer.Place(ButtonOf(Text(Pick("Clear", "清空"), 12), Pick("Clear selection", "清空选择"), () =>
         {
             _checked.Clear();
+            _current.IsChecked = false;
             _list.SelectedItems.Clear();
             _links.Text = "";
             _location.Text = Folder ?? "";
             Update();
-        }, 28, 28), 1);
+        }, 48, 28), 1);
         Body.Children.Add(footer);
-        Browse(initial ?? (videos.Length > 0 ? videos : home));
+        void Fit(XamlRoot window, XamlRootChangedEventArgs? _)
+        {
+            var compact = window.Size.Height < 510;
+            Body.MaxWidth = Math.Max(210, window.Size.Width - 84);
+            shortcuts.Visibility = compact ? Collapsed : Visibility.Visible;
+            foreach (var icon in icons) icon.Visibility = Body.MaxWidth < 500 && !IsChinese ? Collapsed : Visibility.Visible;
+            _list.Height = Math.Clamp(window.Size.Height - (compact ? 365 : 422), 82, 270);
+        }
+        Fit(root, null);
+        dialog.Opened += (_, _) => root.Changed += Fit;
+        dialog.Closed += (_, _) => root.Changed -= Fit;
+        Browse(initial ?? (videos.Length > 0 ? videos : home), home);
+    }
+
+    private void Go()
+    {
+        var path = _location.Text.Trim().Trim('"');
+        if (!MpvPlayer.IsWebMedia(path)) { Browse(path); return; }
+        _links.Text = string.IsNullOrWhiteSpace(_links.Text) ? path : _links.Text.TrimEnd() + "\r\n" + path;
+        _location.Text = Folder ?? "";
     }
 
     private bool EnterFolder(DependencyObject element)
@@ -173,7 +219,7 @@ internal sealed class MediaPicker(bool pictures, CancellationToken shutdown) : I
         return entries.OrderByDescending(e => e.Folder).ThenBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
     }
 
-    private async void Browse(string? path)
+    private async void Browse(string? path, string? fallback = null)
     {
         int request = ++_request;
         var token = _lifetime.Token;
@@ -186,7 +232,8 @@ internal sealed class MediaPicker(bool pictures, CancellationToken shutdown) : I
             if (request != _request || token.IsCancellationRequested) return;
             _refreshing = true;
             Folder = path;
-            _up.IsEnabled = path != null;
+            _up.IsEnabled = _current.IsEnabled = path != null;
+            _current.IsChecked = path != null && _checked.Contains(path);
             _location.Text = path ?? "";
             _list.ItemsSource = entries;
             foreach (var entry in entries)
@@ -199,6 +246,7 @@ internal sealed class MediaPicker(bool pictures, CancellationToken shutdown) : I
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
             if (request != _request || token.IsCancellationRequested) return;
+            if (fallback != null && path != fallback) { Browse(fallback); return; }
             _location.Text = Folder ?? "";
             Update(Pick("Can't open this folder. Try another location.", "无法打开此文件夹，请换个位置。"));
         }
@@ -208,12 +256,19 @@ internal sealed class MediaPicker(bool pictures, CancellationToken shutdown) : I
     private bool TypedPath => !string.IsNullOrWhiteSpace(_location.Text) &&
         !StringComparer.OrdinalIgnoreCase.Equals(_location.Text, Folder);
 
+    private IEnumerable<string> Selection()
+    {
+        var paths = _links.Text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(s => s.Trim('"')).Concat(_checked);
+        return TypedPath ? paths.Append(_location.Text.Trim().Trim('"')) : paths;
+    }
+
     private void Update(string? message = null)
     {
         if (_refreshing || _clear == null) return;
-        var count = _checked.Count;
-        _dialog.IsPrimaryButtonEnabled = _clear.IsEnabled = count > 0 || TypedPath || !string.IsNullOrWhiteSpace(_links.Text);
-        _status.Text = message ?? (count > 0 ? Pick($"{count} checked", $"已勾选 {count} 项") :
+        int count = Selection().Distinct(MediaLibrary.MediaPaths).Count();
+        _dialog.IsPrimaryButtonEnabled = _clear.IsEnabled = count > 0;
+        _status.Text = message ?? (count > 0 ? Pick($"{count} selected", $"已选择 {count} 项") :
             Pick("Folders include media in subfolders.", "添加文件夹时也会包含子文件夹中的音视频。"));
     }
 
@@ -224,11 +279,8 @@ internal sealed class MediaPicker(bool pictures, CancellationToken shutdown) : I
         args.Cancel = true;
         try
         {
-            var inputs = _links.Text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .Select(s => s.Trim('"')).Concat(_checked);
-            if (TypedPath) inputs = inputs.Append(_location.Text.Trim().Trim('"'));
             _status.Text = Pick("Reading selection…", "正在读取所选内容…");
-            Files = await MediaLibrary.ResolveSelectionAsync(inputs, pictures, token);
+            Files = await MediaLibrary.ResolveSelectionAsync(Selection(), pictures, token);
             if (token.IsCancellationRequested) return;
             if (Files.Length > 0) args.Cancel = false;
             else Update(Pick("No playable files found.", "没有找到可播放的文件。"));

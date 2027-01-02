@@ -503,37 +503,27 @@ internal sealed partial class PlayerWindow
         FitTransport();
     }
 
-    private void Append(IEnumerable<string> paths, string? playlist = null)
+    private void Append(IEnumerable<string> paths)
     {
-        var items = paths.Where(p => !IsSubtitle(p)).ToArray();
-        if (playlist != null)
+        var items = paths.Where(p => !IsSubtitle(p));
+        var added = DateTimeOffset.UtcNow;
+        var newItems = items.Except(_files, MediaLibrary.MediaPaths).ToArray();
+        if (newItems.Length == 0)
         {
-            var tracks = items.Where(CanSaveToPlaylist).ToArray();
-            if (tracks.Length > 0) _library.AddToPlaylist(playlist, tracks);
-            if (items.Any(MediaLibrary.IsPicture))
-                Notify(Pick("To view pictures together, open them in the play queue.", "如需一起查看多张图片，请将它们添加到播放队列。"));
+            Notify(Pick("Already in the play queue", "已在播放队列中"));
+            return;
         }
-        else
+        foreach (var path in newItems) _queueAdded[path] = added;
+        ReorderQueue(SortQueue([.. _files, .. newItems]));
+        if (_random && CurrentFile != null)
         {
-            var added = DateTimeOffset.UtcNow;
-            var newItems = items.Except(_files, MediaLibrary.MediaPaths).ToArray();
-            if (newItems.Length == 0)
-            {
-                Notify(Pick("Already in the play queue", "已在播放队列中"));
-                return;
-            }
-            foreach (var path in newItems) _queueAdded[path] = added;
-            ReorderQueue(SortQueue([.. _files, .. newItems]));
-            if (_random && CurrentFile != null)
-            {
-                var incoming = newItems.ToHashSet(MediaLibrary.MediaPaths);
-                var indices = _files.Index().Where(p => incoming.Contains(p.Item)).Select(p => p.Index).ToArray();
-                Random.Shared.Shuffle(indices);
-                foreach (var index in indices) _shuffled.Push(index);
-            }
-            Notify(Pick("Added to play queue", "已添加到播放队列"));
-            FitTransport();
+            var incoming = newItems.ToHashSet(MediaLibrary.MediaPaths);
+            var indices = _files.Index().Where(p => incoming.Contains(p.Item)).Select(p => p.Index).ToArray();
+            Random.Shared.Shuffle(indices);
+            foreach (var index in indices) _shuffled.Push(index);
         }
+        Notify(Pick("Added to play queue", "已添加到播放队列"));
+        FitTransport();
         if (!_playingView) RenderPage(false);
     }
 
@@ -753,7 +743,7 @@ internal sealed partial class PlayerWindow
             if (folder == null || _closing) return;
             if (play || append)
             {
-                var paths = append ? await MediaLibrary.ResolveSelectionAsync([folder.Path]) :
+                var paths = append ? await MediaLibrary.ResolveSelectionAsync(new[] { folder.Path }) :
                     await Task.Run(() => Directory.EnumerateFiles(folder.Path)
                     .Where(MediaLibrary.IsMedia).Order(StringComparer.CurrentCultureIgnoreCase).ToArray());
                 if (paths.Length == 0) Notify(Pick("There are no playable files in this folder.", "此文件夹中没有可播放的文件。"));
