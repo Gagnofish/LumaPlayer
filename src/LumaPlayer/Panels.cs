@@ -1,3 +1,5 @@
+using Microsoft.UI.Xaml.Media.Animation;
+
 namespace LumaPlayer;
 
 internal sealed partial class PlayerWindow
@@ -9,12 +11,21 @@ internal sealed partial class PlayerWindow
     private readonly TextBlock _panelTitle = WrappedText("", 19, true);
     private PanelKind _selected;
     private PanelKind? _panelState;
+    private Storyboard? _panelMotion;
 
     private void Toggle(PanelKind kind) => OpenPanel(kind == _selected ? PanelKind.None : kind);
 
     private void OpenPanel(PanelKind kind)
     {
-        if (kind == PanelKind.None && _selected == PanelKind.None) return;
+        bool opening = kind != PanelKind.None;
+        if (opening && (_closing || _modal || _playingView)) return;
+        if (!opening && _selected == PanelKind.None)
+        {
+            // ShowVideo can arrive while the settings pane is fading out.
+            // Release its Auto column before the first video layout.
+            if (_playingView && _panelMotion != null) FadePanel(false);
+            return;
+        }
         if (_panel.Children.Count == 0)
         {
             _panel.RowDefinitions.Add(new() { Height = GridLength.Auto });
@@ -26,26 +37,58 @@ internal sealed partial class PlayerWindow
             _scroll.Content = _options;
             _panel.Place(_scroll, row: 1);
         }
-        if (_mini && kind != PanelKind.None) MiniMode();
+        if (_mini && opening) MiniMode();
         _selected = kind;
-        _back.IsEnabled = _playingView || _trail.Count > 0 || kind != PanelKind.None;
+        _back.IsEnabled = _playingView || _trail.Count > 0 || opening;
         _panelState = null;
-        _panel.Visibility = kind == PanelKind.None ? Collapsed : Visibility.Visible;
-        if (kind != PanelKind.None && _accessibility.AnimationsEnabled)
+        if (opening)
         {
-            _panel.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(167) };
-            _panel.Opacity = 1;
+            _panelTitle.Text = kind == PanelKind.Keys
+                ? Pick("Keyboard shortcuts", "快捷键")
+                : Pick("Version and updates", "版本与更新");
+            RefreshPanel();
         }
-        else if (kind == PanelKind.None) _panel.Opacity = 0;
-        else _panel.Opacity = 1;
-        _panelTitle.Text = kind switch
-        {
-            PanelKind.Keys => Pick("Keyboard shortcuts", "快捷键"),
-            PanelKind.Info => Pick("Version and updates", "版本与更新"), _ => ""
-        };
+        // Leave the title and scroll position intact throughout the exit fade.
+        FadePanel(opening);
+        if (opening && _scroll.IsLoaded) _scroll.ChangeView(null, 0, null, true);
         RevealControls();
-        RefreshPanel();
-        if (_scroll.IsLoaded) _scroll.ChangeView(null, 0, null);
+    }
+
+    private void FadePanel(bool show)
+    {
+        // Capture the current opacity before stopping a reversed animation.
+        double from = _panel.Visibility == Collapsed ? 0 : _panel.Opacity;
+        double to = show ? 1 : 0;
+        var previous = _panelMotion;
+        _panelMotion = null;
+        previous?.Stop();
+        _panel.IsHitTestVisible = show;
+        _panel.Opacity = to;
+        if (show) _panel.Visibility = Visibility.Visible;
+        if (from != to && !_closing && !_modal && !_playingView && _main.IsLoaded &&
+            _accessibility.AnimationsEnabled)
+        {
+            var fade = new DoubleAnimation
+            {
+                From = from, To = to, FillBehavior = FillBehavior.Stop,
+                Duration = TimeSpan.FromMilliseconds(167 * Math.Abs(to - from)),
+                EasingFunction = new CubicEase { EasingMode = show ? EasingMode.EaseOut : EasingMode.EaseIn }
+            };
+            Storyboard.SetTarget(fade, _panel);
+            Storyboard.SetTargetProperty(fade, "Opacity");
+            var motion = _panelMotion = new Storyboard { Children = { fade } };
+            motion.Completed += (_, _) =>
+            {
+                if (_panelMotion != motion || _closing) return;
+                _panelMotion = null;
+                if (!show) _panel.Visibility = Collapsed;
+            };
+            try { motion.Begin(); return; }
+            catch (System.Runtime.InteropServices.COMException) { }
+            catch (UnauthorizedAccessException) { }
+            _panelMotion = null;
+        }
+        if (!show) _panel.Visibility = Collapsed;
     }
 
     private void RefreshPanel()

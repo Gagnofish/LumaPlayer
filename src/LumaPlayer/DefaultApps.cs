@@ -11,13 +11,19 @@ internal sealed partial class PlayerWindow
     private DefaultAppsPanel DefaultAppSettings(InfoBar result)
     {
         var choices = new DefaultAppsPanel();
+        var counters = new Dictionary<DefaultAppRegistration, Action<int>>();
         void Add(MediaGroup group, string title, string glyph)
         {
-            var content = Columns(24, 0, 14);
-            content.ColumnSpacing = 12;
+            var app = new DefaultAppRegistration(group, Environment.ProcessPath!);
+            int total = app.Extensions.Count;
+            var content = Columns(24, 0, -1, 14);
+            content.ColumnSpacing = 8;
             content.Place(Icon(glyph, 20));
             content.Place(WrappedText(title), 1);
-            content.Place(Icon("\uE76C", 12), 2).Opacity = .75;
+            var count = content.Place(Text($"–/{total}", 12, opacity: .75), 2);
+            count.MinWidth = 36;
+            count.TextAlignment = TextAlignment.Right;
+            content.Place(Icon("\uE76C", 12), 3).Opacity = .75;
 
             var button = new Button
             {
@@ -31,13 +37,47 @@ internal sealed partial class PlayerWindow
             AutomationProperties.SetHelpText(button, help);
             AutomationProperties.SetAutomationId(button, "Defaults" + group);
             ToolTipService.SetToolTip(button, help);
-            button.Click += async (_, _) => await SetDefaults(group, title, choices, result);
+            void Report(int remaining)
+            {
+                int done = total - remaining;
+                count.Text = $"{done}/{total}";
+                var description = Pick($"Luma Player opens {done} of {total} file types by default.",
+                    $"共 {total} 种{title}格式，已有 {done} 种默认使用 Luma Player 打开。");
+                AutomationProperties.SetItemStatus(button, description);
+                ToolTipService.SetToolTip(button, description);
+            }
+            counters.Add(app, Report);
+            button.Click += async (_, _) => await SetDefaults(app, title, choices, result, Report);
             choices.Children.Add(button);
         }
 
         Add(MediaGroup.Video, Pick("Video", "视频"), "\uE8B2");
         Add(MediaGroup.Music, Pick("Music", "音乐"), "\uE8D6");
         Add(MediaGroup.Pictures, Pick("Pictures", "图片"), "\uE8B9");
+        // Only query the Shell here. Opening Settings or returning from another
+        // app must never start or resume a default-app change.
+        int generation = 0;
+        async void RefreshCounts()
+        {
+            if (_assigningDefaults || _closing) return;
+            int current = ++generation;
+            foreach (var (app, report) in counters)
+            {
+                try
+                {
+                    int remaining = await Task.Run(() => app.Remaining().Length);
+                    if (_closing || !choices.IsLoaded || current != generation || _assigningDefaults) return;
+                    report(remaining);
+                }
+                catch (Exception e) { StartupLog.Mark($"Default apps check: {e.GetType().Name}"); }
+            }
+        }
+        void OnActivated(object sender, WindowActivatedEventArgs args)
+        {
+            if (args.WindowActivationState != WindowActivationState.Deactivated) RefreshCounts();
+        }
+        choices.Loaded += (_, _) => { Activated += OnActivated; RefreshCounts(); };
+        choices.Unloaded += (_, _) => { Activated -= OnActivated; generation++; };
         return choices;
     }
 
@@ -57,8 +97,8 @@ internal sealed partial class PlayerWindow
         AutomationProperties.SetAutomationId(formats, "DefaultFormats");
         body.Children.Add(formats);
         body.Children.Add(WrappedText(Pick(
-            "Luma Player will select and confirm each type in Windows Settings. Keep Settings in front. Switching windows stops the process and keeps completed changes.",
-            "Luma Player 将在 Windows 设置中逐项确认。请保持设置窗口在前台。\n切换窗口会停止操作，已完成的更改会保留。"),
+            "Windows requires its Settings window to stay in front. Luma Player will select and confirm each type there. Switch windows to stop and keep completed changes.",
+            "将打开 Windows 设置，Luma Player 会在前台逐项选择并确认。切换窗口会停止操作，已完成的更改会保留。"),
             13, opacity: .8));
         return body;
     }
@@ -70,7 +110,8 @@ internal sealed partial class PlayerWindow
         return files;
     }
 
-    private async Task SetDefaults(MediaGroup group, string title, DefaultAppsPanel choices, InfoBar result)
+    private async Task SetDefaults(DefaultAppRegistration app, string title, DefaultAppsPanel choices,
+        InfoBar result, Action<int> report)
     {
         if (_assigningDefaults || _picking || _closing) return;
         _assigningDefaults = true;
@@ -78,7 +119,6 @@ internal sealed partial class PlayerWindow
         void Unloaded(object sender, RoutedEventArgs args) => stop.Cancel();
         choices.Unloaded += Unloaded;
         foreach (var button in choices.Children.OfType<Button>()) button.IsEnabled = false;
-        var app = new DefaultAppRegistration(group, Environment.ProcessPath!);
         void Status(string message, InfoBarSeverity severity, Button? action = null, string[]? outstanding = null)
         {
             result.Severity = severity;
@@ -101,7 +141,8 @@ internal sealed partial class PlayerWindow
         void Finish(string[] remaining, bool stopped = false)
         {
             int total = app.Extensions.Count;
-            if (StartupLog.Diagnostic) StartupLog.Mark($"Default apps {group} verified {total - remaining.Length}/{total}");
+            report(remaining.Length);
+            if (StartupLog.Diagnostic) StartupLog.Mark($"Default apps {app.Group} verified {total - remaining.Length}/{total}");
             if (remaining.Length == 0)
             {
                 Status(Pick($"All {total} file types in {title} open with Luma Player.",
@@ -128,10 +169,12 @@ internal sealed partial class PlayerWindow
             }
             if (pending.Length == 0) { Finish(pending); return; }
 
+            report(pending.Length);
             result.IsOpen = false;
+            if (GetForegroundWindow() != _hwnd) return;
             if (!await Confirm(Pick($"Open {title.ToLowerInvariant()} with Luma Player?",
                     $"默认用 Luma Player 打开{title}？"), DefaultConsent(app, title, pending),
-                    Pick("Set as default", "确认设置"), accentPrimary: true) || stop.IsCancellationRequested) return;
+                    Pick("Apply in Settings", "打开设置并应用"), accentPrimary: true) || stop.IsCancellationRequested) return;
 
             var cancel = CommandButton(Pick("Stop", "停止"), stop.Cancel);
             Status(Pick("Opening Windows Settings…", "正在打开 Windows 设置…"), InfoBarSeverity.Informational, cancel);
@@ -147,6 +190,7 @@ internal sealed partial class PlayerWindow
             try
             {
                 var visibleBefore = WindowsDefaultPicker.VisibleWindows();
+                if (stop.IsCancellationRequested || GetForegroundWindow() != _hwnd) return;
                 if (await Launcher.LaunchUriAsync(app.Settings) && !stop.IsCancellationRequested)
                     await Task.Run(() => new WindowsDefaultPicker(app, stop.Token).Apply(pending, progress, visibleBefore));
             }
@@ -173,6 +217,7 @@ internal sealed partial class PlayerWindow
 
     private async void OpenWindowsSettings(DefaultAppRegistration app)
     {
+        if (_closing || GetForegroundWindow() != _hwnd) return;
         try
         {
             if (await Launcher.LaunchUriAsync(app.Settings)) return;

@@ -83,6 +83,10 @@ internal sealed class WindowsDefaultPicker
     private Element? Find(Element parent, string id) => parent.FindFirst(TreeScope_Descendants,
         _ui.CreatePropertyCondition(UIA_AutomationIdPropertyId, id));
 
+    private bool HasHeading(Element window, int pid) =>
+        window.FindFirst(TreeScope_Descendants, _ui.CreatePropertyCondition(UIA_NamePropertyId,
+            _registration.Name))?.CurrentProcessId == pid;
+
     private Element? OpenedList()
     {
         var hwnd = GetForegroundWindow();
@@ -93,8 +97,7 @@ internal sealed class WindowsDefaultPicker
         var window = _ui.ElementFromHandle(hwnd);
         var list = Find(window, ListId);
         if (list == null || !Host(list.CurrentProcessId, @"ImmersiveControlPanel\SystemSettings.exe")) return null;
-        var heading = window.FindFirst(TreeScope_Descendants, _ui.CreatePropertyCondition(UIA_NamePropertyId, _registration.Name));
-        if (heading == null || heading.CurrentProcessId != list.CurrentProcessId) return null;
+        if (!HasHeading(window, list.CurrentProcessId)) return null;
         _settings = hwnd;
         _settingsPid = list.CurrentProcessId;
         return list;
@@ -103,17 +106,20 @@ internal sealed class WindowsDefaultPicker
     private Element SettingsList()
     {
         RequireForeground(_settings);
-        var list = Find(_ui.ElementFromHandle(_settings), ListId);
-        if (list?.CurrentProcessId != _settingsPid) throw new OperationCanceledException();
+        var window = _ui.ElementFromHandle(_settings);
+        var list = Find(window, ListId);
+        if (list?.CurrentProcessId != _settingsPid || !HasHeading(window, _settingsPid))
+            throw new OperationCanceledException();
         return list;
     }
 
-    private static void Invoke(Element button)
+    private void Invoke(Element button, nint owner)
     {
         if (button.CurrentIsEnabled == 0 || button.CurrentIsOffscreen != 0 ||
             button.CurrentControlType != UIA_ButtonControlTypeId ||
             button.GetCurrentPattern(UIA_InvokePatternId) is not IUIAutomationInvokePattern action)
             throw new InvalidOperationException("Unavailable Windows button");
+        RequireForeground(owner);
         action.Invoke();
     }
 
@@ -148,8 +154,8 @@ internal sealed class WindowsDefaultPicker
     {
         // Operate on the confirmed list only, even if another application is
         // installed or chosen between the prompt and the opening of Settings.
-        var pending = _registration.Extensions.Intersect(requested).ToHashSet();
-        if (pending.Count == 0 || !_registration.Installed()) return;
+        var unattempted = _registration.Extensions.Intersect(requested).ToHashSet();
+        if (unattempted.Count == 0 || !_registration.Installed()) return;
         var timer = Stopwatch.StartNew();
         Element? list = null;
         while (timer.ElapsedMilliseconds < 10000)
@@ -163,9 +169,15 @@ internal sealed class WindowsDefaultPicker
         // On a category switch the heading can appear before the virtualized
         // rows return to the top. Revisit only still-unseen rows once.
         Wait(550);
-        for (int pass = 0; pass < 2 && pending.Count > 0; pass++)
-            VisitRows(pending, progress);
-        if (pending.Count == 0 && visibleBefore?.Contains(_settings) == false &&
+        for (int pass = 0; pass < 2 && unattempted.Count > 0; pass++)
+        {
+            RequireForeground(_settings);
+            // A shell query can resolve before Settings has finished refreshing.
+            // Recheck skipped entries, but never reopen an attempted choice.
+            var pending = unattempted.Where(ext => !_registration.IsDefault(ext)).ToHashSet();
+            if (pending.Count > 0) VisitRows(pending, unattempted, progress, recover: pass == 1);
+        }
+        if (visibleBefore?.Contains(_settings) == false &&
             _registration.Remaining().Length == 0) ReturnFromSettings();
     }
 
@@ -176,15 +188,15 @@ internal sealed class WindowsDefaultPicker
         RequireForeground(_settings);
         var window = _ui.ElementFromHandle(_settings);
         if (Find(window, ListId)?.CurrentProcessId != _settingsPid ||
-            window.FindFirst(TreeScope_Descendants, _ui.CreatePropertyCondition(UIA_NamePropertyId,
-                _registration.Name))?.CurrentProcessId != _settingsPid ||
+            !HasHeading(window, _settingsPid) ||
             window.GetCurrentPattern(UIA_WindowPatternId) is not IUIAutomationWindowPattern { CurrentCanMinimize: 1 } state)
             return;
         RequireForeground(_settings);
         state.SetWindowVisualState(WindowVisualState.WindowVisualState_Minimized);
     }
 
-    private void VisitRows(HashSet<string> pending, IProgress<string> progress)
+    private void VisitRows(HashSet<string> pending, HashSet<string> unattempted,
+        IProgress<string> progress, bool recover)
     {
         var list = SettingsList();
         RequireForeground(_settings);
@@ -196,6 +208,8 @@ internal sealed class WindowsDefaultPicker
         }
 
         var groups = _ui.CreatePropertyCondition(UIA_ControlTypePropertyId, UIA_GroupControlTypeId);
+        var revealed = new HashSet<string>();
+        int topRetries = recover ? 2 : 0;
         int scrolls = 0;
         while (pending.Count > 0 && scrolls <= _registration.Extensions.Count)
         {
@@ -205,15 +219,31 @@ internal sealed class WindowsDefaultPicker
             for (int i = 0; i < rows.Length; i++)
             {
                 var row = rows.GetElement(i);
-                if (row.CurrentIsOffscreen != 0 || RowExtension(row, pending) is not string ext) continue;
-                pending.Remove(ext);
-                if (_registration.IsDefault(ext)) continue;
-                var button = Find(row, "EntityItemButton");
+                if (RowExtension(row, pending) is not string ext || row.CurrentProcessId != _settingsPid) continue;
+                bool offscreen = row.CurrentIsOffscreen != 0;
+                var button = offscreen ? null : Find(row, "EntityItemButton");
+                if (offscreen || button is { CurrentIsOffscreen: not 0 })
+                {
+                    // Settings virtualizes the list. On the recovery pass bring
+                    // an exact match into view once and reacquire it before use.
+                    if (!recover || revealed.Contains(ext) || !HasExtension(row.CurrentName, ext) ||
+                        row.GetCurrentPattern(UIA_ScrollItemPatternId) is not IUIAutomationScrollItemPattern item)
+                        continue;
+                    revealed.Add(ext);
+                    RequireForeground(_settings);
+                    item.ScrollIntoView();
+                    Wait(240);
+                    processed = true;
+                    break;
+                }
                 if (button == null || button.CurrentProcessId != _settingsPid ||
                     !HasExtension(button.CurrentName, ext)) throw new InvalidOperationException("Unexpected association row");
+                pending.Remove(ext);
+                if (_registration.IsDefault(ext)) continue;
+                unattempted.Remove(ext);
                 progress.Report(ext);
                 RequireForeground(_settings);
-                Invoke(button);
+                Invoke(button, _settings);
                 Choose(ext);
                 // The shell can report the new handler before the chooser's
                 // closing animation and the Settings row refresh have ended.
@@ -222,11 +252,18 @@ internal sealed class WindowsDefaultPicker
                 break; // Rows may have been recycled by the Settings list.
             }
             if (processed || pending.Count == 0) continue;
+            if (scrolls == 0 && topRetries > 0)
+            {
+                // The first rows can still be unrealized after returning to the top.
+                topRetries--;
+                Wait(125);
+                continue;
+            }
 
             if (Scroll(list) is not { CurrentVerticallyScrollable: 1, CurrentVerticalScrollPercent: < 99.95 } scroll)
                 break;
-            RequireForeground(_settings);
             double next = scroll.CurrentVerticalScrollPercent + Math.Max(.5, scroll.CurrentVerticalViewSize * .75);
+            RequireForeground(_settings);
             scroll.SetScrollPercent(-1, Math.Min(100, next));
             scrolls++;
             Wait(300);
@@ -290,16 +327,20 @@ internal sealed class WindowsDefaultPicker
             RequireForeground(hwnd);
             if (target.CurrentIsOffscreen != 0)
             {
-                ((IUIAutomationScrollItemPattern)target.GetCurrentPattern(UIA_ScrollItemPatternId)).ScrollIntoView();
+                var scroll = (IUIAutomationScrollItemPattern)target.GetCurrentPattern(UIA_ScrollItemPatternId);
+                RequireForeground(hwnd);
+                scroll.ScrollIntoView();
                 Wait(180);
             }
+            if (target.CurrentIsOffscreen != 0 || !IsPlayer(target) || !HasExtension(header.CurrentName, ext))
+                throw new OperationCanceledException();
             RequireForeground(hwnd);
             choice.Select();
             Wait(100);
             if (choice.CurrentIsSelected != 1 || !HasExtension(header.CurrentName, ext) ||
                 target.CurrentIsOffscreen != 0 || !IsPlayer(target)) throw new OperationCanceledException();
             RequireForeground(hwnd);
-            Invoke(save);
+            Invoke(save, hwnd);
             var close = Stopwatch.StartNew();
             while (close.ElapsedMilliseconds < 4500)
             {

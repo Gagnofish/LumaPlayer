@@ -8,7 +8,7 @@ namespace LumaPlayer;
 internal sealed class VideoSurface : IDisposable
 {
     private const uint Child = 0x40000000, ClipChildren = 0x02000000, ClipSiblings = 0x04000000, Disabled = 0x08000000;
-    private const uint Show = 0x0040, NoActivate = 0x0010;
+    private const uint Show = 0x0040, NoActivate = 0x0010, NoZOrder = 0x0004;
     private VideoLayout? _last;
     internal VideoPointer Pointer { get; }
     internal VideoLayout? Frame => _last;
@@ -34,16 +34,23 @@ internal sealed class VideoSurface : IDisposable
 
         // Clip only the outer STATIC, never resize mpv's D3D swap chain for
         // chrome. Windows takes ownership of the region on success.
-        var clipped = frame.Top != 0 || frame.Bottom != frame.Height;
-        nint region = clipped ? CreateRectRgn(0, frame.Top, frame.Width, frame.Bottom) : 0;
-        if ((clipped && region == 0) || SetWindowRgn(Handle, region, true) == 0)
+        bool resize = _last is not { } old || old.X != frame.X || old.Width != frame.Width || old.Height != frame.Height;
+        bool clipped = frame.Top != 0 || frame.Bottom != frame.Height;
+        if (clipped || _last is not { } prior || prior.Top != 0 || prior.Bottom != prior.Height)
         {
-            if (region != 0) DeleteObject(region);
-            return;
+            nint region = clipped ? CreateRectRgn(0, frame.Top, frame.Width, frame.Bottom) : 0;
+            // SetWindowPos will repaint the resized surface. Redrawing the old
+            // extent here as well briefly exposes a second, stale video edge.
+            if ((clipped && region == 0) || SetWindowRgn(Handle, region, !resize) == 0)
+            {
+                if (region != 0) DeleteObject(region);
+                return;
+            }
         }
-        if (_last is not { } old || old.X != frame.X || old.Width != frame.Width || old.Height != frame.Height)
+        if (resize)
         {
-            if (!SetWindowPos(Handle, 0, frame.X, 0, frame.Width, frame.Height, NoActivate | Show))
+            var flags = NoActivate | (_last == null ? Show : NoZOrder);
+            if (!SetWindowPos(Handle, 0, frame.X, 0, frame.Width, frame.Height, flags))
             {
                 Hide();
                 return;

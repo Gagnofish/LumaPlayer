@@ -10,14 +10,14 @@ internal sealed partial class PlayerWindow : Window
     private readonly nint _hwnd;
     private readonly Grid _root = new() { Background = Clear };
     private readonly Grid _main = Columns(0, -1);
-    private readonly Grid _titleBar = Columns(48, -1, 0, 138);
+    private readonly Grid _titleBar = Columns(44, 42, 0, 138);
     private readonly TextBlock _title = Text(AppName, 12);
     private readonly Grid _stage = new() { Background = Brush(0xFF000000), Visibility = Collapsed, RequestedTheme = ElementTheme.Dark };
     private readonly Grid _transport = new();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(80) };
     private readonly InfoBar _notice = new() { Margin = new(12, 0, 12, 0) };
     private readonly PlaybackHistory _history = new();
-    private readonly Image _brand = new() { Height = 18, Width = 18, Margin = new(11, 0, 11, 0) };
+    private readonly Image _brand = new() { Height = 18, Width = 18, HorizontalAlignment = H.Center, VerticalAlignment = V.Center };
     private Button _back = null!;
     private readonly MediaLibrary _library = new();
     private readonly Windows.UI.ViewManagement.UISettings _accessibility = new();
@@ -75,9 +75,10 @@ internal sealed partial class PlayerWindow : Window
         TintChrome();
 
         _root.Loaded += Ready;
-        _root.SizeChanged += (_, _) => UpdateLayout();
+        _root.SizeChanged += (_, _) => UpdateLayout(resizing: true);
         _root.ActualThemeChanged += (_, _) => TintChrome();
-        _stage.SizeChanged += (_, _) => MoveVideo();
+        _stage.SizeChanged += (_, _) => QueueVideoLayout();
+        _panel.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => UpdateLayout(resizing: true));
         _timer.Tick += (_, _) => Poll();
         Activated += (_, args) =>
         {
@@ -91,7 +92,8 @@ internal sealed partial class PlayerWindow : Window
 
     private void SetupTitle()
     {
-        _back = ButtonOf(Icon("\uE72B", 12), Pick("Back", "返回"), Back, 40, 36);
+        _back = ButtonOf(Icon("\uE72B", 12), Pick("Back", "返回"), Back, 40, 28);
+        _back.HorizontalAlignment = H.Center;
         _back.IsEnabled = false;
         _titleBar.Place(_back);
         _titleBar.Place(_brand, 1);
@@ -126,11 +128,9 @@ internal sealed partial class PlayerWindow : Window
         var foreground = _playingView ? ElementTheme.Dark : ElementTheme.Default;
         _titleBar.RequestedTheme = _transport.RequestedTheme = _panel.RequestedTheme = foreground;
         _titleBar.Height = _playingView ? 30 : 34;
-        var top = _playingView ? 0 : 14;
-        _back.Height = _playingView ? 28 : 26;
-        _title.Margin = new(0, top, 0, 0);
-        _back.Margin = new(0, _playingView ? 0 : 8, 0, 0);
-        _brand.Margin = new(11, top, 11, 0);
+        // Back, artwork and text share one center line: 18 DIP on Home,
+        // 14 DIP above video. The search box and stage keep their positions.
+        _titleBar.Padding = _playingView ? new(0, 0, 0, 2) : new(0, 2, 0, 0);
         // Let the system tint the surface and supply the inactive-window fallback.
         _root.Background = _playingView ? Brush(0xFF000000) : SystemBackdrop != null ? Clear : Brush(dark ? 0xFF202020 : 0xFFF3F3F3);
         var layer = Brush(dark ? 0x07FFFFFFu : 0x80FFFFFFu);
@@ -158,7 +158,7 @@ internal sealed partial class PlayerWindow : Window
     private async void Ready(object sender, RoutedEventArgs args)
     {
         _root.Loaded -= Ready;
-        _root.XamlRoot.Changed += (_, _) => MoveVideo();
+        _root.XamlRoot.Changed += (_, _) => QueueVideoLayout();
         TintChrome();
         UpdateLayout();
         _timer.Start();
@@ -201,19 +201,42 @@ internal sealed partial class PlayerWindow : Window
         else StartUpdateCheck();
     }
 
-    private void UpdateLayout()
+    private WindowLayout? _layout;
+
+    private void UpdateLayout(bool resizing = false)
     {
-        if (_root.ActualWidth <= 0) return;
-        _titleBody.Margin = new(_navigation.DisplayMode == NavigationViewDisplayMode.Expanded ? 320 : 48, 0, 0, 0);
-        _panel.Width = Math.Clamp(_root.ActualWidth * .32, 268, 348);
-        FitTransport();
-        MoveVideo();
+        var width = _root.ActualWidth;
+        if (width <= 0 || _closing) return;
+        double panel = Math.Clamp(Math.Round(width * .32), 268, 348);
+        if (_panel.Visibility != Collapsed && _panel.Width != panel) _panel.Width = panel;
+        var previous = _layout;
+        var layout = WindowLayout.Measure(width, width - (_panel.Visibility == Collapsed ? 0 : panel), previous);
+        _layout = layout;
+        if (layout.Expanded != previous?.Expanded)
+        {
+            _navigation.PaneDisplayMode = layout.Expanded
+                ? NavigationViewPaneDisplayMode.Left : NavigationViewPaneDisplayMode.LeftCompact;
+            _navigation.IsPaneOpen = layout.Expanded;
+            _titleBody.Margin = new(layout.Expanded ? _navigation.OpenPaneLength : _navigation.CompactPaneLength, 0, 0, 0);
+        }
+        if (!resizing || layout.Transport != previous?.Transport) FitTransport();
+        QueueVideoLayout();
+    }
+
+    private bool _videoLayoutPending;
+
+    private void QueueVideoLayout()
+    {
+        if (_closing || !_playingView || _surface == null || _videoLayoutPending) return;
+        // SizeChanged events from different rows can refer to different passes.
+        // Use one snapshot of the arranged XAML tree for the child HWND.
+        _videoLayoutPending = true;
+        StartChromeRendering();
     }
 
     private void MoveVideo()
     {
-        if (_closing) return;
-        if (_surface == null) return;
+        if (_closing || _surface == null || _videoLayoutPending) return;
         if (_playingView && !_modal && _player is { Loaded: true, Width: > 0, Height: > 0 } player && CurrentFile != null)
         {
             _surface.Position(_stage, _root, _motion.Level);
@@ -452,6 +475,7 @@ internal sealed partial class PlayerWindow : Window
         if (!visible && _full) SetFullScreen(false);
         if (!visible && _mini) MiniMode();
         bool returning = _playingView && !visible;
+        if (visible && _pageMotion != null) ResetPageMotion();
         _playingView = visible;
         _stage.Visibility = visible ? Visibility.Visible : Collapsed;
         _navigation.Visibility = _titleBody.Visibility = visible ? Collapsed : Visibility.Visible;
@@ -509,6 +533,7 @@ internal sealed partial class PlayerWindow : Window
         _closing = true;
         _shutdownToken.Cancel();
         _pageMotion?.Stop();
+        _panelMotion?.Stop();
         _root.IsHitTestVisible = false;
         _timer.Stop();
         _frameTimer?.Stop();

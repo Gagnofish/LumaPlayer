@@ -34,6 +34,7 @@ internal sealed partial class PlayerWindow
             await Wait(() => p.CanStepFrame && _seek.IsEnabled, "Video ready");
             p.SetPaused(true);
             await Wait(() => p.Paused, "Pause");
+            await CheckResizeAsync();
             var options = PlaybackOptions(p, true, sample).Items;
             var commands = options.OfType<MenuFlyoutSubItem>().Single(s => s.Text == SeekMenuTitle);
             Require(commands.Items.OfType<MenuFlyoutItem>().Select(i => i.KeyboardAcceleratorTextOverride)

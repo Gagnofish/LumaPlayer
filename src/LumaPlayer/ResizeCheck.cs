@@ -1,0 +1,78 @@
+using Windows.Foundation;
+using Windows.Graphics;
+
+namespace LumaPlayer;
+
+internal sealed partial class PlayerWindow
+{
+    // Only used by the isolated playback diagnostic. Exercise the installed
+    // WinUI tree and native child window, including both sides of each reflow.
+    private async Task CheckResizeAsync()
+    {
+        var original = AppWindow.ClientSize;
+        var scale = _root.XamlRoot.RasterizationScale;
+        int Pixels(double dip) => (int)Math.Round(dip * scale);
+        Point At(FrameworkElement control, double fraction = .5) => control.TransformToVisual(_root)
+            .TransformPoint(new(control.ActualWidth * fraction, control.ActualHeight / 2));
+        void Near(double actual, double expected, string label)
+        {
+            if (!double.IsFinite(actual) || Math.Abs(actual - expected) > 1.5)
+                throw new InvalidOperationException($"{label} at {_root.ActualWidth}: {actual:F2}, expected {expected:F2}");
+        }
+        async Task Resize(SizeInt32 size)
+        {
+            AppWindow.ResizeClient(size);
+            for (int i = 0; i < 50; i++)
+            {
+                await Task.Delay(32);
+                if (Math.Abs(Pixels(_root.ActualWidth) - size.Width) <= 1 &&
+                    Math.Abs(Pixels(_root.ActualHeight) - size.Height) <= 1 && !_videoLayoutPending) return;
+            }
+            throw new TimeoutException($"Resize to {size.Width} x {size.Height}");
+        }
+        int[] widths = [968, 950, 941, 939, 940, 927, 900, 831, 829, 739, 734, 678, 610, 540];
+        foreach (bool playback in new[] { true, false })
+        {
+            if (!playback)
+            {
+                ShowVideo(false);
+                await Task.Delay(400);
+            }
+            double? buttonWidth = null;
+            foreach (var width in widths.Concat(widths.Reverse()))
+            {
+                int height = Math.Clamp(width * 2 / 3, 380, 620);
+                await Resize(new(Pixels(width), Pixels(height)));
+                double y = playback ? 14 : 18;
+                Near(At(_back).X, 22, "Back X");
+                Near(At(_brand).X, 65, "Icon X");
+                Near(At(_title, 0).X, 86, "Title X");
+                foreach (FrameworkElement item in new FrameworkElement[] { _back, _brand, _title })
+                    Near(At(item).Y, y, "Title row Y");
+                Near(At(_play).X, _root.ActualWidth / 2, "Play center");
+                Near(At(_play).Y, _root.ActualHeight - (playback ? 40 : 42), "Play bottom inset");
+                if (playback)
+                {
+                    var frame = _surface?.Frame ?? throw new InvalidOperationException("Missing video frame");
+                    Near(frame.Width, AppWindow.ClientSize.Width, "Video width");
+                    Near(frame.Height, AppWindow.ClientSize.Height, "Video height");
+                    Near(frame.Top, Pixels(30), "Video top");
+                    Near(frame.Bottom, AppWindow.ClientSize.Height - Pixels(113), "Video bottom");
+                }
+                else
+                {
+                    var left = At(_openFile, 0).X;
+                    var right = At(_openFile, 1).X;
+                    buttonWidth ??= right - left;
+                    Near(right - left, buttonWidth.Value, "Open file width");
+                    if (right > _root.ActualWidth || left < _titleBody.Margin.Left ||
+                        right - left < 132 || At(_openFile).Y + _openFile.ActualHeight / 2 > At(_transport).Y - 57)
+                        throw new InvalidOperationException($"Clipped Open file at {width}");
+                }
+            }
+        }
+        ShowVideo(true);
+        await Resize(original);
+        StartupLog.Mark($"PASS resize, title, transport and video bounds {UiText.LanguageTag}");
+    }
+}

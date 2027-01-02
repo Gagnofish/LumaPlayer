@@ -253,7 +253,7 @@ internal sealed partial class PlayerWindow
 
     private void FitTransport()
     {
-        var width = _root.ActualWidth;
+        var width = _layout?.Transport ?? 0;
         bool active = CurrentFile != null;
         static Visibility VisibleIf(bool value) => value ? Visibility.Visible : Collapsed;
         _timeline.Margin = active ? new(14, 0, 14, 0) : new(16, 0, 16, 0);
@@ -534,6 +534,7 @@ internal sealed partial class PlayerWindow
     private bool _captionHidden;
 
     private readonly ChromeMotion _motion = new();
+    private readonly System.Diagnostics.Stopwatch _chromeClock = System.Diagnostics.Stopwatch.StartNew();
     private readonly TranslateTransform _footerSlide = new(), _headerSlide = new();
     private bool _renderingChrome;
 
@@ -558,9 +559,14 @@ internal sealed partial class PlayerWindow
     {
         // Keep both rows measured. An opacity or transform change must never
         // result in a second layout pass that changes the video aspect ratio.
-        _motion.Target(visible, Environment.TickCount64, _playingView && _accessibility.AnimationsEnabled);
+        _motion.Target(visible, _chromeClock.ElapsedMilliseconds, _playingView && _accessibility.AnimationsEnabled);
         _transport.IsHitTestVisible = _titleBar.IsHitTestVisible = visible;
         if (!_motion.Running) { DrawChrome(); return; }
+        StartChromeRendering();
+    }
+
+    private void StartChromeRendering()
+    {
         if (_renderingChrome) return;
         _renderingChrome = true;
         CompositionTarget.Rendering += RenderChrome;
@@ -568,7 +574,14 @@ internal sealed partial class PlayerWindow
 
     private void RenderChrome(object? sender, object args)
     {
-        long now = Environment.TickCount64;
+        _videoLayoutPending = false;
+        if (!_motion.Running)
+        {
+            StopChromeAnimation();
+            MoveVideo();
+            return;
+        }
+        long now = _chromeClock.ElapsedMilliseconds;
         if (_accessibility.AnimationsEnabled) _motion.Tick(now);
         else _motion.Target(_motion.Visible, now, animate: false);
         DrawChrome();
@@ -583,7 +596,7 @@ internal sealed partial class PlayerWindow
 
     private void DrawChrome()
     {
-        if (!_motion.Running) StopChromeAnimation();
+        if (!_motion.Running && !_videoLayoutPending) StopChromeAnimation();
         var level = _motion.Level;
         if (level == 0 && !_full && !_captionHidden)
         {

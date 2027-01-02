@@ -81,13 +81,23 @@ internal static class View
         return row;
     }
 
+    // Wait for a full gap before returning to one line. A one-pixel change at
+    // the breakpoint must not keep moving the controls between rows.
+    public static bool StackControls(double width, double minimumWidth, bool stacked) =>
+        width < minimumWidth + (stacked ? 8 : 0);
+
     // These rows are hosted in a width-constrained grid or vertical stack.
     // Keep both buttons accessible if the localized labels need another line.
     public static StackPanel ButtonRow(double minimumWidth, params UIElement[] items)
     {
         var row = Row(8, items);
         row.SizeChanged += (_, e) =>
-            row.Orientation = e.NewSize.Width < minimumWidth ? Orientation.Vertical : Orientation.Horizontal;
+        {
+            bool stacked = row.Orientation == Orientation.Vertical;
+            bool narrow = StackControls(e.NewSize.Width, minimumWidth, stacked);
+            if (narrow != stacked)
+                row.Orientation = narrow ? Orientation.Vertical : Orientation.Horizontal;
+        };
         return row;
     }
 

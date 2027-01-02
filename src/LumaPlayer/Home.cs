@@ -10,8 +10,7 @@ internal sealed partial class PlayerWindow
         IsBackButtonVisible = NavigationViewBackButtonVisible.Collapsed, IsSettingsVisible = false,
         IsPaneToggleButtonVisible = false, IsTitleBarAutoPaddingEnabled = false,
         IsPaneOpen = true, OpenPaneLength = 320, CompactPaneLength = 48,
-        ExpandedModeThresholdWidth = 940, CompactModeThresholdWidth = 0,
-        PaneDisplayMode = NavigationViewPaneDisplayMode.Auto, AlwaysShowHeader = false
+        PaneDisplayMode = NavigationViewPaneDisplayMode.Left, AlwaysShowHeader = false
     };
     private readonly Dictionary<Location, NavigationViewItem> _destinations = new();
     private readonly Stack<(Location Page, string? Detail)> _trail = new();
@@ -68,7 +67,11 @@ internal sealed partial class PlayerWindow
         _body.Margin = new(1, 0, 0, 0);
         _navigation.Content = _body;
         _body.Place(_content);
-        _navigation.DisplayModeChanged += (_, _) => UpdateLayout();
+        _body.SizeChanged += (_, e) =>
+        {
+            // Clip the translated page, keeping the title and transport stationary.
+            _body.Clip = new RectangleGeometry { Rect = new(0, 0, e.NewSize.Width, e.NewSize.Height) };
+        };
         _navigation.ItemInvoked += (_, args) =>
         {
             if (args.InvokedItemContainer is NavigationViewItem { Tag: string playlist })
@@ -86,7 +89,7 @@ internal sealed partial class PlayerWindow
         pageTitle.Margin = new(56, 1, 0, 0);
         _heroImage.Margin = new(0, 0, 0, 6);
         var welcome = new StackPanel { VerticalAlignment = V.Center, Spacing = 8 };
-        welcome.Children.Add(Text(Pick("Welcome to Media Player", "欢迎使用新媒体播放器"), 28.5));
+        welcome.Children.Add(WrappedText(Pick("Welcome to Media Player", "欢迎使用新媒体播放器"), 28.5));
         var description = WrappedText(Pick("Play audio and video files and browse your personal library with this app.",
             "使用此应用播放音频和视频文件并浏览个人库。"), opacity: .65);
         description.MaxWidth = 364;
@@ -108,12 +111,26 @@ internal sealed partial class PlayerWindow
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(split, Pick("Open file", "打开文件"));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAcceleratorKey(split, "Ctrl+O");
         welcome.Children.Add(split);
-        _home.Place(new Viewbox
-        {
-            Child = Row(32, _heroImage, welcome),
-            Margin = new(21, 0, 12, 0), Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly
-        }, row: 1);
+        _home.Place(WelcomeRow(_heroImage, welcome, new(21, 0, 12, 0)), row: 1);
         Navigate(Location.Home);
+    }
+
+    // Give text and the action their native size. Only the illustration uses
+    // the remaining space, so a resize never transforms text or hit targets.
+    private static Grid WelcomeRow(FrameworkElement art, StackPanel prompt, Thickness margin)
+    {
+        var row = Columns(0, -1);
+        row.HorizontalAlignment = H.Center;
+        row.VerticalAlignment = V.Center;
+        row.Margin = margin;
+        row.Place(new Viewbox
+        {
+            Child = art, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly
+        });
+        prompt.MaxWidth = 380;
+        prompt.Margin = new(32, 0, 0, 0);
+        row.Place(prompt, 1);
+        return row;
     }
 
     private void Navigate(Location target, string? detail = null, bool remember = true, string? group = null)
@@ -156,21 +173,14 @@ internal sealed partial class PlayerWindow
         bool interrupted = _pageMotion != null;
         if (interrupted) ResetPageMotion();
         var next = _page == Location.Home ? (FrameworkElement)_home : LibraryPage();
-        if (!animate || !_accessibility.AnimationsEnabled || !_content.IsLoaded || ReferenceEquals(_content.Content, next))
+        // A second navigation supersedes the in-flight transition. Don't
+        // snap the previous content back and start another full slide.
+        if (interrupted || !animate || !_accessibility.AnimationsEnabled || !_content.IsLoaded || ReferenceEquals(_content.Content, next))
         {
             _content.Content = next;
             return;
         }
 
-        // Don't replay the outgoing animation or briefly restore a previous
-        // page if the user selects another destination mid-transition.
-        if (interrupted)
-        {
-            _content.Content = next;
-            _pageMotion = Motion(entering: true, back);
-            BeginMotion(_pageMotion, next);
-            return;
-        }
         _content.IsHitTestVisible = false;
         var leaving = _pageMotion = Motion(entering: false, back);
         leaving.Completed += (_, _) =>

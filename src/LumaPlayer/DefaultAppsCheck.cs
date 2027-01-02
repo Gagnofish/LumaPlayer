@@ -28,8 +28,14 @@ internal sealed partial class PlayerWindow
                 foreach (var group in Enum.GetValues<MediaGroup>())
                 {
                     var app = new DefaultAppRegistration(group, Environment.ProcessPath!);
-                    if (!app.Installed() || app.Remaining().Except(app.Extensions).Any())
+                    var remaining = app.Remaining();
+                    if (!app.Installed() || remaining.Except(app.Extensions).Any())
                         throw new InvalidOperationException($"Unexpected {group} registration");
+                    var button = buttons.Single(b => AutomationProperties.GetAutomationId(b) == "Defaults" + group);
+                    var count = ((Grid)button.Content).Children.OfType<TextBlock>().Single(t => Grid.GetColumn(t) == 2);
+                    var expected = $"{app.Extensions.Count - remaining.Length}/{app.Extensions.Count}";
+                    for (int i = 0; i < 80 && count.Text != expected; i++) await Task.Delay(50);
+                    if (count.Text != expected) throw new InvalidOperationException($"Incorrect {group} status: {count.Text}");
                     var consent = DefaultConsent(app, group.ToString(), app.Extensions.ToArray());
                     var details = consent.Children.OfType<Expander>().Single();
                     if (details.IsExpanded || details.Content is not DefaultFormatList formats ||
@@ -56,9 +62,10 @@ internal sealed partial class PlayerWindow
                         Math.Abs(origin.X - x) > 2 || Math.Abs(origin.Y - y) > 2)
                         throw new InvalidOperationException($"Uneven buttons at {width} DIP ({origin.X}, {origin.Y})");
                     var content = (Grid)button.Content;
-                    var title = content.Children.OfType<TextBlock>().Single();
-                    if (title.Text != AutomationProperties.GetName(button) || title.ActualWidth <= 0 || title.IsTextTrimmed)
-                        throw new InvalidOperationException($"Expected only the category name at {width} DIP");
+                    var title = content.Children.OfType<TextBlock>().Single(t => Grid.GetColumn(t) == 1);
+                    if (title.Text != AutomationProperties.GetName(button) ||
+                        content.Children.OfType<TextBlock>().Any(t => t.ActualWidth <= 0 || t.IsTextTrimmed))
+                        throw new InvalidOperationException($"Clipped category name or count at {width} DIP");
                     if (content.Children.Cast<FrameworkElement>().Any(item => Math.Abs(
                             item.TransformToVisual(button).TransformPoint(new(0, item.ActualHeight / 2)).Y
                             - button.ActualHeight / 2) > 1.5))

@@ -28,8 +28,8 @@ Get-FileHash -Algorithm SHA256 .\LumaPlayer-Setup-x64.exe
 
 ## Default apps
 
-1. In Luma Player, open **Settings → Default apps** and choose **Video**, **Music**, or **Pictures**.
-2. Review the count or expand **File types to change** for the exact list. Choose **Set as default** once for that category. Choose **Cancel** to leave everything as it is.
+1. In Luma Player, open **Settings → Default apps**. Each count shows how many types already open with Luma Player. Checking the counts runs in the background and leaves your defaults unchanged.
+2. Choose **Video**, **Music**, or **Pictures**. Expand **File types to change** to see the exact list. Choose **Apply in Settings** to start the batch, or **Cancel** to keep your current apps.
 3. Keep Windows Settings in front while Luma Player selects and confirms each file type. Windows will show its app chooser as it works. The other two categories stay unchanged.
 
 | Group | Registered file types |
@@ -40,7 +40,7 @@ Get-FileHash -Algorithm SHA256 .\LumaPlayer-Setup-x64.exe
 
 When the category is complete, Luma Player shows the verified count. It minimizes the Settings window it opened for you. If you already had Settings open, it stays open. Switching windows during the process stops it and keeps completed changes. Select the same category again to retry only the remaining types. A category that already uses Luma Player for every type needs no confirmation.
 
-The batch action uses Windows UI Automation and checks the effective handler with the Windows Shell. A different Windows Settings layout or an organization policy may prevent some changes. If that happens, Luma Player lists the outstanding types. Use **Open Windows Settings** to review them. Luma Player never writes the protected default selections directly.
+Windows 11 [requires system UI to change existing defaults](https://learn.microsoft.com/windows/apps/develop/windows-integration/default-apps-platform). The batch action uses Windows UI Automation and checks the effective handler with the Windows Shell. A different Settings layout or an organization policy may prevent some changes. If that happens, Luma Player lists the outstanding types. Use **Open Windows Settings** to review them. Luma Player never writes the protected default selections directly.
 
 See the [full list of registered file extensions](src/Luma.Core/MediaFormats.json). Actual playback depends on the codecs in the file and the installed mpv build. Still pictures stay open until you move on. Luma Player keeps pictures out of the music and video libraries.
 

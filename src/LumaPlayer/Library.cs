@@ -83,12 +83,6 @@ internal sealed partial class PlayerWindow
 
     private FrameworkElement LibraryPage()
     {
-        var page = new StackPanel { Spacing = 6, Margin = new(56, 0, 56, 28) };
-        page.SizeChanged += (_, args) =>
-        {
-            double inset = args.NewSize.Width + page.Margin.Left + page.Margin.Right < 600 ? 20 : 56;
-            if (page.Margin.Left != inset) page.Margin = new(inset, 0, inset, 28);
-        };
         bool library = _page is Location.Music or Location.Videos;
         if (!library) _librarySelection.Clear();
         var heading = _page switch
@@ -104,6 +98,22 @@ internal sealed partial class PlayerWindow
             _librarySelection.Clear();
             return EmptyLibraryPage(heading);
         }
+        const double compactInset = 20, fullInset = 56, bodyWidth = 600 - 2 * fullInset;
+        var page = new StackPanel { Spacing = 6, Margin = new(fullInset, 0, fullInset, 28) };
+        var scroll = new ScrollViewer { Content = page };
+        scroll.SizeChanged += (sender, args) =>
+        {
+            // Use the viewport, not the child's previous margins. Let the gutters
+            // absorb the first 72 DIP of shrinkage without reflowing the list.
+            double scale = ((ScrollViewer)sender).XamlRoot?.RasterizationScale ?? 1;
+            double gutters = Math.Clamp(Math.Round(args.NewSize.Width * scale) - Math.Round(bodyWidth * scale),
+                Math.Round(2 * compactInset * scale), Math.Round(2 * fullInset * scale));
+            // Give an odd spare pixel to the right so the body never pulses by a pixel.
+            double left = Math.Floor(gutters / 2);
+            double right = gutters - left;
+            if (Math.Round(page.Margin.Left * scale) != left || Math.Round(page.Margin.Right * scale) != right)
+                page.Margin = new(left / scale, 0, right / scale, 28);
+        };
         var header = Columns(0, -1);
         header.Margin = new(0, 0, 0, 18);
         if (_page == Location.Music)
@@ -115,7 +125,9 @@ internal sealed partial class PlayerWindow
             title.RowDefinitions.Add(new() { Height = GridLength.Auto });
             title.SizeChanged += (_, args) =>
             {
-                bool narrow = args.NewSize.Width < (IsChinese ? 360 : 458);
+                bool stacked = Grid.GetRow(selector) == 1;
+                bool narrow = StackControls(args.NewSize.Width, IsChinese ? 360 : 458, stacked);
+                if (stacked == narrow) return;
                 Grid.SetRow(selector, narrow ? 1 : 0);
                 Grid.SetColumn(selector, narrow ? 0 : 1);
                 Grid.SetColumnSpan(selector, narrow ? 2 : 1);
@@ -137,7 +149,6 @@ internal sealed partial class PlayerWindow
         if (library)
             header.Place(CommandButton(Pick("Add folder", "添加文件夹"), () => PickFolder(music: _page == Location.Music), "\uE8F4"), 1);
         page.Children.Add(header);
-        var scroll = new ScrollViewer { Content = page };
         switch (_page)
         {
             case Location.Settings:

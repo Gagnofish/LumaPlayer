@@ -6,6 +6,35 @@ static void Check(bool ok, string name)
     Console.WriteLine($"PASS {name}");
 }
 
+foreach (double scale in new[] { 1, 1.25, 1.5, 1.75, 2, 2.5 })
+{
+    WindowLayout? last = null;
+    int navigationChanges = 0, transportChanges = 0;
+    var widths = Enumerable.Range((int)(320 * scale), (int)(800 * scale));
+    foreach (int px in widths.Concat(widths.Reverse()))
+    {
+        // Include the opposite one-pixel delta often reported after rounding.
+        foreach (int position in new[] { px, px - 1, px + 1, px })
+        {
+            var width = position / scale;
+            var next = WindowLayout.Measure(width, width, last);
+            if (last is { } prior)
+            {
+                if (prior.Expanded != next.Expanded) navigationChanges++;
+                if (prior.Transport != next.Transport) transportChanges++;
+            }
+            if (next.Transport > width + 8 || (width < 928 && next.Expanded) || (width >= 952 && !next.Expanded))
+                throw new Exception($"Unexpected layout at {width} DIP: {next}");
+            last = next;
+        }
+    }
+    Check(navigationChanges == 2 && transportChanges == 16, $"no repeated reflow at {scale:P0} during drag");
+}
+var wide = WindowLayout.Measure(1140, 1140, null);
+var docked = WindowLayout.Measure(1140, 792, wide);
+Check(wide.Expanded && !docked.Expanded && wide.Transport == docked.Transport,
+    "opening a panel narrows navigation without shifting the playback controls");
+
 var scrub = new SeekGesture();
 scrub.Begin(0);
 var previews = new List<double>();
