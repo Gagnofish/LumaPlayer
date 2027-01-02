@@ -121,8 +121,11 @@ internal sealed partial class PlayerWindow
         if (_closing || !_playingView || _viewSwitch != null || file != _player?.FileGeneration ||
             surface.Frame == null || !surface.ProjectionPending) return;
         surface.RevealProjection();
-        _player?.ReleaseFirstFrame();
         _backing.Background = Brush(0xFF000000);
+        // The full XAML layer includes the logo. Let it fade over the
+        // stationary first frame before switching back to just the bars.
+        if (_launchCover != null) FadeLaunchCover();
+        else _player?.ReleaseFirstFrame();
     }
 
     private async void OnSwitchRendered(object? sender, RenderedEventArgs args)
@@ -166,6 +169,7 @@ internal sealed partial class PlayerWindow
         // without first resizing mpv to the thumbnail for a single frame.
         if (reversing) return;
         if (!_playingView && !_closing) MoveVideo();
+        _surface?.RevealProjection();
         _surface?.ProjectPage(false);
         if (!_closing) TintChrome();
     }

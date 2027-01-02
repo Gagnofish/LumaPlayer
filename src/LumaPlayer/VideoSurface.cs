@@ -24,7 +24,6 @@ internal sealed class VideoSurface : IDisposable
     internal bool ProjectionPending { get; private set; }
     internal void ProjectPage(bool show)
     {
-        if (!show) RevealProjection();
         _projectPage = show;
         _overlay?.ProjectPage(show);
     }
@@ -76,7 +75,7 @@ internal sealed class VideoSurface : IDisposable
             origin.Y, root.ActualHeight - origin.Y - target.ActualHeight, target.XamlRoot.RasterizationScale, visible, notice);
     }
 
-    public void Position(VideoLayout frame, FrameworkElement root, double top, double bottom)
+    public void Position(VideoLayout frame, FrameworkElement root, double top, double bottom, bool behindCover = false)
     {
         if (Handle == 0) return;
         if (PreviewVisible) Hide();
@@ -102,8 +101,10 @@ internal sealed class VideoSurface : IDisposable
             catch (Exception error)
             {
                 _overlayUnavailable = true;
+                if (behindCover) ShowWindow(Handle, 0);
                 ReleaseOverlay();
                 StartupLog.Mark($"Using clipped video controls ({error.HResult:X8})");
+                if (behindCover) return;
             }
         }
 

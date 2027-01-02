@@ -21,7 +21,9 @@ internal sealed partial class PlayerWindow : Window
         RequestedTheme = ElementTheme.Dark, IsTabStop = true
     };
     private readonly Grid _transport = new();
-    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(80) };
+    private static readonly TimeSpan PlaybackInterval = TimeSpan.FromMilliseconds(80);
+    private readonly DispatcherTimer _timer = new() { Interval = PlaybackInterval };
+    private long _fastPollUntil;
     private readonly InfoBar _notice = new() { Margin = new(12, 0, 12, 0) };
     private readonly PlaybackHistory _history = new();
     private readonly Viewbox _brand = TitleMark();
@@ -48,6 +50,11 @@ internal sealed partial class PlayerWindow : Window
             StartupLog.Diagnostic ? [] : Environment.GetCommandLineArgs().Skip(1).ToArray();
         bool videoLaunch = _startupFiles.FirstOrDefault(f => !IsSubtitle(f)) is { } file &&
             !MediaLibrary.IsAudio(file) && !MediaLibrary.IsPicture(file);
+        if (videoLaunch)
+        {
+            _launchFiles = Task.Run(() => AvailableFiles(_startupFiles));
+            _launchEngine = PrepareLaunchEngineAsync(_launchFiles, _shutdownToken.Token);
+        }
         _root.Language = UiText.LanguageTag;
         Title = AppName;
         _hwnd = WindowNative.GetWindowHandle(this);
@@ -213,6 +220,13 @@ internal sealed partial class PlayerWindow : Window
         _stage.Background = switching ? Clear : videoBase;
         var layer = Brush(dark ? 0x07FFFFFFu : 0x80FFFFFFu);
         var chrome = Brush(overlay ? 0xB31D1D1Du : opening ? 0xFF1D1D1Du : 0xFF141414u);
+        // The caption buttons must stay above the launch cover. Fade the
+        // title bar's tint underneath it, on the same layer as the footer.
+        if (!switching)
+        {
+            _switchHeader.Visibility = _launchCover != null ? Visibility.Visible : Collapsed;
+            if (_launchCover != null) _switchHeader.Background = chrome;
+        }
         _titleBar.Background = !switching && _playingView && _launchCover == null ? chrome : Clear;
         _transport.Background = switching ? Clear : _playingView ? chrome : layer;
         _transport.BorderBrush = _playingView ? Clear : Brush(0x32000000);
@@ -331,7 +345,10 @@ internal sealed partial class PlayerWindow : Window
 
     private void MoveVideo()
     {
-        if (_closing || _surface == null || _launchCover != null || (_playingView && _videoLayoutPending)) return;
+        if (_closing || _surface == null || (_playingView && _videoLayoutPending)) return;
+        // Only stage a clipped first frame under the logo. A fallback
+        // child without a region would obscure the running animation.
+        if (_launchCover != null && !_surface.ProjectionPending) return;
         if (_playingView && !_modal && _stage.XamlRoot is { } root &&
             _player is { PlaybackReady: true, Width: > 0, Height: > 0 } player && CurrentFile != null && !_loading)
         {
@@ -344,7 +361,9 @@ internal sealed partial class PlayerWindow : Window
             }
             player.SetSubtitleViewport(frame.Height, bottom);
             bool wasComposited = _surface.Composited;
-            _surface.Position(frame, _root, _titleBar.ActualHeight + _notifications.ActualHeight, _transport.ActualHeight);
+            if (_launchCover != null && !wasComposited) _surface.ProjectPage(true);
+            _surface.Position(frame, _root, _titleBar.ActualHeight + _notifications.ActualHeight, _transport.ActualHeight,
+                behindCover: _launchCover != null);
             if (_surface.Composited != wasComposited) TintChrome();
             if (!wasComposited && _surface.Composited && _surface.ProjectionPending && _viewSwitch == null)
                 CompositionTarget.Rendered += OnFirstFrameRendered;
@@ -409,13 +428,13 @@ internal sealed partial class PlayerWindow : Window
     private readonly CancellationTokenSource _shutdownToken = new();
     private bool _installing;
 
-    private async Task<bool> PrepareEngine()
+    private async Task<bool> PrepareEngine(Task<bool>? preparation = null)
     {
         if (_player != null) return true;
         _installing = true;
         try
         {
-            if (!await MpvDistribution.PrepareAsync(_shutdownToken.Token))
+            if (!await (preparation ?? MpvDistribution.PrepareAsync(_shutdownToken.Token)))
             {
                 if (StartupLog.Diagnostic || _closing) return false;
                 EndFileLaunch();
@@ -463,15 +482,23 @@ internal sealed partial class PlayerWindow : Window
 
     private async void Accept(IEnumerable<string> paths, string? first = null) => await OpenFilesAsync(paths, first);
 
+    private static string[] AvailableFiles(string[] paths) => paths.Distinct(StringComparer.OrdinalIgnoreCase)
+        .Where(f => MpvPlayer.IsWebMedia(f) || File.Exists(f)).ToArray();
+
     private async Task OpenFilesAsync(IEnumerable<string> paths, string? first)
     {
         if (_closing || _installing) return;
         var target = _player?.FileGeneration;
-        var candidates = paths.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         bool startup = ReferenceEquals(paths, _startupFiles);
-        var files = candidates.Length > 1 || startup
-            ? await Task.Run(() => candidates.Where(f => MpvPlayer.IsWebMedia(f) || File.Exists(f)).ToArray())
-            : candidates.Where(f => MpvPlayer.IsWebMedia(f) || File.Exists(f)).ToArray();
+        string[] files;
+        if (startup && _launchFiles != null) files = await _launchFiles;
+        else
+        {
+            var candidates = paths.ToArray();
+            files = candidates.Length > 1 || startup
+                ? await Task.Run(() => AvailableFiles(candidates))
+                : AvailableFiles(candidates);
+        }
         // A slow drive may respond after the user opened a different file.
         if (_closing || _installing || startup && target != _player?.FileGeneration) return;
         if (first != null && !files.Contains(first, StringComparer.OrdinalIgnoreCase))
@@ -493,7 +520,7 @@ internal sealed partial class PlayerWindow : Window
             else Notify(Pick("Open a video before adding subtitles.", "请先打开视频，再添加字幕。"), true);
             return;
         }
-        if (!await PrepareEngine()) return;
+        if (!await PrepareEngine(startup ? _launchEngine : null)) return;
         SavePosition();
         _index = -1;
         _files = media;
@@ -534,6 +561,13 @@ internal sealed partial class PlayerWindow : Window
         _resumeFrom = StartupLog.Diagnostic || _pictureFile ? 0 : _history.ResumePosition(CurrentFile!);
         _player.Load(CurrentFile!, _resumeFrom, holdFirstFrame: _launchProgress != null);
         if (_index < 0 || _player == null) return;
+        if (_player.WaitingForPresentation)
+        {
+            // FileLoaded and the dimensions can arrive on separate ticks.
+            // Bound the higher cadence for slow disks and network sources.
+            _fastPollUntil = Environment.TickCount64 + 1500;
+            _timer.Interval = TimeSpan.FromMilliseconds(16);
+        }
         _player.SetVolume(_volume.Value);
         _player.SetMuted(_muted);
         _player.SetSpeed(1);
@@ -571,6 +605,12 @@ internal sealed partial class PlayerWindow : Window
         // Drain decoder events under the logo so the dimensions and first
         // frame are ready without exposing the paused state to the UI.
         _player?.Poll();
+        if (_fastPollUntil != 0 && (now >= _fastPollUntil || _player is not { WaitingForPresentation: true } ||
+            _player is { PlaybackReady: true, Width: > 0, Height: > 0 }))
+        {
+            _fastPollUntil = 0;
+            _timer.Interval = PlaybackInterval;
+        }
         // A minimized window may receive neither animation completion nor
         // a rendered frame until restored. Audio should still start.
         if (_player is { WaitingForPresentation: true, PlaybackReady: true } &&
@@ -579,7 +619,8 @@ internal sealed partial class PlayerWindow : Window
             RemoveLaunchCover();
             _player.ReleaseFirstFrame();
         }
-        if (_launchCover != null || _player == null || CurrentFile == null) return;
+        if (_player == null || CurrentFile == null) return;
+        if (_launchCover != null && _player is not { PlaybackReady: true, Width: > 0, Height: > 0 }) return;
         if (_player.Loaded)
         {
             if (_pictureFile)
@@ -615,7 +656,12 @@ internal sealed partial class PlayerWindow : Window
             (_player.PlaybackReady || _player.Width > 0 || _player.AudioOnly))
         {
             UpdateControls(now);
-            EndFileLaunch(showTitle: true);
+            RestoreLaunchControls(animate: true);
+        }
+        if (_launchCover != null)
+        {
+            MoveVideo();
+            return;
         }
         if (!StartupLog.Diagnostic) SyncSystemControls(now);
         if (!_checkingSubtitles) UpdateChrome(now);

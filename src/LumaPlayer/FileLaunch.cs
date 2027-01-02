@@ -10,7 +10,17 @@ internal sealed partial class PlayerWindow
     private Border? _launchCover;
     private ProgressBar? _launchProgress;
     private Storyboard? _launchFade;
+    private readonly Task<string[]>? _launchFiles;
+    private readonly Task<bool>? _launchEngine;
     private bool _homeOnBack;
+
+    // Validate the selection before mapping any native code. Both steps can
+    // overlap the construction of the WinUI window, even on a cold launch.
+    private static async Task<bool> PrepareLaunchEngineAsync(Task<string[]> selection, CancellationToken token)
+    {
+        var files = await selection.ConfigureAwait(false);
+        return files.Any(f => !IsSubtitle(f)) && await MpvDistribution.PrepareAsync(token).ConfigureAwait(false);
+    }
 
     // Mica can paint its light system fallback before XAML has presented
     // even one frame. Supply the video window's color at composition level.
@@ -73,11 +83,16 @@ internal sealed partial class PlayerWindow
     private async Task BeginFileLaunchAsync()
     {
         if (_launchCover == null) return;
-        // File lookup, engine verification and decoding the first paused
-        // frame all run during the same logo hold.
+        // Slow sources still get the loading bar. A committed first frame
+        // can start the same transition earlier.
         try { await Task.Delay(450, _shutdownToken.Token); }
         catch (OperationCanceledException) { return; }
-        if (_launchCover == null) return;
+        FadeLaunchCover();
+    }
+
+    private void FadeLaunchCover()
+    {
+        if (_launchCover == null || _launchFade != null) return;
         if (_launchProgress != null) _launchProgress.IsIndeterminate = true;
         // Independent animations can finish a composition frame before
         // Completed is dispatched. Their base values must already match
@@ -87,7 +102,15 @@ internal sealed partial class PlayerWindow
         var motion = _launchFade = new Storyboard();
         AddEntrance(motion, _launchCover, "Opacity", 1, 0);
         AddEntrance(motion, _heading, "Opacity", 0, 1);
-        motion.Completed += (_, _) => { if (_launchFade == motion) RemoveLaunchCover(); };
+        if (_launchProgress == null) AddTitleEntrance(motion);
+        motion.Completed += (_, _) =>
+        {
+            if (_launchFade != motion) return;
+            RemoveLaunchCover();
+            // Update the title and timeline on this frame, without waiting
+            // for the next normal playback timer tick.
+            Poll();
+        };
         try { motion.Begin(); }
         catch (Exception e) when (e is COMException or UnauthorizedAccessException) { RemoveLaunchCover(); }
     }
@@ -102,10 +125,11 @@ internal sealed partial class PlayerWindow
         _heading.Opacity = 1;
         _back.IsHitTestVisible = true;
         Canvas.SetZIndex(_titleBar, 0);
+        if (_viewSwitch == null) _surface?.ProjectPage(false);
         if (!_closing) TintChrome();
     }
 
-    private void EndFileLaunch(bool showTitle = false)
+    private void EndFileLaunch()
     {
         if (!_playingView && _homeOnBack)
         {
@@ -116,6 +140,11 @@ internal sealed partial class PlayerWindow
             AutomationProperties.SetName(_back, Pick("Back", "返回"));
         }
         RemoveLaunchCover();
+        RestoreLaunchControls(animate: false);
+    }
+
+    private void RestoreLaunchControls(bool animate)
+    {
         if (_launchProgress == null) return;
         _launchProgress.IsIndeterminate = false;
         _timeline.Children.Remove(_launchProgress);
@@ -125,17 +154,22 @@ internal sealed partial class PlayerWindow
         _nowSlot.IsHitTestVisible = true;
         if (_closing) return;
         TintChrome();
-        if (!showTitle || !_accessibility.AnimationsEnabled) return;
+        // If the frame arrived early, the title joins the logo's timeline.
+        if (!animate || !_accessibility.AnimationsEnabled || _launchCover != null && _launchFade == null) return;
+        var entrance = new Storyboard();
+        AddTitleEntrance(entrance);
+        try { entrance.Begin(); }
+        catch (Exception e) when (e is COMException or UnauthorizedAccessException) { }
+    }
 
+    private void AddTitleEntrance(Storyboard entrance)
+    {
         // The clip on the outer slot keeps the file name inside the footer.
         // Leave the text transform free for the library/playing transition.
         var slide = new TranslateTransform();
         _nowSlot.RenderTransform = slide;
-        var entrance = new Storyboard();
         AddEntrance(entrance, _nowSlot, "Opacity", 0, 1);
         AddEntrance(entrance, slide, "Y", 16, 0);
-        try { entrance.Begin(); }
-        catch (Exception e) when (e is COMException or UnauthorizedAccessException) { }
     }
 
     private static void AddEntrance(Storyboard motion, DependencyObject target, string property, double from, double to)
