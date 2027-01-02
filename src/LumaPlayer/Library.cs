@@ -552,7 +552,7 @@ internal sealed partial class PlayerWindow
         }
     }
 
-    private async Task<bool> Confirm(string title, object content, string primary)
+    private async Task<bool> Confirm(string title, object content, string primary, bool accentPrimary = false)
     {
         if (_picking || _closing) return false;
         _picking = true;
@@ -564,6 +564,17 @@ internal sealed partial class PlayerWindow
                 Title = title, Content = content, PrimaryButtonText = primary, CloseButtonText = Pick("Cancel", "取消"),
                 XamlRoot = _root.XamlRoot, RequestedTheme = _root.RequestedTheme
             };
+            if (accentPrimary && Application.Current.Resources.TryGetValue("AccentButtonStyle", out var style))
+            {
+                // Emphasize the action without making Enter automatically
+                // accept a change to system defaults.
+                dialog.PrimaryButtonStyle = (Style)style;
+                foreach (var state in new[] { "", "PointerOver", "Pressed" })
+                {
+                    dialog.Resources["AccentButtonForeground" + state] = Ink;
+                    dialog.Resources["AccentButtonBackground" + state] = state == "" ? Accent : AccentHover;
+                }
+            }
             _modal = true;
             _surface?.Hide();
             return await dialog.ShowAsync() == ContentDialogResult.Primary && !_closing;

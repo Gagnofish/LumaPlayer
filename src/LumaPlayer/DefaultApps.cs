@@ -6,16 +6,18 @@ namespace LumaPlayer;
 
 internal sealed partial class PlayerWindow
 {
-    private DefaultAppsPanel DefaultAppSettings()
+    private bool _assigningDefaults;
+
+    private DefaultAppsPanel DefaultAppSettings(InfoBar result)
     {
         var choices = new DefaultAppsPanel();
-        void Add(string group, string title, string glyph)
+        void Add(MediaGroup group, string title, string glyph)
         {
             var content = Columns(24, 0, 14);
             content.ColumnSpacing = 12;
             content.Place(Icon(glyph, 20));
             content.Place(WrappedText(title), 1);
-            content.Place(Icon("\uE8A7", 12), 2).Opacity = .75;
+            content.Place(Icon("\uE76C", 12), 2).Opacity = .75;
 
             var button = new Button
             {
@@ -23,40 +25,193 @@ internal sealed partial class PlayerWindow
                 HorizontalAlignment = H.Stretch, HorizontalContentAlignment = H.Stretch,
                 VerticalAlignment = V.Stretch, VerticalContentAlignment = V.Center
             };
-            var help = Pick($"Choose default apps for {title.ToLowerInvariant()} in Windows Settings.",
-                $"在 Windows 设置中选择{title}文件的默认应用。");
+            var help = Pick($"Set Luma Player as the default for {title.ToLowerInvariant()}.",
+                $"将 Luma Player 设为{title}文件的默认应用。");
             AutomationProperties.SetName(button, title);
             AutomationProperties.SetHelpText(button, help);
             AutomationProperties.SetAutomationId(button, "Defaults" + group);
             ToolTipService.SetToolTip(button, help);
-            button.Click += (_, _) => OpenDefaults(group);
+            button.Click += async (_, _) => await SetDefaults(group, title, choices, result);
             choices.Children.Add(button);
         }
 
-        Add("Video", Pick("Video", "视频"), "\uE8B2");
-        Add("Music", Pick("Music", "音乐"), "\uE8D6");
-        Add("Pictures", Pick("Pictures", "图片"), "\uE8B9");
+        Add(MediaGroup.Video, Pick("Video", "视频"), "\uE8B2");
+        Add(MediaGroup.Music, Pick("Music", "音乐"), "\uE8D6");
+        Add(MediaGroup.Pictures, Pick("Pictures", "图片"), "\uE8B9");
         return choices;
     }
 
-    private async void OpenDefaults(string group)
+    private static StackPanel DefaultConsent(DefaultAppRegistration app, string title, string[] pending)
     {
-        // The three per-user registrations point to the same player. Windows
-        // owns the choice of default program for each extension.
-        const string settings = "ms-settings:defaultapps";
-        string name = Uri.EscapeDataString($"Luma Player - {group}");
-        try
+        var body = new StackPanel { Spacing = 12 };
+        int total = app.Extensions.Count;
+        body.Children.Add(WrappedText(Pick(
+            $"This will change {pending.Length} of {total} file types in {title}. The other categories will stay the same.",
+            $"共 {total} 种{title}格式，其中 {pending.Length} 种将改用 Luma Player 打开。其他类别不变。")));
+        var formats = new Expander
         {
-            if (await Launcher.LaunchUriAsync(new Uri($"{settings}?registeredAppUser={name}"))) return;
+            Header = Pick("File types to change", "将更改的文件类型"),
+            Content = FormatList(pending),
+            HorizontalAlignment = H.Stretch, HorizontalContentAlignment = H.Stretch
+        };
+        AutomationProperties.SetAutomationId(formats, "DefaultFormats");
+        body.Children.Add(formats);
+        body.Children.Add(WrappedText(Pick(
+            "Luma Player will select and confirm each type in Windows Settings. Keep Settings in front. Switching windows stops the process and keeps completed changes.",
+            "Luma Player 将在 Windows 设置中逐项确认。请保持设置窗口在前台。\n切换窗口会停止操作，已完成的更改会保留。"),
+            13, opacity: .8));
+        return body;
+    }
+
+    private static DefaultFormatList FormatList(string[] extensions)
+    {
+        var files = new DefaultFormatList();
+        foreach (var ext in extensions) files.Children.Add(Text(ext, 13));
+        return files;
+    }
+
+    private async Task SetDefaults(MediaGroup group, string title, DefaultAppsPanel choices, InfoBar result)
+    {
+        if (_assigningDefaults || _picking || _closing) return;
+        _assigningDefaults = true;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(_shutdownToken.Token);
+        void Unloaded(object sender, RoutedEventArgs args) => stop.Cancel();
+        choices.Unloaded += Unloaded;
+        foreach (var button in choices.Children.OfType<Button>()) button.IsEnabled = false;
+        var app = new DefaultAppRegistration(group, Environment.ProcessPath!);
+        void Status(string message, InfoBarSeverity severity, Button? action = null, string[]? outstanding = null)
+        {
+            result.Severity = severity;
+            result.Message = message;
+            result.ActionButton = action;
+            result.Content = outstanding == null ? null : FormatList(outstanding);
+            if (result.Content is DefaultFormatList files) files.Margin = new(0, 0, 8, 12);
+            result.IsClosable = severity != InfoBarSeverity.Informational;
+            result.IsOpen = true;
+            // The row can be at the very bottom of the Settings viewport.
+            // Bring the outcome into view without changing keyboard focus.
+            if (severity != InfoBarSeverity.Informational)
+            {
+                result.UpdateLayout();
+                result.StartBringIntoView();
+            }
         }
-        catch (Exception) { }
+        Button WindowsSettings() => CommandButton(Pick("Open Windows Settings", "打开 Windows 设置"),
+            () => OpenWindowsSettings(app));
+        void Finish(string[] remaining, bool stopped = false)
+        {
+            int total = app.Extensions.Count;
+            if (StartupLog.Diagnostic) StartupLog.Mark($"Default apps {group} verified {total - remaining.Length}/{total}");
+            if (remaining.Length == 0)
+            {
+                Status(Pick($"All {total} file types in {title} open with Luma Player.",
+                    $"全部 {total} 种{title}格式已默认使用 Luma Player 打开。"), InfoBarSeverity.Success);
+                return;
+            }
+            var message = Pick(
+                $"{total - remaining.Length} of {total} set. Select {title} to retry the types below.",
+                $"已设置 {total - remaining.Length} / {total} 项。点击“{title}”可继续设置以下格式。");
+            if (stopped) message = Pick("Stopped. ", "已停止。") + message;
+            Status(message, InfoBarSeverity.Warning, stopped ? null : WindowsSettings(), remaining);
+        }
+
         try
         {
-            if (await Launcher.LaunchUriAsync(new Uri(settings))) return;
+            Status(Pick("Checking current defaults…", "正在检查当前默认应用…"), InfoBarSeverity.Informational);
+            var pending = await Task.Run(() => app.Installed() ? app.Remaining() : null);
+            if (stop.IsCancellationRequested) return;
+            if (pending == null)
+            {
+                Status(Pick("Run the Luma Player installer again to register these file types.",
+                    "请重新运行 Luma Player 安装程序，注册这些文件类型。"), InfoBarSeverity.Warning, WindowsSettings());
+                return;
+            }
+            if (pending.Length == 0) { Finish(pending); return; }
+
+            result.IsOpen = false;
+            if (!await Confirm(Pick($"Open {title.ToLowerInvariant()} with Luma Player?",
+                    $"默认用 Luma Player 打开{title}？"), DefaultConsent(app, title, pending),
+                    Pick("Set as default", "确认设置"), accentPrimary: true) || stop.IsCancellationRequested) return;
+
+            var cancel = CommandButton(Pick("Stop", "停止"), stop.Cancel);
+            Status(Pick("Opening Windows Settings…", "正在打开 Windows 设置…"), InfoBarSeverity.Informational, cancel);
+            int count = 0;
+            var progress = new Progress<string>(ext =>
+            {
+                if (stop.IsCancellationRequested || result.ActionButton != cancel) return;
+                count++;
+                result.Message = Pick($"Setting defaults in Windows   {count} / {pending.Length}   {ext}",
+                    $"正在设置默认应用   {count} / {pending.Length}   {ext}");
+            });
+            bool stopped = false;
+            try
+            {
+                var visibleBefore = WindowsDefaultPicker.VisibleWindows();
+                if (await Launcher.LaunchUriAsync(app.Settings) && !stop.IsCancellationRequested)
+                    await Task.Run(() => new WindowsDefaultPicker(app, stop.Token).Apply(pending, progress, visibleBefore));
+            }
+            catch (OperationCanceledException) { stopped = true; }
+            catch (Exception e) { StartupLog.Mark($"Default apps: {e.GetType().Name}"); }
+            if (_closing || !choices.IsLoaded) return;
+            var remaining = await Task.Run(app.Remaining);
+            if (_closing || !choices.IsLoaded) return;
+            Finish(remaining, stopped || stop.IsCancellationRequested);
+        }
+        catch (Exception)
+        {
+            if (!_closing) Status(Pick("Couldn’t verify your default apps. Check Windows Settings.",
+                "无法验证当前默认应用，请在 Windows 设置中检查。"), InfoBarSeverity.Warning, WindowsSettings());
+        }
+        finally
+        {
+            choices.Unloaded -= Unloaded;
+            if (result.Severity == InfoBarSeverity.Informational) result.IsOpen = false;
+            foreach (var button in choices.Children.OfType<Button>()) button.IsEnabled = true;
+            _assigningDefaults = false;
+        }
+    }
+
+    private async void OpenWindowsSettings(DefaultAppRegistration app)
+    {
+        try
+        {
+            if (await Launcher.LaunchUriAsync(app.Settings)) return;
         }
         catch (Exception) { }
         Notify(Pick("Open Settings > Apps > Default apps in Windows and search for Luma Player.",
             "请在 Windows 设置的“应用 > 默认应用”中搜索 Luma Player。"), true);
+    }
+}
+
+// One unbroken extension per cell. Use measured widths so that a narrow
+// confirmation dialog and larger text both get fewer columns automatically.
+internal sealed partial class DefaultFormatList : Panel
+{
+    private int _columns;
+    private double _height;
+
+    protected override Size MeasureOverride(Size available)
+    {
+        double width = 0;
+        _height = 0;
+        foreach (var label in Children)
+        {
+            label.Measure(new(double.PositiveInfinity, double.PositiveInfinity));
+            width = Math.Max(width, label.DesiredSize.Width);
+            _height = Math.Max(_height, Math.Ceiling(label.DesiredSize.Height) + 6);
+        }
+        double cell = Math.Ceiling(width) + 16;
+        double desiredWidth = Math.Min(available.Width, cell * Math.Min(7, Children.Count));
+        _columns = Math.Max(1, (int)Math.Floor(desiredWidth / cell));
+        return new(desiredWidth, Math.Ceiling((double)Children.Count / _columns) * _height);
+    }
+
+    protected override Size ArrangeOverride(Size size)
+    {
+        double width = size.Width / _columns;
+        for (int i = 0; i < Children.Count; i++)
+            Children[i].Arrange(new(i % _columns * width, i / _columns * _height, width, _height));
+        return size;
     }
 }
 

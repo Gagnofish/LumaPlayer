@@ -41,6 +41,20 @@ try
         !MediaLibrary.IsPicture("caption.srt") && !MediaLibrary.IsPicture("a.zip") &&
         MediaLibrary.IsAudio("sound.thd") && MediaLibrary.IsMedia("movie.ivf"),
         "picture, music and video classification excludes covers from the video library");
+    var categories = Enum.GetValues<MediaGroup>();
+    var allFormats = categories.SelectMany(MediaLibrary.Extensions).ToList();
+    Check(allFormats.Count == allFormats.Distinct(StringComparer.OrdinalIgnoreCase).Count() &&
+          allFormats.All(ext => ext.Length > 1 && ext[0] == '.' && ext.Skip(1).All(char.IsAsciiLetterOrDigit)),
+          "each file extension belongs to exactly one default app category");
+    foreach (var group in categories)
+    {
+        var formats = MediaLibrary.Extensions(group);
+        Check(formats.Count > 0 && formats.SequenceEqual(formats.Order(StringComparer.OrdinalIgnoreCase)) &&
+            formats.All(ext => MediaLibrary.IsPicture("item" + ext) == (group == MediaGroup.Pictures) &&
+                               MediaLibrary.IsAudio("item" + ext) == (group == MediaGroup.Music) &&
+                               MediaLibrary.IsMedia("item" + ext) == (group != MediaGroup.Pictures)),
+            $"default app confirmation and library agree on {group} formats");
+    }
     var tracks = await MusicCatalog.ReadAsync([song, missingSong, loose]);
     Check(tracks[1] == new SongMetadata(missingSong, "遗失.现场版", "未知艺术家", "未知专辑", "未知流派"),
           "missing tag fallback retains Unicode filename and metadata placeholders");

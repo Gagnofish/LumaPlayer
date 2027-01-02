@@ -94,7 +94,10 @@ internal sealed partial class PlayerWindow
             Description(Pick("Scan your folders again to update the Music and Video libraries.", "重新扫描已添加的文件夹，更新音乐库和视频库。")));
 
         Section(Pick("Default apps", "默认应用"));
-        sections.Children.Add(DefaultAppSettings());
+        var defaultsResult = new InfoBar();
+        AutomationProperties.SetAutomationId(defaultsResult, "DefaultAppsResult");
+        sections.Children.Add(DefaultAppSettings(defaultsResult));
+        sections.Children.Add(defaultsResult);
 
         Section(Pick("Personalization", "个性化"));
         ChoiceCard(Pick("App theme", "应用主题"), "\uE771", [Pick("Light", "浅色"), Pick("Dark", "深色"), Pick("Use system setting", "使用系统设置")],

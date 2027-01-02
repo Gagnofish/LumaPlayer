@@ -35,7 +35,8 @@ for library in graph.values():
     for key in ["native", "runtime"]:
         for name in library.get(key, {}):
             assert Path(name).name.casefold() in files, name
-for name in ["Assets/LumaFallback.otf", "licenses/fonts/LumaFallback.txt", "licenses/fluent/FluentSystemIcons.txt",
+for name in ["Interop.UIAutomationClient.dll", "licenses/UIAutomationClient.LICENSE.txt",
+             "Assets/LumaFallback.otf", "licenses/fonts/LumaFallback.txt", "licenses/fluent/FluentSystemIcons.txt",
              "Assets/Welcome.png", "Assets/Mark.png", "Assets/Luma.ico", "Microsoft.UI.Xaml.Controls.pri",
              "Microsoft.UI.pri", "Microsoft.WindowsAppRuntime.pri", "licenses/libmpv/COPYING.LGPLv3"]:
     assert (root / name).stat().st_size > 0

@@ -35,6 +35,8 @@
     <Content Include="../../docs/home.png" Link="docs/home.png" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../docs/playing.png" Link="docs/playing.png" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="1.8.260803003" GeneratePathProperty="true" />
+    <PackageReference Include="Interop.UIAutomationClient" Version="10.19041.0" GeneratePathProperty="true" />
+    <Content Include="$(PkgInterop_UIAutomationClient)/LICENSE.txt" Link="licenses/UIAutomationClient.LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="$(PkgMicrosoft_Web_WebView2)/LICENSE.txt" Link="licenses/WebView2.txt" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="$(PkgMicrosoft_Web_WebView2)/NOTICE.txt" Link="licenses/WebView2.NOTICE.txt" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="$(PkgMicrosoft_WindowsAppSDK_WinUI)/license.txt" Link="licenses/WindowsAppSDK.txt" CopyToOutputDirectory="PreserveNewest" />

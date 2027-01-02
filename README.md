@@ -1,6 +1,6 @@
 # Luma Player
 
-Luma Player is a Windows 11 x64 media player with a WinUI 3 interface and [mpv](https://github.com/mpv-player/mpv) playback. Browse your music and videos, switch audio tracks, and adjust subtitles without leaving the player. Luma Player runs alongside Windows Media Player and leaves your default apps unchanged.
+Luma Player is a Windows 11 x64 media player with a WinUI 3 interface and [mpv](https://github.com/mpv-player/mpv) playback. Browse your music and videos, switch audio tracks, and adjust subtitles without leaving the player. It runs alongside Windows Media Player. Installing or updating Luma Player leaves your existing default apps in place.
 
 **[Download the Windows 11 x64 installer](https://github.com/Gagnofish/LumaPlayer/releases/latest/download/LumaPlayer-Setup-x64.exe)** · [Release notes and checksums](https://github.com/Gagnofish/LumaPlayer/releases) · [Offline playback setup](docs/libmpv.md)
 
@@ -28,15 +28,21 @@ Get-FileHash -Algorithm SHA256 .\LumaPlayer-Setup-x64.exe
 
 ## Default apps
 
-In **Settings → Default apps**, choose **Video**, **Music**, or **Pictures**. Windows opens the corresponding group, where you can confirm which file types should open in Luma Player. If Windows opens the general Default apps page, search for **Luma Player** and select the group.
+1. In Luma Player, open **Settings → Default apps** and choose **Video**, **Music**, or **Pictures**.
+2. Review the count or expand **File types to change** for the exact list. Choose **Set as default** once for that category. Choose **Cancel** to leave everything as it is.
+3. Keep Windows Settings in front while Luma Player selects and confirms each file type. Windows will show its app chooser as it works. The other two categories stay unchanged.
 
-| Group | Examples |
+| Group | Registered file types |
 | --- | --- |
-| Video | MP4, MKV, WebM, MOV, AVI, M2TS |
-| Music | MP3, FLAC, AAC, M4A, WAV, Opus |
-| Pictures | JPEG, PNG, GIF, WebP, AVIF, TIFF |
+| Video | 34 |
+| Music | 33 |
+| Pictures | 18 |
 
-The installer registers [these file extensions](src/Luma.Core/MediaFormats.json) for the current user. It leaves your existing choices in place. Actual playback depends on the codecs in the file and the installed mpv build. Still pictures stay open until you move on. Luma Player keeps pictures out of the music and video libraries.
+When the category is complete, Luma Player shows the verified count. It minimizes the Settings window it opened for you. If you already had Settings open, it stays open. Switching windows during the process stops it and keeps completed changes. Select the same category again to retry only the remaining types. A category that already uses Luma Player for every type needs no confirmation.
+
+The batch action uses Windows UI Automation and checks the effective handler with the Windows Shell. A different Windows Settings layout or an organization policy may prevent some changes. If that happens, Luma Player lists the outstanding types. Use **Open Windows Settings** to review them. Luma Player never writes the protected default selections directly.
+
+See the [full list of registered file extensions](src/Luma.Core/MediaFormats.json). Actual playback depends on the codecs in the file and the installed mpv build. Still pictures stay open until you move on. Luma Player keeps pictures out of the music and video libraries.
 
 ## Browse and play
 
@@ -53,7 +59,7 @@ Right-click the playback area and open **Playback options → Seek and repeat**.
 | Action | Shortcut | What to expect |
 | --- | --- | --- |
 | Go to time | `G` | Enter seconds, minutes and seconds, or hours, minutes and seconds. Press Enter to jump. For example, `90.5` and `1:30.500` both jump to 90.5 seconds. |
-| Previous or next frame | `,` or `.` | Step through video and stay paused. Accuracy depends on the source and decoder, especially near the last frame or with variable frame rates. Clear an active A–B loop before stepping. |
+| Previous or next frame | `,` or `.` | Tap several times to step through video while paused. Reversing direction cancels queued steps. Play or seek to leave frame inspection. Accuracy depends on the file and decoder. Clear an active A–B loop before stepping. |
 | Repeat a section | `L` | Press once at the start (A), again at least half a second later (B), and once more to clear. If paused, press Space to play the section. |
 
 When a section is marked, the repeat button shows **A** or **A–B**. Click it to clear the marks. Seeking outside an active loop or loading another file also clears it. Your queue repeat mode stays the same.
@@ -181,4 +187,4 @@ The [release workflow](.github/workflows/release.yml) tests installation, startu
 
 ## Third-party software
 
-See [libmpv setup and licensing](docs/libmpv.md) for engine sources, checksums, and replacement instructions. Playback controls use six SVG paths from [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) 1.1.348 under the MIT license. The fallback font is a subset of Noto Sans CJK SC distributed under the SIL Open Font License 1.1. License texts are in [tools/licenses](tools/licenses) and the installed `licenses` folder.
+See [libmpv setup and licensing](docs/libmpv.md) for engine sources, checksums, and replacement instructions. Playback controls use six SVG paths from [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) 1.1.348 under the MIT license. The default app picker uses [Interop.UIAutomationClient](https://github.com/Roemer/UIAutomation-Interop) 10.19041.0 under the MIT license. The fallback font is a subset of Noto Sans CJK SC distributed under the SIL Open Font License 1.1. License texts are in [tools/licenses](tools/licenses) and the installed `licenses` folder.

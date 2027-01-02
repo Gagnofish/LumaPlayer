@@ -22,6 +22,10 @@ public sealed class MediaLibrary
     public static bool IsPicture(string path) => Formats["Pictures"].Contains(Path.GetExtension(path));
     public static bool IsMedia(string path) => IsAudio(path) || Formats["Video"].Contains(Path.GetExtension(path));
 
+    // Keep confirmation, verification and Setup on the same three allowlists.
+    public static IReadOnlyList<string> Extensions(MediaGroup group) =>
+        Formats[group.ToString()].Order(StringComparer.OrdinalIgnoreCase).ToArray();
+
     private sealed class Index
     {
         public string Theme { get; set; } = "Dark";

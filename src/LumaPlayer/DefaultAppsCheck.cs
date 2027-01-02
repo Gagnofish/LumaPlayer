@@ -21,6 +21,24 @@ internal sealed partial class PlayerWindow
                     .SequenceEqual(new[] { "DefaultsVideo", "DefaultsMusic", "DefaultsPictures" }))
                 throw new InvalidOperationException("Unexpected category order");
 
+            // Match the installed per-user capabilities against the exact
+            // executable that is running. Never open Settings in diagnostics.
+            if (Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") == "github-hosted")
+            {
+                foreach (var group in Enum.GetValues<MediaGroup>())
+                {
+                    var app = new DefaultAppRegistration(group, Environment.ProcessPath!);
+                    if (!app.Installed() || app.Remaining().Except(app.Extensions).Any())
+                        throw new InvalidOperationException($"Unexpected {group} registration");
+                    var consent = DefaultConsent(app, group.ToString(), app.Extensions.ToArray());
+                    var details = consent.Children.OfType<Expander>().Single();
+                    if (details.IsExpanded || details.Content is not DefaultFormatList formats ||
+                        !formats.Children.OfType<TextBlock>().Select(t => t.Text).SequenceEqual(app.Extensions))
+                        throw new InvalidOperationException($"Incomplete {group} confirmation");
+                }
+                StartupLog.Mark($"PASS default apps confirmation and registration {UiText.LanguageTag}");
+            }
+
             // Use a constrained content area so the same test can run on a small desktop.
             foreach (var width in new[] { 720, 310, 720 })
             {
