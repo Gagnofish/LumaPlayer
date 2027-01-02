@@ -1,6 +1,5 @@
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Markup;
-using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.Windows.Storage.Pickers;
 
 namespace LumaPlayer;
@@ -566,36 +565,16 @@ internal sealed partial class PlayerWindow
         }
     }
 
-    // In-place presentation runs WinUI's entrance transition, but it does
-    // not provide a modal backdrop. Keep a hit target behind the dialog
-    // even when the dimming layer is still transparent.
+    // The transparent grid intercepts clicks without changing the brightness
+    // of the title, page or transport. Only the dialog itself should animate.
     private async Task<ContentDialogResult> ShowPageDialogAsync(ContentDialog dialog)
     {
         var host = new Grid { Background = Clear, TabFocusNavigation = Microsoft.UI.Xaml.Input.KeyboardNavigationMode.Cycle };
         Grid.SetRowSpan(host, _root.RowDefinitions.Count);
-        var shade = host.Place(new Border
-        {
-            Background = Application.Current.Resources.TryGetValue("ContentDialogSmokeFill", out var fill)
-                && fill is Brush brush ? brush : Brush(0x4D000000),
-            Opacity = 0
-        });
+        dialog.Resources["ContentDialogSmokeFill"] = Clear;
         host.Place(dialog);
         _root.Children.Add(host);
-        void Fade(double to, int ms)
-        {
-            if (!_accessibility.AnimationsEnabled) { shade.Opacity = to; return; }
-            var change = new DoubleAnimation { To = to, Duration = TimeSpan.FromMilliseconds(ms) };
-            Storyboard.SetTarget(change, shade);
-            Storyboard.SetTargetProperty(change, "Opacity");
-            new Storyboard { Children = { change } }.Begin();
-        }
-        try
-        {
-            dialog.Closing += (_, args) => { if (!args.Cancel) Fade(0, 100); };
-            var result = dialog.ShowAsync(ContentDialogPlacement.InPlace);
-            Fade(1, 167);
-            return await result;
-        }
+        try { return await dialog.ShowAsync(ContentDialogPlacement.InPlace); }
         finally { _root.Children.Remove(host); }
     }
 

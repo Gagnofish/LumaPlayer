@@ -81,12 +81,15 @@ internal sealed partial class PlayerWindow
             if (!Equals(dialog.Title, title) || !Descendants(body).OfType<TextBlock>().Any(t => t.Text.Contains(label)))
                 throw new InvalidOperationException("Unexpected dialog content for " + id);
             if (dialog.Parent is not Grid host || host.Parent != _root ||
-                host.Background == null || !host.IsHitTestVisible ||
+                host.Background is not SolidColorBrush { Color.A: 0 } || !host.IsHitTestVisible ||
+                host.TabFocusNavigation != Microsoft.UI.Xaml.Input.KeyboardNavigationMode.Cycle ||
+                host.Children.Count != 1 ||
                 Math.Abs(host.ActualWidth - _root.ActualWidth) > 1 ||
                 Math.Abs(host.ActualHeight - _root.ActualHeight) > 1)
-                throw new InvalidOperationException("Missing full-window dialog backdrop for " + id);
+                throw new InvalidOperationException("Expected a transparent full-window input shield for " + id);
 
-            // Measure the actual dialog surface relative to its dimming layer.
+            // Check the applied template as well as the hit target. A smoke
+            // layer here would still dim the whole window during the transition.
             DependencyObject? node = body;
             while (node != null && node is not Border { Name: "BackgroundElement" })
                 node = VisualTreeHelper.GetParent(node);
@@ -94,8 +97,10 @@ internal sealed partial class PlayerWindow
                 throw new InvalidOperationException("Missing dialog surface for " + id);
             await Wait(() => overlay.Visibility == Visibility.Visible && surface.ActualHeight > 0 &&
                 (surface.RenderTransform is not ScaleTransform zoom || Math.Abs(zoom.ScaleX - 1) < .001), "Settle " + id);
-            await Wait(() => host.Children.OfType<Border>().Any(b => b.Background != null && b.Opacity > .99),
-                "Dim the page behind " + id);
+            if (Descendants(overlay).OfType<Microsoft.UI.Xaml.Shapes.Rectangle>().Any(r =>
+                r.Name == "SmokeLayerBackground" && r.Visibility == Visibility.Visible &&
+                r.Fill is not (null or SolidColorBrush { Color.A: 0 })))
+                throw new InvalidOperationException("Dialog dimmed the player behind " + id);
             var center = surface.TransformToVisual(overlay).TransformPoint(new(surface.ActualWidth / 2, surface.ActualHeight / 2));
             if (Math.Abs(center.X - overlay.ActualWidth / 2) > 2 || Math.Abs(center.Y - overlay.ActualHeight / 2) > 2 ||
                 surface.ActualWidth > _root.ActualWidth + 1 || surface.ActualHeight > _root.ActualHeight + 1)
