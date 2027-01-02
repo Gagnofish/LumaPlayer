@@ -571,6 +571,10 @@ internal sealed partial class PlayerWindow
     {
         var host = new Grid { Background = Clear, TabFocusNavigation = Microsoft.UI.Xaml.Input.KeyboardNavigationMode.Cycle };
         Grid.SetRowSpan(host, _root.RowDefinitions.Count);
+        // WinUI animates the opacity of the entire dialog layout root.
+        // Size it to the panel instead of stretching it over the player.
+        dialog.HorizontalAlignment = H.Center;
+        dialog.VerticalAlignment = V.Center;
         dialog.Resources["ContentDialogSmokeFill"] = Clear;
         host.Place(dialog);
         _root.Children.Add(host);

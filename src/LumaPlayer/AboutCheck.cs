@@ -101,8 +101,10 @@ internal sealed partial class PlayerWindow
                 r.Name == "SmokeLayerBackground" && r.Visibility == Visibility.Visible &&
                 r.Fill is not (null or SolidColorBrush { Color.A: 0 })))
                 throw new InvalidOperationException("Dialog dimmed the player behind " + id);
-            var center = surface.TransformToVisual(overlay).TransformPoint(new(surface.ActualWidth / 2, surface.ActualHeight / 2));
-            if (Math.Abs(center.X - overlay.ActualWidth / 2) > 2 || Math.Abs(center.Y - overlay.ActualHeight / 2) > 2 ||
+            if (overlay.ActualWidth > surface.ActualWidth + 1 || overlay.ActualHeight > surface.ActualHeight + 1)
+                throw new InvalidOperationException("Animated layer extends beyond the dialog for " + id);
+            var center = surface.TransformToVisual(_root).TransformPoint(new(surface.ActualWidth / 2, surface.ActualHeight / 2));
+            if (Math.Abs(center.X - _root.ActualWidth / 2) > 2 || Math.Abs(center.Y - _root.ActualHeight / 2) > 2 ||
                 surface.ActualWidth > _root.ActualWidth + 1 || surface.ActualHeight > _root.ActualHeight + 1)
                 throw new InvalidOperationException("Off-center or clipped dialog " + id);
             if (id == "AboutShortcuts")
