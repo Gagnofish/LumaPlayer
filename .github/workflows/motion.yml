@@ -1,4 +1,4 @@
-name: Verify live resizing, submenus and pointer on Windows
+name: Verify Windows update notice during home and video launches
 on:
   push:
     branches: [test/resize-and-submenus-0229]
@@ -27,9 +27,9 @@ jobs:
         run: |
           if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') {throw 'Hosted only'}
           ./tools/Get-Mpv.ps1
-          ./tools/qa/stage.ps1
+          ./tools/qa/notice.ps1
       - name: Build Windows candidate
         run: dotnet publish src/LumaPlayer -c Release -warnaserror -o artifacts/next
       - name: Measure the new build
         if: success() || failure()
-        run: ./tools/qa/run.ps1 next
+        run: ./tools/qa/notice.ps1
