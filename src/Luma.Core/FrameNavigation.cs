@@ -13,7 +13,7 @@ public sealed partial class MpvPlayer
     private long _lastStepAt;
 
     internal bool FrameStepsPending => _forwardFrom.HasValue || _backwardFrom.HasValue || _pendingSteps != 0;
-    internal bool DisplayPaused => Paused || Ended || FrameStepsPending;
+    internal bool DisplayPaused => Paused && !WaitingForPresentation || Ended || FrameStepsPending;
 
     private void ClearFrameSteps()
     {
@@ -44,6 +44,7 @@ public sealed partial class MpvPlayer
     public bool StepFrame(bool backward)
     {
         if (!CanStepFrame || !backward && Ended && !_leavingEnd && _pendingSteps >= 0) return false;
+        WaitingForPresentation = false;
 
         // If the seek finishes while still playing, the first decoded frame
         // can advance before we poll its restart. Freeze the target now,

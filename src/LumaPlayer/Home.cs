@@ -117,7 +117,6 @@ internal sealed partial class PlayerWindow
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAcceleratorKey(split, "Ctrl+O");
         welcome.Children.Add(split);
         _home.Place(WelcomeRow(_heroImage, welcome, new(21, 0, 12, 0)), row: 1);
-        Navigate(Location.Home);
     }
 
     // Give text and the action their native size. Only the illustration uses
@@ -193,6 +192,8 @@ internal sealed partial class PlayerWindow
 
     private void RenderPage(bool animate, bool back = false)
     {
+        // A shell launch can play a whole video without ever visiting Home.
+        if (_navigation.Content == null) SetupHome();
         _thumbnailGeneration++;
         var current = _page switch
         {

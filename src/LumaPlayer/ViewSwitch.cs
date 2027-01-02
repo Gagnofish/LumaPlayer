@@ -121,6 +121,7 @@ internal sealed partial class PlayerWindow
         if (_closing || !_playingView || _viewSwitch != null || file != _player?.FileGeneration ||
             surface.Frame == null || !surface.ProjectionPending) return;
         surface.RevealProjection();
+        _player?.ReleaseFirstFrame();
         _backing.Background = Brush(0xFF000000);
     }
 

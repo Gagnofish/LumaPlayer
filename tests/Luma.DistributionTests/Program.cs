@@ -16,8 +16,14 @@ try
     var store = new MpvStore(app, temp.FullName, client);
 
     Check(!store.Installed && !await store.VerifyAsync(), "no automatic download at startup");
+    Check(store.Load(_ => 1, allowSetup: true) == 0 && transport.Requests == 0,
+        "opening with no engine offers setup without downloading");
     await Rejects<DllNotFoundException>(() => Task.FromResult(store.Load(_ => 1)));
     File.WriteAllText(portable, "user supplied build");
+    await Rejects<BadImageFormatException>(() => Task.FromResult(
+        store.Load(_ => throw new BadImageFormatException(), allowSetup: true)));
+    await Rejects<OperationCanceledException>(() => Task.FromResult(
+        store.Load(_ => 1, allowSetup: true, new CancellationToken(canceled: true))));
     await store.InstallAsync();
     Check(store.Installed && await store.VerifyAsync() && store.Load(path => path == portable ? 1 : 0) == 1 &&
         transport.Requests == 0 && !Directory.Exists(cache), "app-local override never contacts GitHub");
@@ -60,13 +66,20 @@ try
     Check(values[0] == 0 && values[^1] == 100 && values.Count > 3 && values.SequenceEqual(values.Order()),
         "monotone progress with completion after publication");
     Check(store.Load(path => path == dll ? 1 : 0) == 1, "resolver uses the verified versioned cache");
+    await Rejects<DllNotFoundException>(() => Task.FromResult(
+        store.Load(_ => throw new DllNotFoundException(), allowSetup: true)));
+    int mappings = 0;
+    Check(store.Load(path => { mappings++; return path == dll ? 1 : 0; }, allowSetup: true) == 1 &&
+        mappings == 1, "startup maps the verified DLL once and preserves loader failures");
 
     var originalLicense = File.ReadAllBytes(license);
     File.WriteAllText(license, "changed");
     Check(!await store.VerifyAsync(), "detect changed license");
+    Check(store.Load(_ => 1, allowSetup: true) == 0, "startup rejects a damaged license before mapping");
     File.WriteAllBytes(license, originalLicense);
     using (var edit = File.OpenWrite(dll)) edit.WriteByte(0);
     Check(!await store.VerifyAsync(), "detect one-byte change to cached library");
+    Check(store.Load(_ => 1, allowSetup: true) == 0, "startup rejects a byte change before mapping");
     await Rejects<InvalidDataException>(() => Task.FromResult(store.Load(_ => 1)));
     File.WriteAllText(portable, "custom");
     Check(await store.VerifyAsync() && store.Load(path => path == portable ? 1 : 0) == 1,

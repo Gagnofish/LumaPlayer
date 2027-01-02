@@ -24,12 +24,17 @@ public static class MpvDistribution
     public static Task InstallAsync(IProgress<int>? progress = null, CancellationToken token = default) =>
         Store.InstallAsync(progress, token);
 
+    // Verify and map the same open files on a worker. The P/Invoke resolver
+    // can then reuse the module without hashing the DLL again on the UI thread.
+    public static Task<bool> PrepareAsync(CancellationToken token = default) =>
+        Task.Run(() => LoadWindows(allowSetup: true, token) != 0, token);
+
     // Never unload or switch the native module in an active process.
-    internal static nint LoadWindows()
+    internal static nint LoadWindows(bool allowSetup = false, CancellationToken token = default)
     {
         lock (LoadLock)
         {
-            if (_module == 0) _module = Store.Load(NativeLibrary.Load);
+            if (_module == 0) _module = Store.Load(NativeLibrary.Load, allowSetup, token);
             return _module;
         }
     }
@@ -50,7 +55,7 @@ internal sealed class MpvStore(string appDirectory, string localData, HttpClient
     private string Active => Path.Combine(_root, "active.json");
     private string Previous => Path.Combine(_root, "previous.json");
     private string Cached(Record info, string file) => Path.Combine(_root, info.Version, file);
-    private string? _loadedVersion;
+    private volatile string? _loadedVersion;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _failed = new();
     internal bool Custom => File.Exists(_adjacent);
     internal bool Installed => Custom || Candidates().Any(info => File.Exists(Cached(info, DllName)));
@@ -114,14 +119,18 @@ internal sealed class MpvStore(string appDirectory, string localData, HttpClient
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 
-    internal nint Load(Func<string, nint> load)
+    internal nint Load(Func<string, nint> load, bool allowSetup = false, CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
         if (Custom) return load(_adjacent);
         Exception? problem = null;
+        Exception? loadFailure = null;
         foreach (var info in Candidates())
         {
+            token.ThrowIfCancellationRequested();
             string path = Cached(info, DllName);
             if (!File.Exists(path) || !File.Exists(Cached(info, LicenseName))) continue;
+            bool verified = false;
             try
             {
                 // Keep a read-only share while mapping precisely the verified file.
@@ -130,6 +139,8 @@ internal sealed class MpvStore(string appDirectory, string localData, HttpClient
                 if (Convert.ToHexStringLower(SHA256.HashData(license)) != info.License ||
                     Convert.ToHexStringLower(SHA256.HashData(dll)) != info.Dll)
                     throw new InvalidDataException(Pick("The mpv engine failed verification. Download it again.", "播放内核校验失败，请重新下载。"));
+                token.ThrowIfCancellationRequested();
+                verified = true;
                 var module = load(path);
                 _loadedVersion = info.Version;
                 return module;
@@ -137,10 +148,15 @@ internal sealed class MpvStore(string appDirectory, string localData, HttpClient
             catch (Exception e) when (e is IOException or InvalidDataException or DllNotFoundException
                                       or BadImageFormatException or UnauthorizedAccessException)
             {
-                problem = e;
+                if (verified) loadFailure = e;
+                else problem = e;
                 if (info != Bundled) _failed.TryAdd(info.Version, 0);
             }
         }
+        // Only offer a download for a missing or damaged cache. A verified
+        // library that Windows could not map needs a different error message.
+        if (loadFailure != null) throw loadFailure;
+        if (allowSetup) return 0;
         throw problem ?? new DllNotFoundException(Pick("The mpv engine was not found.", "未找到播放内核。"));
     }
 

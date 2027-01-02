@@ -73,8 +73,8 @@ internal sealed partial class PlayerWindow
     private async Task BeginFileLaunchAsync()
     {
         if (_launchCover == null) return;
-        // Overlap the native logo hold with engine verification. Start the
-        // decoder as the cover fades so even a short clip plays from frame one.
+        // File lookup, engine verification and decoding the first paused
+        // frame all run during the same logo hold.
         try { await Task.Delay(450, _shutdownToken.Token); }
         catch (OperationCanceledException) { return; }
         if (_launchCover == null) return;

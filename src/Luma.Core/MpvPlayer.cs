@@ -137,17 +137,33 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
         && !string.IsNullOrWhiteSpace(uri.Host) && uri.UserInfo.Length == 0
         && !path.Any(char.IsControl);
 
-    public void Load(string path, double startSeconds = 0)
+    internal bool WaitingForPresentation { get; private set; }
+
+    public void Load(string path, double startSeconds = 0) => Load(path, startSeconds, holdFirstFrame: false);
+
+    internal void Load(string path, double startSeconds, bool holdFirstFrame)
     {
         var file = IsWebMedia(path) ? new Uri(path).AbsoluteUri : Path.GetFullPath(path);
         ResetFile();
+        // Set pause before loadfile so even a tiny clip cannot advance
+        // or output sound while the opening animation is still visible.
+        if (holdFirstFrame)
+        {
+            SetPaused(true);
+            WaitingForPresentation = true;
+        }
         // A file-local start point lets mpv decode the resume frame first.
         // It also expires automatically when the next file replaces this one.
         if (double.IsFinite(startSeconds) && startSeconds > 0)
             Send(Request.Load, "loadfile", file, "replace", "-1", "start=" + Number(startSeconds));
         else
             Send(Request.Load, "loadfile", file, "replace");
-        SetPaused(false);
+        if (!holdFirstFrame) SetPaused(false);
+    }
+
+    internal void ReleaseFirstFrame()
+    {
+        if (WaitingForPresentation && !IsDisposed) SetPaused(false);
     }
 
     public void Stop()
@@ -164,7 +180,7 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
         if (_generation != 0) mpv_unobserve_property(_handle, _generation);
         _generation++;
         CancelTestFrame();
-        _loadAccepted = _started = Loaded = PlaybackReady = Ended = false;
+        _loadAccepted = _started = Loaded = PlaybackReady = Ended = WaitingForPresentation = false;
         _seekable = _leavingEnd = _pendingEnd = _transportStream = HasVideoFrames = false;
         FrameDuration = 0;
         _seekTarget = null;
@@ -183,12 +199,16 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
     public void TogglePause()
     {
         if (!Loaded) return;
-        if (Ended || FrameStepsPending) SetPaused(false);
+        if (WaitingForPresentation) SetPaused(true);
+        else if (Ended || FrameStepsPending) SetPaused(false);
         else Send(Request.Control, "cycle", "pause");
     }
 
     public void SetPaused(bool paused)
     {
+        // A deliberate Play or Pause takes precedence over the eventual
+        // compositor callback, even if the decoder is already paused.
+        WaitingForPresentation = false;
         if (paused) ClearFrameSteps();
         else InterruptFrameSteps();
         if (Ended && !paused && !_leavingEnd) Seek(0);

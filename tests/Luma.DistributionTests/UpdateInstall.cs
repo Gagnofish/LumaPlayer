@@ -79,6 +79,9 @@ internal static class UpdateInstall
         check(partial.InstallerPath == null && store.CurrentVersion == next.Engine.Version && await store.VerifyAsync() &&
             File.Exists(Path.Combine(cache, "libmpv-2.dll")), "bad installer hash cannot prevent a valid independent engine update");
         File.WriteAllText(Path.Combine(folder, "Engines", "0.44.0", "libmpv-2.dll"), "damaged");
+        check(new MpvStore(folder, folder, client, folder).Load(
+                path => path == Path.Combine(cache, "libmpv-2.dll") ? 1 : 0, allowSetup: true) == 1,
+            "startup loads the verified previous version directly when the update is corrupt");
         check(await store.VerifyAsync() && store.CurrentVersion == engine.Version,
             "damaged new library falls back to verified previous version");
         var selector = Path.Combine(folder, "Engines", "active.json");

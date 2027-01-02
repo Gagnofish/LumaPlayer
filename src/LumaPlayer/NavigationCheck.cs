@@ -34,7 +34,7 @@ internal sealed partial class PlayerWindow
             await Wait(() =>
             {
                 Require(_audio.Visibility == Collapsed, "Album artwork visible while opening a video");
-                return p.PlaybackReady && p.CanStepFrame && _seek.IsEnabled &&
+                return p.PlaybackReady && !p.Paused && p.Position > 0 && p.CanStepFrame && _seek.IsEnabled &&
                     _surface is { Frame: not null, ProjectionPending: false };
             }, "Video ready");
             Require(_launchCover == null && _launchFade == null && _launchProgress == null &&
@@ -56,7 +56,9 @@ internal sealed partial class PlayerWindow
             StartupLog.Mark($"PASS resume notice {UiText.LanguageTag} centered, auto-dismissed");
             await CheckResizeAsync();
             Require(!_homeOnBack && _backing.RequestedTheme == _root.RequestedTheme &&
-                SystemBackdrop is not LaunchBackdrop, "File launch background still active in the library");
+                SystemBackdrop is not LaunchBackdrop && ReferenceEquals(_navigation.Content, _body) &&
+                _destinations.ContainsKey(Location.Home),
+                "File launch did not restore the library and its background");
             await CheckChromeAsync();
             await CheckPageMotionAsync();
             await CheckNowPlayingAsync();

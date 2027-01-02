@@ -392,9 +392,30 @@ try
     Check(!player.PlaybackReady && !player.AudioOnly, "opening video clears the previous presentation");
     Expect("first playback starts at the saved time without a second seek", () =>
         player.PlaybackReady && !player.AudioOnly && player.Position is >= 3.45 and < 4.5 && !player.ExactSeekPending);
+    foreach (var start in new[] { 0d, 3.5 })
+    {
+        player.Load(video, start, holdFirstFrame: true);
+        Expect("decode the launch frame while paused", () => player.PlaybackReady && player.Paused &&
+            player.Width == 160 && Math.Abs(player.Position - start) < .05);
+        Thread.Sleep(250);
+        player.Poll();
+        Check(Math.Abs(player.Position - start) < .05 && player.Paused && !player.DisplayPaused,
+            "opening animation does not consume the clip or present a manual pause");
+        player.ReleaseFirstFrame();
+        Expect("continue from the held frame", () => !player.Paused && player.Position > start + .1);
+    }
+    player.Load(video, 0, holdFirstFrame: true);
+    Expect("prepare another first frame", () => player.PlaybackReady && player.Paused);
+    player.TogglePause();
+    player.ReleaseFirstFrame();
+    Thread.Sleep(200);
+    player.Poll();
+    Check(player.DisplayPaused && player.Position < .05, "presentation respects an explicit pause");
+    player.Load(video, 0, holdFirstFrame: true);
     player.Load(video);
     Expect("a file-local start does not affect the next load", () =>
-        player.PlaybackReady && player.VideoCodec == "ffv1" && player.Position is > 0 and < 1.5);
+        player.PlaybackReady && !player.Paused && !player.WaitingForPresentation &&
+        player.VideoCodec == "ffv1" && player.Position is > 0 and < 1.5);
     FrameNavigationTests.Run(player, video, audio, picture, (title, check) => Expect(title, check));
 
     var variable = Path.Combine(directory.FullName, "variable-frame-rate.mkv");
