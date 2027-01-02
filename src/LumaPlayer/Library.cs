@@ -1,7 +1,7 @@
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Markup;
-using Windows.Storage.Pickers;
-using WinRT.Interop;
+using Microsoft.UI.Xaml.Media.Animation;
+using Microsoft.Windows.Storage.Pickers;
 
 namespace LumaPlayer;
 
@@ -566,6 +566,39 @@ internal sealed partial class PlayerWindow
         }
     }
 
+    // In-place presentation runs WinUI's entrance transition, but it does
+    // not provide a modal backdrop. Keep a hit target behind the dialog
+    // even when the dimming layer is still transparent.
+    private async Task<ContentDialogResult> ShowPageDialogAsync(ContentDialog dialog)
+    {
+        var host = new Grid { Background = Clear, TabFocusNavigation = Microsoft.UI.Xaml.Input.KeyboardNavigationMode.Cycle };
+        Grid.SetRowSpan(host, _root.RowDefinitions.Count);
+        var shade = host.Place(new Border
+        {
+            Background = Application.Current.Resources.TryGetValue("ContentDialogSmokeFill", out var fill)
+                && fill is Brush brush ? brush : Brush(0x4D000000),
+            Opacity = 0
+        });
+        host.Place(dialog);
+        _root.Children.Add(host);
+        void Fade(double to, int ms)
+        {
+            if (!_accessibility.AnimationsEnabled) { shade.Opacity = to; return; }
+            var change = new DoubleAnimation { To = to, Duration = TimeSpan.FromMilliseconds(ms) };
+            Storyboard.SetTarget(change, shade);
+            Storyboard.SetTargetProperty(change, "Opacity");
+            new Storyboard { Children = { change } }.Begin();
+        }
+        try
+        {
+            dialog.Closing += (_, args) => { if (!args.Cancel) Fade(0, 100); };
+            var result = dialog.ShowAsync(ContentDialogPlacement.InPlace);
+            Fade(1, 167);
+            return await result;
+        }
+        finally { _root.Children.Remove(host); }
+    }
+
     private async Task<bool> Confirm(string title, object content, string primary, bool accentPrimary = false)
     {
         if (_picking || _closing) return false;
@@ -591,7 +624,7 @@ internal sealed partial class PlayerWindow
             }
             _modal = true;
             _surface?.Hide();
-            return await dialog.ShowAsync() == ContentDialogResult.Primary && !_closing;
+            return await ShowPageDialogAsync(dialog) == ContentDialogResult.Primary && !_closing;
         }
         catch (Exception) { Notify(Pick("Couldn't open the dialog. Try again later.", "无法显示对话框，请稍后重试。"), true); return false; }
         finally { _picking = _modal = false; MoveVideo(); }
@@ -676,14 +709,12 @@ internal sealed partial class PlayerWindow
         _picking = true;
         try
         {
-            var picker = new FolderPicker
+            var picker = new FolderPicker(AppWindow.Id)
             {
                 CommitButtonText = play ? Pick("Open folder", "打开文件夹") : Pick("Add folder", "添加文件夹"),
                 SuggestedStartLocation = music ? PickerLocationId.MusicLibrary : PickerLocationId.VideosLibrary
             };
-            picker.FileTypeFilter.Add("*");
-            InitializeWithWindow.Initialize(picker, _hwnd);
-            var folder = await picker.PickSingleFolderAsync();
+            var folder = await ShowPickerAsync(() => picker.PickSingleFolderAsync().AsTask());
             if (folder == null || _closing) return;
             if (play || append)
             {

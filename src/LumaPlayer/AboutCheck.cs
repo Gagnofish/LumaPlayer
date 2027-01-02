@@ -80,9 +80,13 @@ internal sealed partial class PlayerWindow
             var body = (FrameworkElement)dialog.Content;
             if (!Equals(dialog.Title, title) || !Descendants(body).OfType<TextBlock>().Any(t => t.Text.Contains(label)))
                 throw new InvalidOperationException("Unexpected dialog content for " + id);
+            if (dialog.Parent is not Grid host || host.Parent != _root ||
+                host.Background == null || !host.IsHitTestVisible ||
+                Math.Abs(host.ActualWidth - _root.ActualWidth) > 1 ||
+                Math.Abs(host.ActualHeight - _root.ActualHeight) > 1)
+                throw new InvalidOperationException("Missing full-window dialog backdrop for " + id);
 
-            // The dialog template is hosted in a popup. Measure its actual
-            // surface relative to the overlay containing it.
+            // Measure the actual dialog surface relative to its dimming layer.
             DependencyObject? node = body;
             while (node != null && node is not Border { Name: "BackgroundElement" })
                 node = VisualTreeHelper.GetParent(node);
@@ -90,6 +94,8 @@ internal sealed partial class PlayerWindow
                 throw new InvalidOperationException("Missing dialog surface for " + id);
             await Wait(() => overlay.Visibility == Visibility.Visible && surface.ActualHeight > 0 &&
                 (surface.RenderTransform is not ScaleTransform zoom || Math.Abs(zoom.ScaleX - 1) < .001), "Settle " + id);
+            await Wait(() => host.Children.OfType<Border>().Any(b => b.Background != null && b.Opacity > .99),
+                "Dim the page behind " + id);
             var center = surface.TransformToVisual(overlay).TransformPoint(new(surface.ActualWidth / 2, surface.ActualHeight / 2));
             if (Math.Abs(center.X - overlay.ActualWidth / 2) > 2 || Math.Abs(center.Y - overlay.ActualHeight / 2) > 2 ||
                 surface.ActualWidth > _root.ActualWidth + 1 || surface.ActualHeight > _root.ActualHeight + 1)
@@ -129,6 +135,7 @@ internal sealed partial class PlayerWindow
             }
             Invoke(close);
             await Wait(() => _aboutDialog == null && !_modal && !_picking, "Close " + id);
+            if (_root.Children.Contains(host)) throw new InvalidOperationException("Stale dialog backdrop after " + id);
             CheckPage("closing " + id);
         }
         _page = Location.Home;

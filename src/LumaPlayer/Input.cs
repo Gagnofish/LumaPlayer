@@ -1,9 +1,8 @@
 using Microsoft.UI.Xaml.Input;
+using Microsoft.Windows.Storage.Pickers;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
-using Windows.Storage.Pickers;
 using Windows.System;
-using WinRT.Interop;
 
 namespace LumaPlayer;
 
@@ -19,18 +18,17 @@ internal sealed partial class PlayerWindow
         try
         {
             var target = subtitles ? _player?.Segment : null;
-            var picker = new FileOpenPicker
+            var picker = new FileOpenPicker(AppWindow.Id)
             {
                 CommitButtonText = append ? Pick("Add", "添加") : Pick("Open", "打开"),
                 SuggestedStartLocation = PickerLocationId.VideosLibrary,
                 ViewMode = PickerViewMode.List
             };
-            InitializeWithWindow.Initialize(picker, _hwnd);
             if (subtitles)
                 foreach (var extension in SubtitleTypes) picker.FileTypeFilter.Add(extension);
             else picker.FileTypeFilter.Add("*");
-            var files = await picker.PickMultipleFilesAsync();
-            if (files.Count == 0 || _closing || subtitles && target?.Current != true) return;
+            var files = await ShowPickerAsync(() => picker.PickMultipleFilesAsync().AsTask());
+            if (files == null || files.Count == 0 || _closing || subtitles && target?.Current != true) return;
             if (append) Append(files.Select(f => f.Path), playlist: !forceQueue && _page == Location.Playlist);
             else Accept(files.Select(f => f.Path));
         }

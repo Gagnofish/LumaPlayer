@@ -50,6 +50,7 @@ internal sealed partial class PlayerWindow
             counters.Add(app, Report);
             button.Click += async (_, _) =>
             {
+                if (_assigningDefaults || _picking || _closing) return;
                 generation++;
                 await SetDefaults(app, title, choices, result, Report);
                 if (choices.IsLoaded) RefreshCounts();
@@ -118,12 +119,10 @@ internal sealed partial class PlayerWindow
     private async Task SetDefaults(DefaultAppRegistration app, string title, DefaultAppsPanel choices,
         InfoBar result, Action<int> report)
     {
-        if (_assigningDefaults || _picking || _closing) return;
         _assigningDefaults = true;
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(_shutdownToken.Token);
         void Unloaded(object sender, RoutedEventArgs args) => stop.Cancel();
         choices.Unloaded += Unloaded;
-        foreach (var button in choices.Children.OfType<Button>()) button.IsEnabled = false;
         void Status(string message, InfoBarSeverity severity, Button? action = null, string[]? outstanding = null)
         {
             result.Severity = severity;
@@ -163,7 +162,9 @@ internal sealed partial class PlayerWindow
 
         try
         {
-            Status(Pick("Checking current defaults…", "正在检查当前默认应用…"), InfoBarSeverity.Informational);
+            // Keep the page stable during the shell query. The guard above
+            // already prevents double clicks. A transient InfoBar here would
+            // push the next section down for a frame before the dialog opens.
             var pending = await Task.Run(() => app.Installed() ? app.Remaining() : null);
             if (stop.IsCancellationRequested) return;
             if (pending == null)
@@ -175,12 +176,12 @@ internal sealed partial class PlayerWindow
             if (pending.Length == 0) { Finish(pending); return; }
 
             report(pending.Length);
-            result.IsOpen = false;
             if (GetForegroundWindow() != _hwnd) return;
             if (!await Confirm(Pick($"Open {title.ToLowerInvariant()} with Luma Player?",
                     $"默认用 Luma Player 打开{title}？"), DefaultConsent(app, title, pending),
                     Pick("Apply in Settings", "打开设置并应用"), accentPrimary: true) || stop.IsCancellationRequested) return;
 
+            foreach (var button in choices.Children.OfType<Button>()) button.IsEnabled = false;
             var cancel = CommandButton(Pick("Stop", "停止"), stop.Cancel);
             Status(Pick("Opening Windows Settings…", "正在打开 Windows 设置…"), InfoBarSeverity.Informational, cancel);
             int count = 0;

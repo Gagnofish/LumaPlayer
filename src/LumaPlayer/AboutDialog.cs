@@ -49,7 +49,7 @@ internal sealed partial class PlayerWindow
                 RefreshUpdates();
             }
             else FillShortcuts(body);
-            await dialog.ShowAsync();
+            await ShowPageDialogAsync(dialog);
         }
         catch (Exception error)
         {
