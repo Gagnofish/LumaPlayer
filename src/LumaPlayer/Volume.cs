@@ -40,8 +40,14 @@ internal sealed partial class PlayerWindow
         AutomationProperties.SetAutomationId(_volumeValue, "VolumeValue");
         AutomationProperties.SetAcceleratorKey(_muteButton, "Ctrl+0");
         AutomationProperties.SetName(_volume, Pick("Volume", "音量"));
+        // Keep WinUI's acrylic, contrast-aware stroke and rounded Border template.
+        // Only the inset and the Windows 11 overlay radius are specific here.
         var style = new Style(typeof(FlyoutPresenter));
+        if (Application.Current.Resources.TryGetValue("DefaultFlyoutPresenterStyle", out var resource)
+            && resource is Style theme)
+            style.BasedOn = theme;
         style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(9)));
+        style.Setters.Add(new Setter(Control.CornerRadiusProperty, new CornerRadius(8)));
         InstallFlyout(_volumeButton, new Flyout
         {
             Content = row, FlyoutPresenterStyle = style, Placement = FlyoutPlacementMode.Top

@@ -174,6 +174,24 @@ internal sealed partial class PlayerWindow
         return SortFiles(files.Where(f => GroupName(f) == _group));
     }
 
+    private Grid AudioContent()
+    {
+        // Reserve the measured text and progress indicator first. The cover can
+        // then shrink in either dimension without rescaling labels or reloading it.
+        var content = new Grid { Margin = new(28, 8, 28, 8), VerticalAlignment = V.Center, RowSpacing = 12 };
+        content.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
+        content.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        content.Place(new Viewbox
+        {
+            Child = _audioImage, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly
+        });
+        content.Place(new StackPanel
+        {
+            Spacing = 12, Children = { _progressRing, _audioTitle, _audioDetail }
+        }, row: 1);
+        return content;
+    }
+
     private async void LoadArtwork(string path)
     {
         _audioImage.Source = _fallbackImage;
@@ -189,7 +207,7 @@ internal sealed partial class PlayerWindow
             await source.SetSourceAsync(stream);
             if (_closing || path != CurrentFile) return;
             _audioImage.Source = source;
-            _audioImage.Height = _audioImage.Width = Math.Clamp(_root.ActualHeight * .40, 100, 300);
+            _audioImage.Height = _audioImage.Width = 300;
         }
         catch (Exception) { /* A missing album cover never interrupts playback. */ }
     }

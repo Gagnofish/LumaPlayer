@@ -1,5 +1,17 @@
 namespace LumaPlayer;
 
+internal readonly record struct TitleLayout(double Height, double Top, double Bottom, int Back, int Brand)
+{
+    public static TitleLayout Measure(bool playback, bool maximized, double scale)
+    {
+        if (playback) return new(30, 0, 2, 44, 42);
+        // In a restored window the title, search and navigation all start
+        // lower. The extra inset is 8 physical pixels on the 150% reference.
+        var inset = maximized ? 0 : Math.Round(5 * scale, MidpointRounding.AwayFromZero) / scale;
+        return new(34 + inset, 2 + inset, 0, 48, 40);
+    }
+}
+
 // Retain the current layout in a small band around each breakpoint. During
 // interactive resize, DPI rounding can alternate between adjacent widths.
 internal readonly record struct WindowLayout(int Transport, bool Expanded)

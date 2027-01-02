@@ -50,10 +50,10 @@ internal sealed partial class PlayerWindow
             {
                 int height = Math.Clamp(width * 2 / 3, 380, 620);
                 await Resize(new(Pixels(width), Pixels(height)));
-                double y = playback ? 14 : 18;
-                Near(At(_back).X, 22, "Back X");
-                Near(At(_brand).X, 65, "Icon X");
-                Near(At(_title, 0).X, 86, "Title X");
+                double y = playback ? 14 : 23;
+                Near(At(_back).X, playback ? 22 : 24, "Back X");
+                Near(At(_brand).X, playback ? 65 : 68, "Icon X");
+                Near(At(_title, 0).X, playback ? 86 : 88, "Title X");
                 foreach (FrameworkElement item in new FrameworkElement[] { _back, _brand, _title })
                     Near(At(item).Y, y, "Title row Y");
                 Near(At(_play).X, _root.ActualWidth / 2, "Play center");
@@ -93,6 +93,38 @@ internal sealed partial class PlayerWindow
         if (_panel.Visibility != Collapsed || _panelMotion != null)
             throw new InvalidOperationException("Panel stayed open after fade");
         ShowVideo(true);
+
+        // Exercise the audio layout in the installed tree. Suspend the sample
+        // poll so its video dimensions don't collapse the artwork mid-test.
+        _timer.Stop();
+        var before = (_audio.Visibility, _audioImage.Width, _audioImage.Height, _audioDetail.Text);
+        try
+        {
+            _audio.Visibility = Visibility.Visible;
+            _audioImage.Width = _audioImage.Height = 300;
+            _audioDetail.Text = "FLAC";
+            Rect Bounds(FrameworkElement element) => element.TransformToVisual(_audio)
+                .TransformBounds(new(0, 0, element.ActualWidth, element.ActualHeight));
+            foreach (int height in new[] { 620, 380, 620 })
+            {
+                await Resize(new(Pixels(540), Pixels(height)));
+                var cover = Bounds(_audioImage);
+                var title = Bounds(_audioTitle);
+                var detail = Bounds(_audioDetail);
+                Near(cover.Width, cover.Height, "Square album art");
+                Near(cover.X + cover.Width / 2, _audio.ActualWidth / 2, "Album art center");
+                if (height == 620) Near(cover.Width, 300, "Full album art");
+                if (cover.Top < 0 || cover.Height <= 0 || cover.Bottom >= title.Top ||
+                    title.Height <= 0 || title.Bottom >= detail.Top || detail.Height <= 0 ||
+                    detail.Bottom > _audio.ActualHeight || (height == 380 && cover.Height >= 300))
+                    throw new InvalidOperationException($"Clipped album art or track labels at {height}");
+            }
+        }
+        finally
+        {
+            (_audio.Visibility, _audioImage.Width, _audioImage.Height, _audioDetail.Text) = before;
+            _timer.Start();
+        }
         await Resize(original);
         StartupLog.Mark($"PASS resize, title, transport and video bounds {UiText.LanguageTag}");
     }

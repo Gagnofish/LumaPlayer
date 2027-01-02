@@ -43,7 +43,7 @@ try
         "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo:d=6", "-i", subtitle,
         "-f", "ffmetadata", "-i", metadata, "-map_chapters", "3", "-map", "0:v", "-map", "1:a", "-map", "1:a", "-map", "2:s",
         "-c:v", "ffv1", "-c:a:0", "flac", "-c:a:1", "aac", "-c:s", "srt",
-        "-disposition:a:0", "default", "-disposition:a:1", "0",
+        "-disposition:a:0", "default", "-disposition:a:1", "0", "-disposition:s:0", "default+forced",
         "-metadata:s:a:0", "language=zho", "-metadata:s:a:1", "title=原声", video);
     RunFfmpeg("-i", video, "-map", "0:a:0", "-c", "copy", audio);
     RunFfmpeg("-i", subtitle, "-c:s", "ass", styledSubtitle);
@@ -60,6 +60,12 @@ try
     player.Error += message => error = message;
     player.FileLoaded += () => loaded++;
     player.PlaybackEnded += () => ended++;
+
+    static void Check(bool condition, string description)
+    {
+        if (!condition) throw new InvalidOperationException(description);
+        Console.WriteLine($"PASS {description}");
+    }
 
     void Expect(string description, Func<bool> condition, bool expectError = false)
     {
@@ -80,7 +86,8 @@ try
         throw new TimeoutException($"{description} (loads={loaded} ends={ended}, {player.Position}/{player.Duration}, " +
             $"video={player.VideoCodec} {player.Width}x{player.Height}, audio={player.AudioCodec} aid={player.AudioTrackId}, " +
             $"transfer={player.VideoTransfer}, channels={player.AudioChannels}, rate={player.SampleRate}, " +
-            $"sid={player.SubtitleTrackId}, sub-pos={player.SubtitlePosition}, pause={player.Paused}, EOF={player.Ended}, error={error}, " +
+            $"sid={player.SubtitleTrackId}, visible={player.ShowingSubtitles}, sub-pos={player.SubtitlePosition}, " +
+            $"pause={player.Paused}, EOF={player.Ended}, exactSeek={player.ExactSeekPending}, error={error}, " +
             $"tracks=[{string.Join(", ", player.Tracks)}])");
     }
 
@@ -127,9 +134,12 @@ try
         player.Chapters[0].Title == "第一段" && player.Chapters[1].Title == "Second" &&
         Math.Abs(player.Chapters[1].Start - 3) < .01 && player.Chapter == 0);
     var second = player.Chapters[1];
-    Expect("local video supports seeking", () => player.CanSeek);
+    Expect("local video supports seeking", () => player.CanSeek && player.CanPreviewSeek);
     player.PreviewSeek(1.2);
-    Expect("keyframe preview stays paused", () => player.Paused && Math.Abs(player.Position - 1.2) < .16);
+    Check(!player.CanPreviewSeek && !player.ExactSeekPending, "only one keyframe preview can be in flight");
+    player.PreviewSeek(3.6);
+    Expect("keyframe preview stays paused and reopens after decoding", () =>
+        player.CanPreviewSeek && player.Paused && Math.Abs(player.Position - 1.2) < .16);
     player.GoToChapter(second);
     Expect("mpv chapter seek preserves pause", () => player.Paused && player.Chapter == 1 &&
         Math.Abs(player.Position - 3) < .2);
@@ -212,6 +222,17 @@ try
     subtitlePanel.Lift(8);
     Expect("manual lift added without changing delay", () => Math.Abs(player.SubtitlePosition - 79.8) < .06 &&
         player.SubtitleDelay == -.25);
+    bool PreservedSubtitle() => player.SubtitleTrackId == embedded.Id && player.SubtitleDelay == -.25 &&
+        player.SubtitleLift == 8 && Math.Abs(player.SubtitlePosition - 79.8) < .06;
+    Check(player.ShowingSubtitles && player.ToggleSubtitles(), "hide the selected subtitle");
+    Expect("hidden captions retain track, offset and lift", () => !player.ShowingSubtitles && PreservedSubtitle());
+    Check(player.ToggleSubtitles() && player.ToggleSubtitles(), "accept two visibility changes before a poll");
+    // Wait for a later command so the initial hidden state cannot pass this check.
+    player.SetVolume(32);
+    Expect("two quick taps leave captions hidden", () =>
+        player.Volume == 32 && !player.ShowingSubtitles && PreservedSubtitle());
+    player.ToggleSubtitles();
+    Expect("restore captions without resetting adjustments", () => player.ShowingSubtitles && PreservedSubtitle());
     player.SetSubtitleViewport(1397, 1397);
     Expect("idle restores manual position", () => player.SubtitlePosition == 92);
     player.SetSubtitleLift(0);
@@ -223,10 +244,18 @@ try
     Expect("attach external SRT subtitle", () =>
         player.Tracks.Any(t => t.Type == "sub" && t.Codec is "subrip" or "srt" && t.External && t.Id == player.SubtitleTrackId));
     Expect("SRT attached over visible toolbar", () => Math.Abs(player.SubtitlePosition - 80) < .06);
+    player.ToggleSubtitles();
+    Expect("hide external SRT", () => !player.ShowingSubtitles && player.SubtitleTrackId.HasValue);
     player.AddSubtitle(styledSubtitle);
-    Expect("select external ASS subtitle", () =>
+    Expect("adding external ASS restores visibility", () => player.ShowingSubtitles &&
         player.Tracks.Any(t => t.Codec == "ass" && t.External && t.Id == player.SubtitleTrackId));
     Expect("ASS placement leaves room for outlines", () => Math.Abs(player.SubtitlePosition - 78.8) < .06);
+    var external = player.SubtitleTrackId;
+    player.SetSubtitleTrack(null);
+    Expect("select Off after switching tracks", () => player.SubtitleTrackId is null && !player.ShowingSubtitles);
+    player.ToggleSubtitles();
+    Expect("restore the last external track after Off", () =>
+        player.ShowingSubtitles && player.SubtitleTrackId == external);
     player.SetSubtitleLift(15);
     player.AddSubtitle(missing);
     Expect("recoverable subtitle error", () => error?.Contains("字幕") == true && player.Loaded, expectError: true);
@@ -261,10 +290,15 @@ try
     Expect("queued EOF cannot advance after the user seeks back", () =>
         !player.Ended && !player.Paused && ended == endsBeforeDrag && player.Position is >= 2 and < 3);
     var oldTrack = player.ForCurrentFile(() => player.SetAudioTrack(2));
+    player.ToggleSubtitles();
+    Expect("hide subtitles before replacing media", () => !player.ShowingSubtitles && player.SubtitleTrackId == external);
     player.Load(video);
-    Expect("seek actions reset before the next item loads", () => !player.CanSeek);
+    Check(!player.CanSeek && !player.CanPreviewSeek && !player.ExactSeekPending &&
+        !player.ShowingSubtitles && !player.ToggleSubtitles(), "seek and subtitle state reset before the next item loads");
     Expect("reload with identical metadata", () => loaded == 2 && player.Tracks.Count == 3 &&
         player.Duration > 5.9 && player.Width == 160 && player.SubtitleDelay == 0 && player.Chapter == 0);
+    Expect("fresh file shows its own forced subtitle", () => player.Position > 0 &&
+        player.ShowingSubtitles && player.SubtitleTrackId == embedded.Id);
     player.GoToChapter(second);
     oldTrack();
     audioPanel.Adjust(1);
@@ -282,6 +316,8 @@ try
         player.VideoCodec == "" && player.Width == 0 && player.AudioCodec == "flac" && player.Tracks.Count == 1);
     Expect("no stale chapter or sync menu on audio-only file", () =>
         player.Chapters.Count == 0 && !player.CanAdjustAudio);
+    Check(!player.CanPreviewSeek && !player.ShowingSubtitles && !player.ToggleSubtitles(),
+        "no preview or stale subtitle shortcut on music without subtitles");
     player.Stop();
     Expect("stop", () => !player.Loaded && !player.Ended && player.Tracks.Count == 0);
     player.Load(missing);
@@ -331,8 +367,12 @@ try
             player.Paused && player.AudioTrackId == surround.Id && player.SubtitleTrackId == chinese.Id);
         player.PreviewSeek(8);
         player.Seek(4);
-        Expect("seek back to an indexed timestamp", () => Math.Abs(player.Position - 4) < .02);
+        Check(player.ExactSeekPending && !player.CanPreviewSeek, "slider release supersedes the outstanding preview");
+        player.PreviewSeek(10);
+        Expect("exact seek wins over later previews", () =>
+            player.CanPreviewSeek && !player.ExactSeekPending && Math.Abs(player.Position - 4) < .02);
         player.StepFrame(false);
+        Check(!player.CanPreviewSeek, "frame stepping blocks preview requests");
         Expect("the decoded frame after 4 seconds is in the correct GOP", () =>
             player.Paused && Math.Abs(player.Position - 4 - 1d / 24) < .02);
         player.StepFrame(true);
@@ -344,6 +384,7 @@ try
     player.Load(picture);
     Expect("open a still picture through libmpv", () =>
         player.Loaded && player.Width == 160 && player.VideoCodec == "png" && player.IsStillImage);
+    Check(!player.CanPreviewSeek && !player.ToggleSubtitles(), "no preview or subtitle shortcut on a still picture");
     player.Load(video);
     Expect("normal playback resumes after a still picture", () =>
         player.Loaded && !player.IsStillImage && player.VideoCodec == "ffv1" && player.Position > 0);

@@ -65,7 +65,6 @@ internal sealed partial class PlayerWindow
         Add(Location.Settings, Pick("Settings", "设置"), "\uE713", true);
 
         _destinations[Location.Queue].Icon = QueueIcon();
-        _body.Margin = new(1, 0, 0, 0);
         _navigation.Content = _body;
         _body.Place(_content);
         _body.SizeChanged += (_, e) =>
@@ -87,7 +86,7 @@ internal sealed partial class PlayerWindow
         _home.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
         var pageTitle = _home.Place(Text(Pick("Home", "主页"), 40));
         pageTitle.VerticalAlignment = V.Top;
-        pageTitle.Margin = new(56, 1, 0, 0);
+        pageTitle.Margin = new(56, 0, 0, 0);
         _heroImage.Margin = new(0, 0, 0, 6);
         var welcome = new StackPanel { VerticalAlignment = V.Center, Spacing = 8 };
         welcome.Children.Add(WrappedText(Pick("Welcome to Media Player", "欢迎使用新媒体播放器"), 28.5));

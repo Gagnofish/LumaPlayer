@@ -223,7 +223,8 @@ internal sealed partial class PlayerWindow
                     clear.Height = save.Height = 36;
                     commands.Children.Add(clear);
                     commands.Children.Add(save);
-                    commands.Children.Add(CommandButton(Pick("Recently played", "最近播放"), () => Navigate(Location.History)));
+                    if (_history.Entries.Count > 0)
+                        commands.Children.Add(CommandButton(Pick("Recently played", "最近播放"), () => Navigate(Location.History)));
                 }
                 if (_page == Location.History && files.Length > 0)
                     commands.Children.Add(CommandButton(Pick("Clear history", "清空记录"), ClearHistory, "\uE74D"));

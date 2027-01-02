@@ -11,6 +11,18 @@ internal sealed partial class PlayerWindow
         static double Center(FrameworkElement child, FrameworkElement parent) =>
             child.TransformToVisual(parent).TransformPoint(new(0, child.ActualHeight / 2)).Y;
 
+        // Verify the Border that paints the open flyout. A presenter setter
+        // alone does not prove the active template uses the radius or stroke.
+        static Border VolumeBorder(DependencyObject node)
+        {
+            while (VisualTreeHelper.GetParent(node) is { } parent)
+            {
+                if (parent is FlyoutPresenter && node is Border border) return border;
+                node = parent;
+            }
+            throw new InvalidOperationException("Missing volume presenter border");
+        }
+
         static Thumb? FindThumb(DependencyObject node)
         {
             for (int i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
@@ -33,6 +45,25 @@ internal sealed partial class PlayerWindow
             }
             await Task.Delay(350);
             _root.UpdateLayout();
+            int Hit(double x, double y)
+            {
+                var dpi = _root.XamlRoot.RasterizationScale;
+                var point = new System.Drawing.Point((int)Math.Round(x * dpi), (int)Math.Round(y * dpi));
+                if (!ClientToScreen(_hwnd, ref point)) throw new InvalidOperationException("Missing caption");
+                return (int)SendMessageW(_hwnd, 0x84, 0, (point.X & 0xffff) | (point.Y << 16));
+            }
+            var hits = new[] { 175, _root.ActualWidth - 115, _root.ActualWidth - 69, _root.ActualWidth - 23 }
+                .Select(x => Hit(x, 16)).ToArray();
+            StartupLog.Mark($"Window buttons custom={_customCaptions} snap={_snapRect?.X} hits (title/min/max/close) " +
+                string.Join(",", hits));
+            // HTCAPTION, HTCLIENT, HTMAXBUTTON, HTCLIENT. Windows handles
+            // dragging and snap layouts. The two other buttons belong to WinUI.
+            if (_customCaptions && !hits.SequenceEqual(new[] { 2, 1, 9, 1 }))
+                throw new InvalidOperationException("Unexpected window caption targets");
+            if (_root.KeyboardAcceleratorPlacementMode != Microsoft.UI.Xaml.Input.KeyboardAcceleratorPlacementMode.Hidden ||
+                ToolTipService.GetToolTip(_root) != null || ToolTipService.GetToolTip(_back) != null ||
+                ToolTipService.GetToolTip(_close) == null || ToolTipService.GetToolTip(_more) == null)
+                throw new InvalidOperationException("Automatic or missing caption tooltips");
             if (video && Environment.GetEnvironmentVariable("LUMAPLAYER_CHECK_CURSOR") == "1")
             {
                 CheckPointer();
@@ -48,6 +79,19 @@ internal sealed partial class PlayerWindow
             await Task.Delay(450);
             var row = (Grid)((Flyout)_volumeButton.Flyout).Content;
             row.UpdateLayout();
+            var border = VolumeBorder(row);
+            var corners = border.CornerRadius;
+            var stroke = border.BorderThickness;
+            if (corners.TopLeft != 8 || corners.TopRight != 8 || corners.BottomLeft != 8 || corners.BottomRight != 8
+                || border.Background == null || border.BorderBrush == null
+                || stroke.Left <= 0 || stroke.Top <= 0 || stroke.Right <= 0 || stroke.Bottom <= 0)
+                throw new InvalidOperationException($"Volume corners {corners}, stroke {stroke}");
+            // Keep the original 266 by 42 DIP row, 9 DIP padding and system stroke.
+            if (Math.Abs(border.ActualWidth - 284 - stroke.Left - stroke.Right) > 2 ||
+                Math.Abs(border.ActualHeight - 60 - stroke.Top - stroke.Bottom) > 2 ||
+                Math.Abs(Center(row, border) - border.ActualHeight / 2) * scale > 1)
+                throw new InvalidOperationException($"Volume bounds {border.ActualWidth} x {border.ActualHeight}");
+            StartupLog.Mark($"Volume flyout {border.ActualWidth * scale:0} x {border.ActualHeight * scale:0} px, radius {corners.TopLeft} DIP, {border.Background.GetType().Name}");
             var thumb = FindThumb(_volume) ?? throw new InvalidOperationException("No volume thumb");
             var y = new[] { Center(_popupSpeaker, row), Center(thumb, row), Center(_volumeValue, row) };
             double delta = (y.Max() - y.Min()) * scale;

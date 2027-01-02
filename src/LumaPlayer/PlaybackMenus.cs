@@ -205,7 +205,8 @@ internal sealed partial class PlayerWindow
             }
             items.Add(row);
         }
-        if (!audio) Track(Pick("Off", "关"), p.SubtitleTrackId == null, () => p.SetSubtitleTrack(null));
+        var selected = audio ? p.AudioTrackId : p.ShowingSubtitles ? p.SubtitleTrackId : null;
+        if (!audio) Track(Pick("Off", "关"), selected == null, () => p.SetSubtitleTrack(null));
         var tracks = p.Tracks.Where(t => t.Type == (audio ? "audio" : "sub")).ToArray();
         if (audio && tracks.Length == 0)
         {
@@ -215,7 +216,7 @@ internal sealed partial class PlayerWindow
             items.Add(unavailable);
         }
         foreach (var t in tracks)
-            Track(TrackDisplay.Name(t, tracks), (audio ? p.AudioTrackId : p.SubtitleTrackId) == t.Id,
+            Track(TrackDisplay.Name(t, tracks), selected == t.Id,
                 () => { if (audio) p.SetAudioTrack(t.Id); else p.SetSubtitleTrack(t.Id); }, TrackDisplay.Details(t));
     }
 

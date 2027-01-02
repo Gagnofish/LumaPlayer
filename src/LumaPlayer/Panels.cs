@@ -124,6 +124,7 @@ internal sealed partial class PlayerWindow
                 Shortcut(Pick("Mini player", "最小播放器"), "Ctrl + M");
                 Shortcut(Pick("Audio tracks and output device", "音轨和输出设备"), "A");
                 Shortcut(Pick("Subtitles and subtitle sync", "字幕和字幕同步"), "S");
+                Shortcut(Pick("Show or hide subtitles", "显示或隐藏字幕"), "V");
                 Shortcut(Pick("Toggle full screen", "切换全屏"), "F11 / F");
                 Shortcut(Pick("Close panel or exit full screen", "收起面板或退出全屏"), "Esc");
                 break;

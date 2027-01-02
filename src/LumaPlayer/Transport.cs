@@ -56,7 +56,7 @@ internal sealed partial class PlayerWindow
     private string _playAction = Pick("Play", "播放");
     private readonly SeekGesture _scrub = new();
     private long _holdSeekUntil;
-    private System.Drawing.Point _cursor;
+    private System.Drawing.Point? _cursor;
     private StackPanel _center = null!, _right = null!;
 
     private sealed partial class SeekTime : Microsoft.UI.Xaml.Data.IValueConverter
@@ -126,11 +126,7 @@ internal sealed partial class PlayerWindow
         _playIcon.Margin = new(2, 0, 0, 0);
         _stage.Place(_audio);
         _audioTitle.HorizontalAlignment = _audioDetail.HorizontalAlignment = H.Center;
-        _audio.Place(new StackPanel
-        {
-            Margin = new(28, 0, 28, 0), VerticalAlignment = V.Center, Spacing = 12,
-            Children = { _audioImage, _progressRing, _audioTitle, _audioDetail }
-        });
+        _audio.Place(AudioContent());
         _transport.BorderThickness = new(0, 1, 0, 0);
         _transport.RowDefinitions.Add(new() { Height = new GridLength(32) });
         _transport.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
@@ -236,7 +232,7 @@ internal sealed partial class PlayerWindow
         _root.AddHandler(UIElement.PointerMovedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, args) =>
         {
             if (_playingView && args.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse)
-                RevealControls();
+                CheckMouseMovement();
         }), true);
         IdleTransport();
     }
@@ -319,13 +315,15 @@ internal sealed partial class PlayerWindow
             _play.IsEnabled = p.Loaded;
             if (p.Loaded && _ring.Background != _gradient) _ring.Background = _gradient;
             _seek.IsEnabled = _backTen.IsEnabled = _forwardThirty.IsEnabled = p.CanSeek;
-            if (_scrub.TakePreview(now) is double preview && p.CanStepFrame && !p.Ended &&
-                preview < p.Duration && !MpvPlayer.IsWebMedia(CurrentFile))
+            // Consume the newest drag position only when mpv can take it.
+            // Otherwise a stationary thumb could stay on a stale preview.
+            if (_scrub.Active && p.CanPreviewSeek && !MpvPlayer.IsWebMedia(CurrentFile) &&
+                _scrub.TakePreview(now) is double preview && preview < p.Duration)
             {
                 if (_scrub.PauseForPreview(p.Paused)) p.SetPaused(true);
                 p.PreviewSeek(preview);
             }
-            if (!_scrub.Active && now >= _holdSeekUntil)
+            if (!_scrub.Active && (now >= _holdSeekUntil || !p.ExactSeekPending))
             {
                 _seek.Maximum = p.CanSeek ? Math.Max(p.Duration, .1) : 1;
                 _seek.Value = p.CanSeek ? Math.Clamp(p.Position, 0, _seek.Maximum) : 0;
@@ -469,7 +467,7 @@ internal sealed partial class PlayerWindow
     {
         // Hold the readout briefly so an older time-pos event cannot pull
         // the thumb back while the decoder is preparing the requested frame.
-        _holdSeekUntil = Environment.TickCount64 + 500;
+        _holdSeekUntil = Environment.TickCount64 + 3000;
         _timelineAt = 0;
         p.Seek(target);
     }
@@ -542,7 +540,7 @@ internal sealed partial class PlayerWindow
     {
         if (_closing) return;
         _hideControlsAt = Environment.TickCount64 + 3000;
-        if (_captionHidden)
+        if (_captionHidden && !_customCaptions)
         {
             try
             {
@@ -560,8 +558,10 @@ internal sealed partial class PlayerWindow
         // Keep both rows measured. An opacity or transform change must never
         // result in a second layout pass that changes the video aspect ratio.
         _motion.Target(visible, _chromeClock.ElapsedMilliseconds, _playingView && _accessibility.AnimationsEnabled);
+        UpdateSnapRegion();
         _transport.IsHitTestVisible = _titleBar.IsHitTestVisible = visible;
         if (!_motion.Running) { DrawChrome(); return; }
+        if (visible) MoveVideo();
         StartChromeRendering();
     }
 
@@ -575,12 +575,6 @@ internal sealed partial class PlayerWindow
     private void RenderChrome(object? sender, object args)
     {
         _videoLayoutPending = false;
-        if (!_motion.Running)
-        {
-            StopChromeAnimation();
-            MoveVideo();
-            return;
-        }
         long now = _chromeClock.ElapsedMilliseconds;
         if (_accessibility.AnimationsEnabled) _motion.Tick(now);
         else _motion.Target(_motion.Visible, now, animate: false);
@@ -598,7 +592,8 @@ internal sealed partial class PlayerWindow
     {
         if (!_motion.Running && !_videoLayoutPending) StopChromeAnimation();
         var level = _motion.Level;
-        if (level == 0 && !_full && !_captionHidden)
+        if (!_motion.Running) UpdateSnapRegion();
+        if (level == 0 && !_full && !_customCaptions && !_captionHidden)
         {
             try
             {
@@ -607,27 +602,29 @@ internal sealed partial class PlayerWindow
             }
             catch (Exception) { _captionHidden = false; }
         }
-        _footerSlide.Y = _transport.Height * (1 - level);
-        _headerSlide.Y = -_titleBar.Height * (1 - level);
+        var scale = _root.XamlRoot?.RasterizationScale ?? 1;
+        _footerSlide.Y = VideoLayout.Slide(_transport.ActualHeight, scale, level);
+        _headerSlide.Y = -VideoLayout.Slide(_titleBar.ActualHeight, scale, level);
         _titleBar.Opacity = _transport.Opacity = level;
         MoveVideo();
+    }
+
+    private void CheckMouseMovement()
+    {
+        // Moving the clip can synthesize PointerMoved without moving the
+        // mouse. Another window can also cover part or all of this player.
+        if (StartupLog.Diagnostic || !GetCursorPos(out var point) || _cursor == point) return;
+        _cursor = point;
+        var hit = WindowFromPoint(point);
+        if (hit == _hwnd || hit != 0 && IsChild(_hwnd, hit)) RevealControls();
     }
 
     private void UpdateChrome(long now)
     {
         if (!_playingView) return;
-        // Native video and system caption buttons may consume pointer messages
-        // before the XAML root receives them.
-        if (!StartupLog.Diagnostic && GetCursorPos(out var point) && _cursor != point)
-        {
-            _cursor = point;
-            var origin = AppWindow.Position;
-            var size = AppWindow.Size;
-            if (point.X >= origin.X && point.X < origin.X + size.Width &&
-                point.Y >= origin.Y && point.Y < origin.Y + size.Height)
-                RevealControls();
-        }
-        if (_selected != PanelKind.None || _overControls || _notice.IsOpen || _scrub.Active ||
+        // Native video and caption buttons can consume pointer messages.
+        CheckMouseMovement();
+        if (_selected != PanelKind.None || _overControls || (_motion.Visible && _overCaption) || _notice.IsOpen || _scrub.Active ||
             _picking || _modal || _flyouts.ContainsValue(true) || _otherFlyouts > 0 ||
             _seek.PointerCaptures is { Count: > 0 } ||
             _player is not { Loaded: true, Width: > 0, Height: > 0 } ||

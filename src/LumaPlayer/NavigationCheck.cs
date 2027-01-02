@@ -35,6 +35,8 @@ internal sealed partial class PlayerWindow
             p.SetPaused(true);
             await Wait(() => p.Paused, "Pause");
             await CheckResizeAsync();
+            await CheckChromeAsync();
+            await CheckPageMotionAsync();
             var options = PlaybackOptions(p, true, sample).Items;
             var commands = options.OfType<MenuFlyoutSubItem>().Single(s => s.Text == SeekMenuTitle);
             Require(commands.Items.OfType<MenuFlyoutItem>().Select(i => i.KeyboardAcceleratorTextOverride)

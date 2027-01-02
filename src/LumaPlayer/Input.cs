@@ -40,6 +40,9 @@ internal sealed partial class PlayerWindow
 
     private void SetupInput()
     {
+        // The root owns the window-wide shortcuts, not a visible command.
+        // Auto would attach the first one (Alt+Left) to the whole client area.
+        _root.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
         _root.AllowDrop = true;
         _root.DragOver += (_, args) =>
         {
@@ -127,6 +130,11 @@ internal sealed partial class PlayerWindow
         AddKey(VirtualKey.M, Mute, inPlayback: true);
         AddKey(VirtualKey.Number0, Mute, ctrl: true);
         AddKey(VirtualKey.S, () => ShowTracks(audio: false), inPlayback: true);
+        AddKey(VirtualKey.V, () =>
+        {
+            if (_stillImage || _player is not { Loaded: true } player) return;
+            if (!player.ToggleSubtitles()) ShowTracks(audio: false);
+        }, inPlayback: true);
         AddKey(VirtualKey.A, () => ShowTracks(audio: true), inPlayback: true);
         AddKey(VirtualKey.G, ShowTimeEntry, inPlayback: true);
         AddKey(VirtualKey.L, CycleSegment, inPlayback: true);
@@ -148,7 +156,9 @@ internal sealed partial class PlayerWindow
         };
         accelerator.Invoked += (_, args) =>
         {
-            if (_closing || _picking || _installing || (inPlayback && CurrentFile == null)) return;
+            if (_closing || _picking || _installing) return;
+            if (inPlayback && CurrentFile == null &&
+                (_files.Length == 0 || key is not (VirtualKey.P or VirtualKey.Space))) return;
             var focused = FocusManager.GetFocusedElement(_root.XamlRoot);
             if (focused is TextBox or AutoSuggestBox or NumberBox && (inPlayback || !ctrl || key == VirtualKey.Y)) return;
             if (!ctrl && !alt && (_otherFlyouts > 0 || _flyouts.ContainsValue(true))) return;

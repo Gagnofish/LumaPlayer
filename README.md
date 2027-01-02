@@ -66,7 +66,7 @@ When a section is marked, the repeat button shows **A** or **A–B**. Click it t
 
 ### Audio, subtitles, and chapters
 
-Right-click a video and open **Playback options**. You can also press `A` for audio or `S` for subtitles.
+Right-click a video and open **Playback options**. You can also press `A` for audio or `S` for subtitles. Press `V` to hide captions temporarily and press it again to restore the same track, timing, and height.
 
 | Task | How it works |
 | --- | --- |
@@ -102,6 +102,7 @@ Open `Luma-test.mkv` in the installation folder. Turn the volume down before pla
 | Mute or unmute | `M` or `Ctrl+0` |
 | Audio tracks, output devices, and sync | `A` |
 | Subtitle tracks, external files, sync, and height | `S` |
+| Hide or restore subtitles | `V` |
 | Languages and subtitles | `Ctrl+L` |
 | Shuffle or cycle repeat modes | `Ctrl+H` or `Ctrl+T` |
 | Set speed to 0.25×, 0.5×, 1×, 1.5×, or 2× | Hold `Ctrl+Shift` and press `G`, `H`, `J`, `K`, or `L` |

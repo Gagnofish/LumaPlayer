@@ -18,6 +18,7 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
     public bool IsDisposed => _handle == 0;
     private Task? _shutdown;
     private ulong _generation;
+    internal ulong FileGeneration => _generation;
     private bool _loadAccepted;
     private bool _started;
     private bool _seekable, _leavingEnd, _pendingEnd, _transportStream;
@@ -33,6 +34,8 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
     public double Position { get; private set; }
     public double Duration { get; private set; }
     public bool CanSeek => Loaded && !IsDisposed && !IsStillImage && _seekable && Duration > 0 && double.IsFinite(Duration);
+    internal bool CanPreviewSeek => CanStepFrame && !Ended && !_frameSeekPending && !FrameStepsPending;
+    internal bool ExactSeekPending => _seekTarget.HasValue;
     public double Volume { get; private set; } = 100;
     public double Speed { get; private set; } = 1;
     public double SubtitleDelay { get; private set; }
@@ -50,6 +53,9 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
     public string AudioDevice { get; private set; } = "auto";
     public int? AudioTrackId { get; private set; }
     public int? SubtitleTrackId { get; private set; }
+    private int? _lastSubtitleTrack;
+    private bool _subtitleVisible = true;
+    public bool ShowingSubtitles => SubtitleTrackId.HasValue && _subtitleVisible;
     public IReadOnlyList<MediaTrack> Tracks { get; private set; } = [];
     public IReadOnlyList<AudioOutput> AudioDevices { get; private set; } = [];
 
@@ -80,7 +86,7 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
             // Pause only once the UI has confirmed this EOF still belongs
             // to the current position. A last-moment seek must keep playing.
             Option("keep-open-pause", "no");
-            Option("reset-on-next-file", "aid,sid,sub-delay,audio-delay,sub-pos,ab-loop-a,ab-loop-b,hr-seek-demuxer-offset");
+            Option("reset-on-next-file", "aid,sid,sub-visibility,sub-delay,audio-delay,sub-pos,ab-loop-a,ab-loop-b,hr-seek-demuxer-offset");
             // Pointer shape and idle visibility belong to the host, not the VO.
             Option("cursor-autohide", "no");
             Option("sub-auto", "exact");
@@ -159,7 +165,8 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
         Width = Height = SampleRate = 0;
         VideoCodec = AudioCodec = VideoTransfer = AudioChannels = HardwareDecoder = "";
         IsStillImage = false;
-        AudioTrackId = SubtitleTrackId = null;
+        AudioTrackId = SubtitleTrackId = _lastSubtitleTrack = null;
+        _subtitleVisible = true;
         Tracks = [];
         ResetAdjustments();
         ResetSegment();
@@ -193,7 +200,7 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
     // handles external PGS refresh and whether to leave a repeated section.
     public void PreviewSeek(double seconds)
     {
-        if (!CanStepFrame || Ended || _frameSeekPending ||
+        if (!CanPreviewSeek ||
             !double.IsFinite(seconds) || seconds < 0 || seconds >= Duration) return;
         // Keep at most one preview in flight. The exact seek on release
         // always takes precedence, even while a keyframe is being decoded.
@@ -242,7 +249,25 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
     public void SetSubtitleTrack(int? id)
     {
         Send(Request.SubtitleTrack, "set", "sid", id.HasValue ? Number(id.Value) : "no");
+        if (id.HasValue) Send(Request.Control, "set", "sub-visibility", "yes");
         RefreshExternalPgs(id);
+    }
+
+    // mpv's visibility switch keeps the selected stream (including an external
+    // bitmap stream) decoded. Cycling in mpv also handles two taps in one poll.
+    public bool ToggleSubtitles()
+    {
+        if (!Loaded || IsDisposed || IsStillImage) return false;
+        if (SubtitleTrackId.HasValue)
+        {
+            Send(Request.Control, "cycle", "sub-visibility");
+            return true;
+        }
+        var previous = Tracks.FirstOrDefault(t => t.Type == "sub" && t.Id == _lastSubtitleTrack);
+        var track = previous ?? Tracks.FirstOrDefault(t => t.Type == "sub");
+        if (track == null) return false;
+        SetSubtitleTrack(track.Id);
+        return true;
     }
 
     private void RefreshExternalPgs(int? id)
@@ -287,6 +312,7 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
             return;
         }
         Send(Request.Subtitle, "sub-add", Path.GetFullPath(path), "cached", Path.GetFileName(path));
+        Send(Request.Control, "set", "sub-visibility", "yes");
     }
 
     private static string Number(double value) => value.ToString(CultureInfo.InvariantCulture);
@@ -370,7 +396,7 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
                     Loaded = true;
                     Observe(_generation, "time-pos", "duration", "seekable", "file-format", "width", "height", "container-fps",
                         "video-params/gamma", "audio-params/hr-channels", "audio-params/samplerate",
-                        "hwdec-current", "sub-delay", "sub-pos", "osd-dimensions", "audio-delay",
+                        "hwdec-current", "sub-delay", "sub-pos", "sub-visibility", "osd-dimensions", "audio-delay",
                         "chapter-list", "chapter", "track-list", "eof-reached");
                     FileLoaded?.Invoke();
                     break;
@@ -444,6 +470,7 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
             case "chapter-list": ReadChapters(value); break;
             case "chapter": Chapter = value.IsNumber ? (int)value.Number : -1; break;
             case "sub-pos": SubtitlePosition = value.Number; break;
+            case "sub-visibility": _subtitleVisible = value.Flag; break;
             case "osd-dimensions":
                 _subtitleViewport = new(value["h"].Number, value["mt"].Number, value["mb"].Number);
                 PlaceSubtitles();
@@ -488,7 +515,7 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
                         break;
                     case "audio": AudioTrackId = id; AudioCodec = codec; break;
                     case "sub":
-                        SubtitleTrackId = id;
+                        SubtitleTrackId = _lastSubtitleTrack = id;
                         _videoRelative = codec is "ass" or "ssa" or "hdmv_pgs_subtitle" or "pgssub" or
                             "dvd_subtitle" or "dvdsub" or "dvb_subtitle" or "dvbsub" or "xsub";
                         break;

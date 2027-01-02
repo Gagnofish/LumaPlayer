@@ -23,12 +23,16 @@ internal sealed class VideoSurface : IDisposable
         if (Handle == 0) throw new Win32Exception(Marshal.GetLastWin32Error());
     }
 
-    public void Position(FrameworkElement target, FrameworkElement root, double visible)
+    public static VideoLayout Measure(FrameworkElement target, FrameworkElement root, double visible, bool notice)
     {
-        if (Handle == 0 || target.XamlRoot == null) return;
         var origin = target.TransformToVisual(root).TransformPoint(new Point());
-        var frame = VideoLayout.Measure(origin.X, target.ActualWidth, root.ActualHeight,
-            origin.Y, root.ActualHeight - origin.Y - target.ActualHeight, target.XamlRoot.RasterizationScale, visible);
+        return VideoLayout.Measure(origin.X, target.ActualWidth, root.ActualHeight,
+            origin.Y, root.ActualHeight - origin.Y - target.ActualHeight, target.XamlRoot.RasterizationScale, visible, notice);
+    }
+
+    public void Position(VideoLayout frame)
+    {
+        if (Handle == 0) return;
         if (frame.Width < 1 || frame.Bottom <= frame.Top) { Hide(); return; }
         if (_last == frame) return;
 

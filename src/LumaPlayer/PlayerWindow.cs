@@ -10,7 +10,9 @@ internal sealed partial class PlayerWindow : Window
     private readonly nint _hwnd;
     private readonly Grid _root = new() { Background = Clear };
     private readonly Grid _main = Columns(0, -1);
-    private readonly Grid _titleBar = Columns(44, 42, 0, 138);
+    private readonly Grid _titleBar = Columns(0, 138);
+    private readonly Grid _heading = Columns(48, 40, 0);
+    private TitleLayout? _titleLayout;
     private readonly TextBlock _title = Text(AppName, 12);
     private readonly Grid _stage = new() { Background = Brush(0xFF000000), Visibility = Collapsed, RequestedTheme = ElementTheme.Dark };
     private readonly Grid _transport = new();
@@ -82,7 +84,14 @@ internal sealed partial class PlayerWindow : Window
         _timer.Tick += (_, _) => Poll();
         Activated += (_, args) =>
         {
-            if (_playingView && !_closing) RevealControls();
+            _windowActive = args.WindowActivationState != WindowActivationState.Deactivated;
+            UpdateCaptionInk();
+            if (args.WindowActivationState != WindowActivationState.Deactivated && _playingView && !_closing)
+                RevealControls();
+        };
+        AppWindow.Changed += (_, args) =>
+        {
+            if (!_closing && (args.DidSizeChange || args.DidPresenterChange)) ArrangeTitle();
         };
         AppWindow.Closing += Closing;
     }
@@ -92,14 +101,36 @@ internal sealed partial class PlayerWindow : Window
 
     private void SetupTitle()
     {
-        _back = ButtonOf(Icon("\uE72B", 12), Pick("Back", "返回"), Back, 40, 28);
+        _back = ButtonOf(Icon("\uE72B", 12), "", Back, 40, 28);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_back, Pick("Back", "返回"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAcceleratorKey(_back, "Alt+Left");
         _back.HorizontalAlignment = H.Center;
         _back.IsEnabled = false;
-        _titleBar.Place(_back);
-        _titleBar.Place(_brand, 1);
-        var drag = _titleBar.Place(new Grid { Background = Clear }, 2);
+        _titleBar.Place(_heading);
+        _heading.Place(_back);
+        _heading.Place(_brand, 1);
+        var drag = _heading.Place(new Grid { Background = Clear }, 2);
         drag.Place(_title);
         SetTitleBar(drag);
+        SetupCaptionButtons();
+    }
+
+    private void ArrangeTitle()
+    {
+        var scale = _root.XamlRoot?.RasterizationScale ?? GetDpiForWindow(_hwnd) / 96d;
+        var metrics = TitleLayout.Measure(_playingView, IsMaximized, scale);
+        if (_titleLayout != metrics)
+        {
+            _titleLayout = metrics;
+            _titleBar.Height = metrics.Height;
+            // The restored inset belongs to the sidebar. Keep the right
+            // page heading at the same height in both window states.
+            if (!_playingView) _body.Margin = new(1, 34 - metrics.Height, 0, 0);
+            _heading.Margin = new(0, metrics.Top, 0, metrics.Bottom);
+            _heading.ColumnDefinitions[0].Width = new(metrics.Back);
+            _heading.ColumnDefinitions[1].Width = new(metrics.Brand);
+        }
+        ArrangeCaptionButtons();
     }
 
     private void ApplyTheme() => _root.RequestedTheme = _library.Theme switch
@@ -127,10 +158,7 @@ internal sealed partial class PlayerWindow : Window
         bool dark = _root.ActualTheme == ElementTheme.Dark;
         var foreground = _playingView ? ElementTheme.Dark : ElementTheme.Default;
         _titleBar.RequestedTheme = _transport.RequestedTheme = _panel.RequestedTheme = foreground;
-        _titleBar.Height = _playingView ? 30 : 34;
-        // Back, artwork and text share one center line: 18 DIP on Home,
-        // 14 DIP above video. The search box and stage keep their positions.
-        _titleBar.Padding = _playingView ? new(0, 0, 0, 2) : new(0, 2, 0, 0);
+        ArrangeTitle();
         // Let the system tint the surface and supply the inactive-window fallback.
         _root.Background = _playingView ? Brush(0xFF000000) : SystemBackdrop != null ? Clear : Brush(dark ? 0xFF202020 : 0xFFF3F3F3);
         var layer = Brush(dark ? 0x07FFFFFFu : 0x80FFFFFFu);
@@ -145,6 +173,7 @@ internal sealed partial class PlayerWindow : Window
         bar.ButtonBackgroundColor = Microsoft.UI.Colors.Transparent;
         bar.ButtonInactiveBackgroundColor = Microsoft.UI.Colors.Transparent;
         bar.ButtonForegroundColor = dark || _playingView ? Microsoft.UI.Colors.White : Microsoft.UI.Colors.Black;
+        UpdateCaptionInk();
     }
 
     private bool _libraryStarted;
@@ -163,6 +192,7 @@ internal sealed partial class PlayerWindow : Window
         {
             if (scale == root.RasterizationScale) return;
             scale = root.RasterizationScale;
+            ArrangeTitle();
             QueueVideoLayout();
         };
         TintChrome();
@@ -213,6 +243,7 @@ internal sealed partial class PlayerWindow : Window
     {
         var width = _root.ActualWidth;
         if (width <= 0 || _closing) return;
+        UpdateSnapRegion();
         double panel = Math.Clamp(Math.Round(width * .32), 268, 348);
         if (_panel.Visibility != Collapsed && _panel.Width != panel) _panel.Width = panel;
         var previous = _layout;
@@ -243,10 +274,18 @@ internal sealed partial class PlayerWindow : Window
     private void MoveVideo()
     {
         if (_closing || _surface == null || _videoLayoutPending) return;
-        if (_playingView && !_modal && _player is { Loaded: true, Width: > 0, Height: > 0 } player && CurrentFile != null)
+        if (_playingView && !_modal && _stage.XamlRoot is { } root &&
+            _player is { Loaded: true, Width: > 0, Height: > 0 } player && CurrentFile != null)
         {
-            _surface.Position(_stage, _root, _motion.Level);
-            if (_surface.Frame is { } frame) player.SetSubtitleViewport(frame.Height, frame.Bottom);
+            var frame = VideoSurface.Measure(_stage, _root, _motion.Level, _notice.IsOpen);
+            int bottom = frame.Bottom;
+            if (_motion.CaptionLevel > _motion.Level)
+            {
+                int upcoming = VideoLayout.CoveredPixels(_transport.ActualHeight, root.RasterizationScale, _motion.CaptionLevel);
+                bottom = Math.Min(bottom, frame.Height - upcoming);
+            }
+            player.SetSubtitleViewport(frame.Height, bottom);
+            _surface.Position(frame);
             bool busy = _scrub.Active || _picking || _otherFlyouts > 0 || _flyouts.ContainsValue(true);
             _surface.Pointer.Update(busy ? null : _surface.Frame,
                 !busy && _motion.Level == 0 && !_motion.Visible && (_stillImage || !player.Paused && !player.Ended));
@@ -259,6 +298,7 @@ internal sealed partial class PlayerWindow : Window
         _notice.Message = text;
         _notice.Severity = problem ? InfoBarSeverity.Warning : InfoBarSeverity.Informational;
         _notice.IsOpen = true;
+        if (_playingView) RevealControls();
         _hideNoticeAt = Environment.TickCount64 + (problem ? 7000 : 3200);
     }
 
@@ -331,6 +371,7 @@ internal sealed partial class PlayerWindow : Window
     private async Task OpenFilesAsync(IEnumerable<string> paths, string? first)
     {
         if (_closing || _installing) return;
+        var target = _player?.FileGeneration;
         var candidates = paths.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var files = candidates.Length > 1
             ? await Task.Run(() => candidates.Where(f => MpvPlayer.IsWebMedia(f) || File.Exists(f)).ToArray())
@@ -346,6 +387,7 @@ internal sealed partial class PlayerWindow : Window
         if (media.Length == 0)
         {
             if (subs.Length == 0) Notify(Pick("File not found. Check the file path or drive connection.", "找不到文件。请检查路径或磁盘连接。"), true);
+            else if (target != _player?.FileGeneration) return;
             else if (!_stillImage && _player?.Loaded == true)
             {
                 foreach (var file in subs) _player.AddSubtitle(file);
@@ -358,17 +400,19 @@ internal sealed partial class PlayerWindow : Window
         SavePosition();
         _index = -1;
         _files = media;
-        _additionalSubs = subs;
         OpenPanel(PanelKind.None);
-        StartAt(Math.Max(0, Array.IndexOf(media, first)));
+        StartAt(Math.Max(0, Array.IndexOf(media, first)), subtitles: subs);
     }
 
-    private void StartAt(int index, bool show = true, bool advance = false)
+    private void StartAt(int index, bool show = true, bool advance = false, string[]? subtitles = null)
     {
         if (index < 0 || index >= _files.Length || _player == null || _closing) return;
         _timeEntry?.Hide();
         SavePosition();
         _index = index;
+        // A new selection can replace a file before mpv emits FileLoaded.
+        // A pending subtitle drop belongs only to the original load.
+        _additionalSubs = subtitles ?? [];
         // Keep the explicit queue intact. mpv will tell us if this is an
         // animated picture after its asynchronous track information arrives.
         _pictureFile = _stillImage = MediaLibrary.IsPicture(_files[index]);

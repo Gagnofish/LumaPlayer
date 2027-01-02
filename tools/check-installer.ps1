@@ -103,6 +103,21 @@ Copy-Item -LiteralPath "$PSScriptRoot/../native/win-x64/libmpv-2.dll" -Destinati
 $log = Join-Path $env:LOCALAPPDATA 'LumaPlayer/startup.txt'
 try {
     $env:LUMAPLAYER_DIAGNOSTICS = '1'
+    $env:LUMAPLAYER_CHECK_VOLUME = '1'
+    $proc = Start-Process -FilePath $exe -WorkingDirectory $target -PassThru
+    try {
+        if (!$proc.WaitForExit(15000) -or $proc.ExitCode -ne 0 -or
+            !(Select-String -LiteralPath $log -SimpleMatch 'PASS volume test' -Quiet)) {
+            Get-Content -LiteralPath $log -Tail 30
+            throw 'Failed volume flyout or window caption check'
+        }
+        Select-String -LiteralPath $log -Pattern 'Window buttons|Volume flyout|Volume test' |
+            ForEach-Object { Write-Host $_.Line }
+    } finally {
+        if (!$proc.HasExited) { $proc.Kill(); $proc.WaitForExit() }
+        $proc.Dispose()
+        $env:LUMAPLAYER_CHECK_VOLUME = $null
+    }
     $env:LUMAPLAYER_CHECK_NAVIGATION = '1'
     foreach ($language in 'en-US', 'zh-CN') {
         $env:LUMAPLAYER_TEST_LANGUAGE = $language
@@ -113,6 +128,8 @@ try {
                 Get-Content -LiteralPath $log -Tail 40
                 throw "Failed playback navigation ($language)"
             }
+            Select-String -LiteralPath $log -Pattern 'PASS (chrome motion|page motion|resize)' |
+                ForEach-Object { Write-Host $_.Line }
             Write-Host "PASS playback navigation ($language)"
         } finally {
             if (!$proc.HasExited) { $proc.Kill(); $proc.WaitForExit() }

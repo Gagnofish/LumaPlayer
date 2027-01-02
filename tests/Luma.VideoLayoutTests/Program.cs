@@ -6,6 +6,19 @@ static void Check(bool ok, string name)
     Console.WriteLine($"PASS {name}");
 }
 
+// Physical pixels relative to the client origin in the 150% reference windows.
+var home = TitleLayout.Measure(false, false, 1.5);
+var maximized = TitleLayout.Measure(false, true, 1.5);
+var video = TitleLayout.Measure(true, false, 1.5);
+static double TitleCenter(TitleLayout row) => (row.Top + row.Height - row.Bottom) / 2;
+Check(home.Back * .75 == 36 && (home.Back + home.Brand / 2) * 1.5 == 102 &&
+    (home.Back + home.Brand) * 1.5 == 132 && Math.Round(TitleCenter(home) * 1.5) == 35,
+    "restored home back button, logo and title at 150%");
+Check(TitleCenter(maximized) * 1.5 == 27 && Math.Round((home.Height + 8) * 1.5) == 71 &&
+    (maximized.Height + 8) * 1.5 == 63, "home search and title move together when maximized");
+Check(video == TitleLayout.Measure(true, true, 1.5) && TitleCenter(video) * 1.5 == 21 &&
+    video.Back + video.Brand == 86, "video keeps the compact title bar in both window states");
+
 foreach (double scale in new[] { 1, 1.25, 1.5, 1.75, 2, 2.5 })
 {
     WindowLayout? last = null;
@@ -83,6 +96,12 @@ foreach (var scale in new[] { 1, 1.25, 1.5, 1.75, 2, 2.5 })
         {
             var level = Math.Abs(100 - i) / 100d;
             var frame = VideoLayout.Measure(.5, w, h, t, b, scale, level);
+            var notice = VideoLayout.Measure(.5, w, h, t, b, scale, level, notice: true);
+            if (notice != frame with { Top = baseline.Top })
+                throw new Exception($"Notice uncovered at {scale} {w}x{h} step {i}");
+            if (Math.Abs(VideoLayout.Slide(t, scale, level) * scale - (baseline.Top - frame.Top)) > .0001 ||
+                Math.Abs(VideoLayout.Slide(b, scale, level) * scale - (frame.Bottom - baseline.Bottom)) > .0001)
+                throw new Exception($"XAML and video edges differ at {scale} {w}x{h} step {i}");
             if (frame != baseline with { Top = frame.Top, Bottom = frame.Bottom } ||
                 frame.Top < 0 || frame.Bottom > frame.Height || frame.Top > frame.Bottom ||
                 (i <= 100 ? frame.Top > prev.Top || frame.Bottom < prev.Bottom :
@@ -92,7 +111,7 @@ foreach (var scale in new[] { 1, 1.25, 1.5, 1.75, 2, 2.5 })
         }
         if (prev != baseline) throw new Exception("Reveal did not return to the same pixels");
     }
-    Check(true, $"stable host, monotonic clip, full round trip at {scale:P0}");
+    Check(true, $"stable host, pixel-aligned slide and protected notice at {scale:P0}");
 }
 
 var motion = new ChromeMotion();
@@ -113,4 +132,20 @@ motion.Target(false, 1000, true);
 motion.Tick(1000 + ChromeMotion.HideMs);
 Check(!motion.Running && motion.Level == 0, "idle hides completely");
 motion.Target(true, 2000, false);
-Check(motion.Level == 1 && !motion.Running, "system motion off");
+Check(motion.Level == 1 && motion.CaptionLevel == 1 && !motion.Running, "system motion off");
+
+motion.Target(false, 3000, false);
+motion.Target(true, 3000, true);
+double ahead = motion.CaptionLevel;
+motion.Tick(3042);
+Check(ahead > 0 && ahead == motion.Level && motion.CaptionLevel > motion.Level,
+    "subtitles anticipate the rising controls by one 24 fps frame");
+double rendered = motion.Level;
+motion.Target(false, 3042, true);
+Check(motion.Level == rendered && motion.CaptionLevel == rendered,
+    "reversing the reveal cancels lookahead without moving the bar");
+motion.Tick(3100);
+Check(motion.Level < rendered && motion.CaptionLevel == motion.Level, "subtitles never drop ahead of the bar");
+motion.Target(false, 3100, false);
+Check(motion.Level == 0 && motion.CaptionLevel == 0 && !motion.Running,
+    "turning off animations finishes a running hide including subtitle clearance");
