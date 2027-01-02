@@ -18,7 +18,7 @@ internal sealed partial class PlayerWindow
         return arrow;
     }
 
-    private static Viewbox TitleMark()
+    private static Viewbox TitleMark(double size = 26 / 1.5)
     {
         // Match design/Mark.svg. Preserve fractional radii so that the rings
         // stay concentric at every display scale.
@@ -61,7 +61,6 @@ internal sealed partial class PlayerWindow
             Data = new PathGeometry { Figures = new PathFigureCollection { play } },
             Fill = Paint(new(0, .25), new(1, .75), (0, 0xFFFFFFFF), (1, 0xFFD2D0D0))
         });
-        const double size = 26 / 1.5;
         return new Viewbox
         {
             Width = size, Height = size, Child = mark, UseLayoutRounding = false,

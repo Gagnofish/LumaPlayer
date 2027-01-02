@@ -45,6 +45,7 @@ internal sealed partial class PlayerWindow
     {
         Width = 50, Height = 50, StrokeThickness = 4, UseLayoutRounding = false, IsHitTestVisible = false
     };
+    private Brush PlayRing => _library.UseSystemAccent ? Accent : _gradient;
     private readonly LinearGradientBrush _gradient = new()
     {
         StartPoint = new(.16, .29), EndPoint = new(.84, .71),
@@ -267,8 +268,9 @@ internal sealed partial class PlayerWindow
     {
         var width = _layout?.Transport ?? 0;
         bool active = CurrentFile != null;
+        bool mediaLayout = active || _launchProgress != null;
         static Visibility VisibleIf(bool value) => value ? Visibility.Visible : Collapsed;
-        _timeline.Margin = active ? new(14, 0, 14, 0) : new(16, 0, 16, 0);
+        _timeline.Margin = mediaLayout ? new(14, 0, 14, 0) : new(16, 0, 16, 0);
         _timeline.Visibility = _play.Visibility = VisibleIf(!_stillImage);
         _transport.RowDefinitions[0].Height = new GridLength(_stillImage ? 0 : 32);
         _transport.Height = (_mini ? 90 : 117) - (_stillImage ? 32 : 0);
@@ -277,11 +279,11 @@ internal sealed partial class PlayerWindow
         FitNowPlaying(width);
         _shuffle.Visibility = _repeat.Visibility = VisibleIf(!_stillImage && width >= 620);
         _previous.Visibility = _next.Visibility = VisibleIf(_stillImage || width >= 390);
-        _backTen.Visibility = _forwardThirty.Visibility = VisibleIf(!_stillImage && active && _playingView && width >= 740);
-        var tight = active && width < 1000;
+        _backTen.Visibility = _forwardThirty.Visibility = VisibleIf(!_stillImage && mediaLayout && _playingView && width >= 740);
+        var tight = mediaLayout && width < 1000;
         _play.Margin = new(tight ? -3 : 0, 0, tight ? -3 : 0, 0);
         _backTen.Margin = _forwardThirty.Margin = new(tight ? -4 : 0, 0, tight ? -4 : 0, 0);
-        _caption.Visibility = VisibleIf(!_stillImage && active && width >= 830);
+        _caption.Visibility = VisibleIf(!_stillImage && mediaLayout && width >= 830);
         _volumeButton.Visibility = VisibleIf(!_stillImage && width >= 490);
         _screen.Visibility = VisibleIf(width >= 580);
         _compact.Visibility = VisibleIf(_mini || width >= 680);
@@ -330,7 +332,7 @@ internal sealed partial class PlayerWindow
             }
             _play.IsEnabled = p.Loaded;
             if (p.Loaded) PrepareCaptionMenu(p);
-            if (p.Loaded && _ring.Stroke != _gradient) _ring.Stroke = _gradient;
+            if (p.Loaded && _ring.Stroke != PlayRing) _ring.Stroke = PlayRing;
             _seek.IsEnabled = _backTen.IsEnabled = _forwardThirty.IsEnabled = p.CanSeek;
             // Consume the newest drag position only when mpv can take it.
             // Otherwise a stationary thumb could stay on a stale preview.

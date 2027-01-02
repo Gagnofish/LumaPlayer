@@ -34,8 +34,15 @@ internal sealed partial class PlayerWindow
             await Wait(() =>
             {
                 Require(_audio.Visibility == Collapsed, "Album artwork visible while opening a video");
-                return p.PlaybackReady && p.CanStepFrame && _seek.IsEnabled;
+                return p.PlaybackReady && p.CanStepFrame && _seek.IsEnabled &&
+                    _surface is { Frame: not null, ProjectionPending: false };
             }, "Video ready");
+            Require(_launchCover == null && _launchFade == null && _launchProgress == null &&
+                _seek.Visibility == Visibility.Visible && _duration.Visibility == Visibility.Visible &&
+                _nowSlot.IsHitTestVisible && _nowPlaying.Text == FileLabel(sample) &&
+                _heading.Opacity == 1 && _back.IsHitTestVisible && _homeOnBack &&
+                _backing.RequestedTheme == ElementTheme.Dark,
+                "File launch did not restore the controls and file name");
             p.SetPaused(true);
             await Wait(() => p.Paused, "Pause");
             ShowResumeNotice(1237);
@@ -48,6 +55,8 @@ internal sealed partial class PlayerWindow
             await Wait(() => !NoticeVisible && _notifications.ActualHeight == 0, "Resume notice auto-dismiss");
             StartupLog.Mark($"PASS resume notice {UiText.LanguageTag} centered, auto-dismissed");
             await CheckResizeAsync();
+            Require(!_homeOnBack && _backing.RequestedTheme == _root.RequestedTheme &&
+                SystemBackdrop is not LaunchBackdrop, "File launch background still active in the library");
             await CheckChromeAsync();
             await CheckPageMotionAsync();
             await CheckNowPlayingAsync();

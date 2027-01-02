@@ -103,6 +103,27 @@ internal sealed partial class PlayerWindow
     [DllImport("dwmapi")]
     private static extern int DwmFlush();
 
+    private async Task CommitOverlayAsync()
+    {
+        // Rendering callbacks run before presentation. Never block the
+        // HWND thread while the decoder is creating or resizing its swap chain.
+        await ElementCompositionPreview.GetElementVisual(_root).Compositor.RequestCommitAsync();
+        await Task.Run(DwmFlush);
+    }
+
+    private async void OnFirstFrameRendered(object? sender, RenderedEventArgs args)
+    {
+        CompositionTarget.Rendered -= OnFirstFrameRendered;
+        if (_surface is not { ProjectionPending: true, Frame: not null } surface || _viewSwitch != null) return;
+        var file = _player?.FileGeneration;
+        try { await CommitOverlayAsync(); }
+        catch (Exception e) { StartupLog.Mark($"First frame commit unavailable ({e.HResult:X8})"); }
+        if (_closing || !_playingView || _viewSwitch != null || file != _player?.FileGeneration ||
+            surface.Frame == null || !surface.ProjectionPending) return;
+        surface.RevealProjection();
+        _backing.Background = Brush(0xFF000000);
+    }
+
     private async void OnSwitchRendered(object? sender, RenderedEventArgs args)
     {
         if (_videoLayoutPending) return;
@@ -112,11 +133,7 @@ internal sealed partial class PlayerWindow
         {
             if (_surface is { ProjectionPending: true } surface)
             {
-                // Rendering callbacks run before presentation. Wait for the
-                // real commit and desktop composition, even at high refresh
-                // rates. Never block the HWND thread while mpv resizes.
-                await ElementCompositionPreview.GetElementVisual(_root).Compositor.RequestCommitAsync();
-                await Task.Run(DwmFlush);
+                await CommitOverlayAsync();
                 if (_viewSwitch != motion || _closing) return;
                 surface.RevealProjection();
             }

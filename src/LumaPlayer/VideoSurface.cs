@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using Windows.Foundation;
+using Windows.Graphics;
 
 namespace LumaPlayer;
 
@@ -31,12 +32,16 @@ internal sealed class VideoSurface : IDisposable
     internal VideoLayout? Frame => _last;
     public nint Handle { get; private set; }
 
-    public VideoSurface(nint parent)
+    public VideoSurface(nint parent, SizeInt32 size)
     {
         _parent = parent;
         Pointer = new VideoPointer(parent);
+        // A plain STATIC paints with the system dialog brush before the
+        // swap chain arrives. Use the dark rectangle style even in light mode.
+        const uint BlackRect = 0x00000004;
         nint CreateHost(uint style) => CreateWindowExW(style, "STATIC", null,
-            Child | ClipChildren | ClipSiblings | Disabled, 0, 0, 1, 1, parent, 0, 0, 0);
+            Child | ClipChildren | ClipSiblings | Disabled | BlackRect, 0, 0,
+            size.Width, size.Height, parent, 0, 0, 0);
 
         // WS_DISABLED alone still blocks pointer delivery to the real XAML
         // controls behind a full-size child. A layered WS_EX_TRANSPARENT host
@@ -50,6 +55,18 @@ internal sealed class VideoSurface : IDisposable
             Handle = CreateHost(0);
             if (Handle == 0) throw new Win32Exception(Marshal.GetLastWin32Error());
         }
+    }
+
+    // Size the *hidden* host before loadfile, including after thumbnail playback.
+    // Otherwise DWM stretches mpv's first tiny back buffer across the client
+    // while the decoder is allocating its full-size replacement.
+    internal void Prepare(SizeInt32 size)
+    {
+        if (Handle == 0 || _last != null || PreviewVisible || size.Width <= 0 || size.Height <= 0) return;
+        // mpv can show its parent before PlaybackRestart. Clip the visible
+        // region only, so the decoder still renders at the real resolution.
+        if (!_overlayUnavailable) MaskSurface();
+        SetWindowPos(Handle, 0, 0, 0, size.Width, size.Height, NoActivate | NoZOrder);
     }
 
     public static VideoLayout Measure(FrameworkElement target, FrameworkElement root, double visible, bool notice)
@@ -124,10 +141,12 @@ internal sealed class VideoSurface : IDisposable
         _last = frame;
     }
 
-    internal bool MaskProjection()
+    internal bool MaskProjection() => _overlay != null && MaskSurface();
+
+    private bool MaskSurface()
     {
         if (ProjectionPending) return true;
-        if (Handle == 0 || _overlay == null) return false;
+        if (Handle == 0) return false;
         nint mask = CreateRectRgn(0, 0, 1, 1);
         if (mask == 0) return false;
         if (SetWindowRgn(Handle, mask, false) == 0)
@@ -206,7 +225,7 @@ internal sealed class VideoSurface : IDisposable
     public void Hide()
     {
         Pointer.Update(null, idle: false);
-        if (_last is not null || PreviewVisible) ShowWindow(Handle, 0);
+        if (_last is not null || PreviewVisible || ProjectionPending) ShowWindow(Handle, 0);
         if (PreviewVisible)
         {
             SetWindowRgn(Handle, 0, false);

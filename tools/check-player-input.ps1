@@ -108,7 +108,8 @@ try {
     $null = Wait-PlayerControl 'Pause  Space'
     Click-PlayerControl 'Pause  Space'
     $null = Wait-PlayerControl 'Play  Space'
-    Click-PlayerControl 'Back'
+    # A file launch uses the Home glyph here. Verify the visible title button.
+    Click-PlayerControl '#WindowBack'
     $null = Wait-PlayerControl 'Open file'
     Start-Sleep -Milliseconds 450
     Click-PlayerControl 'Music library'
@@ -123,7 +124,7 @@ try {
     $null = Wait-PlayerControl 'Play  Space'
     Click-PlayerControl '#TransportNowPlaying'
     $null = Wait-PlayerControl 'Open file'
-    Write-Host 'PASS mouse clicks on Play, Pause, Back, Music library, Home and Now playing, Space before and after navigation'
+    Write-Host 'PASS mouse clicks on Play, Pause, title bar Home, Music library, Home and Now playing, Space before and after navigation'
 } finally {
     if (!$app.HasExited -and (!$app.CloseMainWindow() -or !$app.WaitForExit(7000))) { $app.Kill() }
     $app.Dispose()
