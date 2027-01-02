@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
+using Microsoft.UI.Xaml.Controls.Primitives;
 
 namespace LumaPlayer;
 
@@ -35,6 +36,21 @@ internal sealed partial class PlayerWindow
         RenderPage(false);
         var page = (ScrollViewer)_content.Content;
         await Wait(() => page.ScrollableHeight > 0, "Settings layout");
+        // Inspect the rendered header, where the pointer states actually paint
+        // the stroke. Checking the Expander alone misses header overrides.
+        if (!_captionAccessibility.HighContrast)
+        {
+            foreach (string id in new[] { "SettingsMusicFolders", "SettingsVideoFolders", "SettingsRefresh" })
+            {
+                var card = Descendants(page).OfType<Expander>().Single(c => AutomationProperties.GetAutomationId(c) == id);
+                var header = Descendants(card).OfType<ToggleButton>().Single(b => b.Content == card.Header);
+                if (VisualTreeHelper.GetChild(header, 0) is not Grid surface ||
+                    surface.BackgroundSizing != BackgroundSizing.InnerBorderEdge || surface.BorderThickness.Left <= 0 ||
+                    surface.BorderBrush is not SolidColorBrush outline || outline.Color.A == 0 ||
+                    card.BorderBrush is not SolidColorBrush body || body.Color != outline.Color)
+                    throw new InvalidOperationException("Inconsistent settings card border on " + id);
+            }
+        }
         page.ChangeView(null, page.ScrollableHeight, null, true);
         await Wait(() => page.VerticalOffset > 0 && Math.Abs(page.VerticalOffset - page.ScrollableHeight) < 2, "About section");
         var offset = page.VerticalOffset;

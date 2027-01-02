@@ -14,10 +14,10 @@ internal sealed partial class PlayerWindow
         // around the action. Leave the nested button's click handling intact.
         card.Resources["ExpanderChevronPointerOverBackground"] = Clear;
         card.Resources["ExpanderChevronPressedBackground"] = Clear;
-        var stroke = Brush(0x40000000);
-        card.Resources["ExpanderHeaderBorderBrush"] = stroke;
-        card.Resources["ExpanderHeaderBorderPointerOverBrush"] = stroke;
-        card.Resources["ExpanderHeaderBorderPressedBrush"] = stroke;
+
+        // The header and expanded body share WinUI's themed card stroke.
+        // Painting the hover fill underneath it makes the outline change color.
+        card.BackgroundSizing = BackgroundSizing.InnerBorderEdge;
 
         ToggleButton? attached = null;
         row.Loaded += (_, _) =>
@@ -28,15 +28,11 @@ internal sealed partial class PlayerWindow
             if (parent is not ToggleButton header || header == attached) return;
             attached = header;
 
-            // Use one rounded surface for the fill and stroke. Extending the
-            // fill under the outline avoids seams between two rounded edges.
-            header.BackgroundSizing = BackgroundSizing.OuterBorderEdge;
             SolidColorBrush normal = null!, hover = null!, pressed = null!;
             void Paint() => header.Background = header.IsPressed ? pressed : header.IsPointerOver ? hover : normal;
             void SetColors()
             {
                 bool dark = header.ActualTheme == ElementTheme.Dark;
-                stroke.Color = Brush(dark ? 0x40000000u : 0x12000000u).Color;
                 normal = Brush(dark ? 0x0DFFFFFFu : 0xB3FFFFFFu);
                 hover = Brush(dark ? 0x15FFFFFFu : 0x80F9F9F9u);
                 pressed = Brush(dark ? 0x08FFFFFFu : 0x4DF9F9F9u);
@@ -54,7 +50,7 @@ internal sealed partial class PlayerWindow
 
     private void SettingsPage(StackPanel page)
     {
-        var sections = new StackPanel { Spacing = 2, Margin = new(0, 20, 0, 0) };
+        var sections = new StackPanel { Spacing = 3, Margin = new(0, 20, 0, 0) };
         page.Children.Add(sections);
 
         void Section(string title)
@@ -75,7 +71,7 @@ internal sealed partial class PlayerWindow
             {
                 Header = row, Content = body, MinHeight = 70, MinWidth = 0,
                 HorizontalAlignment = H.Stretch, HorizontalContentAlignment = H.Stretch,
-                Padding = new(24, 12, 24, 12), CornerRadius = new(4)
+                Padding = new(24, 12, 24, 12), CornerRadius = new(5)
             };
             expander.Resources["ExpanderChevronMargin"] = new Thickness(4, 0, 8, 0);
             StyleSettingsCard(expander, row);
