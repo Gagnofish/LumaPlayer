@@ -118,6 +118,14 @@ internal sealed partial class PlayerWindow
         var file = _player?.FileGeneration;
         try { await CommitOverlayAsync(); }
         catch (Exception e) { StartupLog.Mark($"First frame commit unavailable ({e.HResult:X8})"); }
+        if (_launchCover != null && file == _player?.FileGeneration)
+        {
+            // Commit the hidden control island during the fade. Keep the
+            // decoder on its first frame until both are ready to present.
+            FadeLaunchCover();
+            if (_launchCover != null)
+                await (_coverRemoved ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
+        }
         if (_closing || !_playingView || _viewSwitch != null || file != _player?.FileGeneration ||
             surface.Frame == null || !surface.ProjectionPending) return;
         surface.RevealProjection();

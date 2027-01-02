@@ -10,7 +10,18 @@ internal sealed partial class PlayerWindow
     private Border? _launchCover;
     private ProgressBar? _launchProgress;
     private Storyboard? _launchFade;
+    private TaskCompletionSource? _coverRemoved;
+    private readonly Task<string[]>? _launchFiles;
+    private readonly Task<bool>? _launchEngine;
     private bool _homeOnBack;
+
+    // Validate the selection before mapping any native code. Both steps can
+    // overlap the construction of the WinUI window, even on a cold launch.
+    private static async Task<bool> PrepareLaunchEngineAsync(Task<string[]> selection, CancellationToken token)
+    {
+        var files = await selection.ConfigureAwait(false);
+        return files.Any(f => !IsSubtitle(f)) && await MpvDistribution.PrepareAsync(token).ConfigureAwait(false);
+    }
 
     // Mica can paint its light system fallback before XAML has presented
     // even one frame. Supply the video window's color at composition level.
@@ -73,11 +84,16 @@ internal sealed partial class PlayerWindow
     private async Task BeginFileLaunchAsync()
     {
         if (_launchCover == null) return;
-        // File lookup, engine verification and decoding the first paused
-        // frame all run during the same logo hold.
+        // Slow sources still get the loading bar. A committed first frame
+        // can start the same transition earlier.
         try { await Task.Delay(450, _shutdownToken.Token); }
         catch (OperationCanceledException) { return; }
-        if (_launchCover == null) return;
+        FadeLaunchCover();
+    }
+
+    private void FadeLaunchCover()
+    {
+        if (_launchCover == null || _launchFade != null) return;
         if (_launchProgress != null) _launchProgress.IsIndeterminate = true;
         // Independent animations can finish a composition frame before
         // Completed is dispatched. Their base values must already match
@@ -87,7 +103,14 @@ internal sealed partial class PlayerWindow
         var motion = _launchFade = new Storyboard();
         AddEntrance(motion, _launchCover, "Opacity", 1, 0);
         AddEntrance(motion, _heading, "Opacity", 0, 1);
-        motion.Completed += (_, _) => { if (_launchFade == motion) RemoveLaunchCover(); };
+        motion.Completed += (_, _) =>
+        {
+            if (_launchFade != motion) return;
+            RemoveLaunchCover();
+            // Update the title and timeline on this frame, without waiting
+            // for the next normal playback timer tick.
+            Poll();
+        };
         try { motion.Begin(); }
         catch (Exception e) when (e is COMException or UnauthorizedAccessException) { RemoveLaunchCover(); }
     }
@@ -102,6 +125,8 @@ internal sealed partial class PlayerWindow
         _heading.Opacity = 1;
         _back.IsHitTestVisible = true;
         Canvas.SetZIndex(_titleBar, 0);
+        _coverRemoved?.TrySetResult();
+        _coverRemoved = null;
         if (!_closing) TintChrome();
     }
 

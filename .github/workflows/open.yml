@@ -1,0 +1,53 @@
+name: Measure opening a video on Windows
+on:
+  push:
+    branches: [test/fade-0228]
+permissions:
+  contents: read
+jobs:
+  input:
+    runs-on: windows-2025
+    timeout-minutes: 13
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: e343d818bbb43bb7f07a0b159c94bb62b13b4ae8
+          persist-credentials: false
+          path: baseline
+      - name: Publish previous version
+        run: |
+          dotnet publish baseline/src/LumaPlayer -c Release -o artifacts/before
+          if ($LASTEXITCODE) {throw 'Baseline publish failed'}
+          Write-Host "Baseline" (Get-Item ./artifacts/before/LumaPlayer.exe).VersionInfo.FileVersion
+      - name: Publish candidate
+        run: |
+          dotnet publish src/LumaPlayer -c Release -o artifacts/winui
+          if ($LASTEXITCODE) {throw 'Publish failed'}
+          Copy-Item ./src/LumaPlayer/Assets/Lake.png ./artifacts/winui/Assets/
+          Write-Host "Candidate" (Get-Item ./artifacts/winui/LumaPlayer.exe).VersionInfo.FileVersion
+      - name: Prepare synthetic scene with the official mpv library
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {throw 'Hosted Windows only'}
+          $ProgressPreference='SilentlyContinue'
+          ./tools/Get-Mpv.ps1
+          $cache="$env:LOCALAPPDATA/LumaPlayer/Engines/0.42.0"
+          New-Item -ItemType Directory -Force $cache | Out-Null
+          Copy-Item ./native/win-x64/libmpv-2.dll,./native/win-x64/LICENSE.LGPL $cache
+          if ((Test-Path artifacts/winui/libmpv-2.dll) -or (Test-Path artifacts/before/libmpv-2.dll)) {throw 'Managed mpv cache required'}
+      - name: Record the synthetic clip launch on the hosted Windows desktop
+        shell: powershell
+        run: ./tools/launch.ps1 -Folder "$pwd/artifacts/winui"
+      - name: Exercise transport buttons on the real desktop
+        shell: powershell
+        run: |
+          Copy-Item ./native/win-x64/libmpv-2.dll artifacts/winui/
+          Copy-Item ./tools/launch.mkv ./artifacts/winui/Luma-test.mkv -Force
+          ./tools/check-player-input.ps1 -Folder "$pwd/artifacts/winui"
