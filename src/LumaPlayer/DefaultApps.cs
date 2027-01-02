@@ -9,19 +9,17 @@ internal sealed partial class PlayerWindow
     private DefaultAppsPanel DefaultAppSettings()
     {
         var choices = new DefaultAppsPanel();
-        void Add(string group, string title, string glyph, string examples)
+        void Add(string group, string title, string glyph)
         {
             var content = Columns(24, 0, 14);
-            content.ColumnSpacing = 10;
+            content.ColumnSpacing = 12;
             content.Place(Icon(glyph, 20));
-            var labels = content.Place(new StackPanel { Spacing = 2, VerticalAlignment = V.Center }, 1);
-            labels.Children.Add(WrappedText(title));
-            labels.Children.Add(WrappedText(examples, 12, opacity: .68));
+            content.Place(WrappedText(title), 1);
             content.Place(Icon("\uE8A7", 12), 2).Opacity = .75;
 
             var button = new Button
             {
-                Content = content, MinHeight = 70, MinWidth = 0, Padding = new(14, 10, 14, 10),
+                Content = content, MinHeight = 52, MinWidth = 0, Padding = new(16, 10, 16, 10),
                 HorizontalAlignment = H.Stretch, HorizontalContentAlignment = H.Stretch,
                 VerticalAlignment = V.Stretch, VerticalContentAlignment = V.Center
             };
@@ -35,9 +33,9 @@ internal sealed partial class PlayerWindow
             choices.Children.Add(button);
         }
 
-        Add("Video", Pick("Video", "视频"), "\uE8B2", "MP4 · MKV");
-        Add("Music", Pick("Music", "音乐"), "\uE8D6", "MP3 · FLAC");
-        Add("Pictures", Pick("Pictures", "图片"), "\uE8B9", "JPG · PNG");
+        Add("Video", Pick("Video", "视频"), "\uE8B2");
+        Add("Music", Pick("Music", "音乐"), "\uE8D6");
+        Add("Pictures", Pick("Pictures", "图片"), "\uE8B9");
         return choices;
     }
 

@@ -33,15 +33,16 @@ internal sealed partial class PlayerWindow
                 foreach (var button in buttons)
                 {
                     var origin = button.TransformToVisual(panel).TransformPoint(new());
-                    if (button.ActualHeight < 69 || Math.Abs(first.ActualHeight - button.ActualHeight) > 1 ||
+                    if (button.ActualHeight < 51 || Math.Abs(first.ActualHeight - button.ActualHeight) > 1 ||
                         Math.Abs(first.ActualWidth - button.ActualWidth) > 1 ||
                         Math.Abs(origin.X - x) > 2 || Math.Abs(origin.Y - y) > 2)
                         throw new InvalidOperationException($"Uneven buttons at {width} DIP ({origin.X}, {origin.Y})");
                     var content = (Grid)button.Content;
-                    var labels = (StackPanel)content.Children[1];
-                    if (labels.Children.Cast<TextBlock>().Any(t => t.ActualWidth <= 0 || t.IsTextTrimmed) ||
-                        content.Children.OfType<FontIcon>().Any(icon => Math.Abs(
-                            icon.TransformToVisual(button).TransformPoint(new(0, icon.ActualHeight / 2)).Y
+                    var title = content.Children.OfType<TextBlock>().Single();
+                    if (title.Text != AutomationProperties.GetName(button) || title.ActualWidth <= 0 || title.IsTextTrimmed)
+                        throw new InvalidOperationException($"Expected only the category name at {width} DIP");
+                    if (content.Children.Cast<FrameworkElement>().Any(item => Math.Abs(
+                            item.TransformToVisual(button).TransformPoint(new(0, item.ActualHeight / 2)).Y
                             - button.ActualHeight / 2) > 1.5))
                         throw new InvalidOperationException($"Misaligned content at {width} DIP");
                     if (stacked) y += button.ActualHeight + 8;
