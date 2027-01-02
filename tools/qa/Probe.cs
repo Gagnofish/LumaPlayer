@@ -31,7 +31,10 @@ internal sealed partial class PlayerWindow
             void Inspect(string label) {
                 var ci=new Shape {size=Marshal.SizeOf<Shape>()};
                 GetCursorInfo(ref ci);
-                StartupLog.Mark($"MOUSE {label} global={ci.flags}/{ci.cursor} local={GetCursor()} at={ci.pt} over={s.Pointer.IsOverVideo} active={GetForegroundWindow()==_hwnd} bar={_motion.Level:F3} pause={p.Paused} time={p.Position:F2}");
+                var visual=Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(_root);
+                var island=Microsoft.UI.Content.ContentIsland.GetByVisual(visual);
+                var src=island==null ? null : Microsoft.UI.Input.InputPointerSource.GetForIsland(island);
+                StartupLog.Mark($"MOUSE {label} source={src!=null}/{src?.Cursor?.GetType().Name} global={ci.flags}/{ci.cursor} local={GetCursor()} at={ci.pt} over={s.Pointer.IsOverVideo} active={GetForegroundWindow()==_hwnd} bar={_motion.Level:F3} pause={p.Paused} time={p.Position:F2}");
             }
             async Task WaitHidden(string mode) {
                 var watch=Stopwatch.StartNew();

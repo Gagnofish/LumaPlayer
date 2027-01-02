@@ -65,25 +65,41 @@ internal sealed partial class PlayerWindow
             }
             else body.Children.Add(check);
         }
-        var automatic = new CheckBox { Content = Pick("Automatically check for updates", "自动检查更新"), IsChecked = _updates.Automatic };
-        automatic.Click += (_, _) =>
-        {
-            if (_updates.SetAutomatic(automatic.IsChecked == true))
-            {
-                if (!_updates.Automatic && _updateBar != null) _updateBar.IsOpen = false;
-                return;
-            }
-            automatic.IsChecked = _updates.Automatic;
-            Notify(Pick("Couldn't save settings. Check your write permissions.", "无法保存设置，请检查本机写入权限。"), true);
-        };
-        body.Children.Add(automatic);
-        Detail(Pick("Check for stable releases of Luma Player and mpv on their official GitHub pages. Updates download only after you confirm.", "同时检查 Luma Player 和 mpv 官方 GitHub 的正式版。确认后才会下载更新。"));
+        Detail(Pick("Luma Player automatically checks GitHub for stable releases of the player and mpv. Updates download only after you confirm.", "播放器会自动检查 Luma Player 和 mpv 官方 GitHub 上的正式版。确认后才会下载更新。"));
         Detail("WinUI 3   ·   x64   ·   libmpv + FFmpeg");
         Detail(Pick("See docs/libmpv.md for the official mpv build's LGPL license and source code.", "官方 LGPL 内核的许可与源码见 docs/libmpv.md。"));
         Detail(Pick("Recently played history stays on this device. You can remove entries from Play queue > Recently played.", "最近播放记录只保存在本机。可在播放队列中移除最近播放记录。"));
     }
 
-    private async void CheckUpdates(bool automatic)
+    private void ShowUpdateReminder(string message)
+    {
+        if (message.Length == 0)
+        {
+            if (_updateBar != null) _updateBar.IsOpen = false;
+            return;
+        }
+        // Closing the bar dismisses only this presentation. A subsequent
+        // check or launch can show it again without interrupting playback.
+        if (_updateBar == null)
+        {
+            _updateBar = _home.Place(new InfoBar
+            {
+                ActionButton = CommandButton(Pick("View updates", "查看更新"), () =>
+                {
+                    ShowAbout(updates: true);
+                    if (_updateBar == null) return;
+                    _updateBar.IsOpen = false;
+                    if (_updateReport?.Summary != _updateBar.Message)
+                        CheckUpdates(automatic: false, fromReminder: true);
+                }),
+                Margin = new(0, 10, 0, 0)
+            }, row: 2);
+        }
+        _updateBar.Message = message;
+        _updateBar.IsOpen = true;
+    }
+
+    private async void CheckUpdates(bool automatic, bool fromReminder = false)
     {
         if (_checking || _confirmation != null || _launchingInstaller || _updateDownload != null || _closing || StartupLog.Diagnostic) return;
         if (automatic && _pendingInstaller != null) return;
@@ -97,28 +113,11 @@ internal sealed partial class PlayerWindow
         try
         {
             var report = await Task.Run(() => _updates.CheckAllAsync(automatic, _shutdownToken.Token));
-            if (_closing || report.Skipped || (automatic && !_updates.Automatic)) return;
+            if (_closing) return;
+            if (!fromReminder) ShowUpdateReminder(report.Reminder);
+            if (report.Skipped) return;
             _updateReport = report;
             _updateStatus = "";
-            if (_updateBar != null) _updateBar.IsOpen = false;
-            if (automatic && report.HasUpdate)
-            {
-                // Keep automatic notices on Home, outside the video viewport.
-                if (_updateBar == null)
-                {
-                    _updateBar = _home.Place(new InfoBar
-                    {
-                        ActionButton = CommandButton(Pick("View updates", "查看更新"), () =>
-                        {
-                            ShowAbout(updates: true);
-                            if (_updateBar != null) _updateBar.IsOpen = false;
-                        }),
-                        Margin = new(0, 10, 0, 0)
-                    }, row: 2);
-                }
-                _updateBar.Message = report.Summary;
-                _updateBar.IsOpen = true;
-            }
         }
         catch (OperationCanceledException) when (_closing) { }
         catch (Exception)

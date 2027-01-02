@@ -1,12 +1,15 @@
 using System.Drawing;
 using System.Runtime.InteropServices;
+using Microsoft.UI.Content;
+using Microsoft.UI.Input;
+using Microsoft.UI.Xaml.Hosting;
 
 namespace LumaPlayer;
 
 // mpv and its STATIC host are disabled for input. Windows sends WM_SETCURSOR
 // to the XAML island underneath, whose window class has no default cursor.
 // Handle just that message on our own UI thread, only over exposed video.
-internal sealed class VideoPointer(nint owner) : IDisposable
+internal sealed class VideoPointer(nint owner, FrameworkElement root) : IDisposable
 {
     private const uint SetCursorMessage = 0x20, DestroyMessage = 0x82;
     private const int Client = 1;
@@ -16,6 +19,8 @@ internal sealed class VideoPointer(nint owner) : IDisposable
     private nint _island;
     private VideoLayout? _frame;
     private Point? _hiddenAt;
+    private InputPointerSource? _source;
+    private InputCursor? _previousCursor;
     internal Point? DiagnosticPoint { get; set; }
 
     private bool Position(out Point screen)
@@ -53,30 +58,60 @@ internal sealed class VideoPointer(nint owner) : IDisposable
 
         var previous = _frame;
         bool wasHidden = _hiddenAt.HasValue;
-        if (!idle || frame == null) _hiddenAt = null;
+        if (!idle || frame == null) RestorePointer();
         // A transition may occur with no mouse message: e.g. the file opened
         // underneath a stationary busy cursor, or playback was paused by key.
         // Never change a background app's pointer, a menu, or a drag cursor.
         if (frame == null && !wasHidden || !_diagnostic && GetForegroundWindow() != owner)
         {
+            RestorePointer();
             _frame = frame;
             return;
         }
         _frame = frame ?? previous;
         var current = GetCursor();
-        if ((idle || current != _arrow) && Position(out var point) && OverVideo(point))
+        if ((idle || wasHidden || current != _arrow) && Position(out var point) && OverVideo(point))
         {
             if (idle && frame.HasValue && !wasHidden) _hiddenAt = point;
             Apply(point);
         }
+        else RestorePointer();
         _frame = frame;
+    }
+
+    // WinUI displays the cursor from its input island on a separate thread.
+    // SetCursor alone only changes the calling thread's cursor in that case.
+    private void HidePointer()
+    {
+        try
+        {
+            if (_source == null && ContentIsland.GetByVisual(ElementCompositionPreview.GetElementVisual(root)) is { } island)
+                _source = InputPointerSource.GetForIsland(island);
+            if (_source?.Cursor is not { } current) return;
+            _previousCursor ??= current;
+            _source.Cursor = null;
+        }
+        catch (COMException) { _source = null; }
+    }
+
+    private void RestorePointer()
+    {
+        _hiddenAt = null;
+        if (_previousCursor == null) return;
+        try
+        {
+            if (_source != null && _source.Cursor == null) _source.Cursor = _previousCursor;
+        }
+        catch (COMException) { _source = null; }
+        _previousCursor = null;
     }
 
     private void Apply(Point point)
     {
         // A real move restores the arrow in WM_SETCURSOR, before the next
         // playback tick. Synthetic moves from clipping do not wake it.
-        if (_hiddenAt != point) _hiddenAt = null;
+        if (_hiddenAt == point) HidePointer();
+        else RestorePointer();
         nint cursor = _hiddenAt.HasValue ? 0 : _arrow;
         if (GetCursor() != cursor) SetCursor(cursor);
     }
@@ -95,10 +130,11 @@ internal sealed class VideoPointer(nint owner) : IDisposable
 
     public void Dispose()
     {
+        RestorePointer();
+        _source = null;
         if (_island != 0 && _callback != null) RemoveWindowSubclass(_island, _callback, 1);
         _island = 0;
         _frame = null;
-        _hiddenAt = null;
     }
 
     private delegate nint SubclassProc(nint hwnd, uint msg, nint wParam, nint lParam, nuint id, nuint data);

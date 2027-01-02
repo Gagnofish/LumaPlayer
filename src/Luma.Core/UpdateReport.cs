@@ -24,10 +24,12 @@ public sealed class UpdateReport
     public bool HasUpdate => App || Mpv;
     public string ActionLabel => App && Mpv ? Pick("Update all", "全部更新") :
         App ? Pick("Update player", "更新播放器") : Pick("Update mpv", "更新内核");
-    public string Summary => App && Mpv
-        ? Pick($"Luma Player {Player.Version} and mpv {Engine.Version} are available", $"可更新 Luma Player {Player.Version} 和 mpv {Engine.Version}")
-        : App ? Pick($"Luma Player {Player.Version} is available", $"可更新 Luma Player {Player.Version}")
-        : Mpv ? Pick($"mpv {Engine.Version} is available", $"可更新 mpv {Engine.Version}") : "";
+    public string Reminder { get; internal init; } = "";
+    public string Summary => Summarize(App ? Player.Version : null, Mpv ? Engine.Version : null);
+    internal static string Summarize(Version? player, Version? engine) => player != null && engine != null
+        ? Pick($"Luma Player {player} and mpv {engine} are available", $"可更新 Luma Player {player} 和 mpv {engine}")
+        : player != null ? Pick($"Luma Player {player} is available", $"可更新 Luma Player {player}")
+        : engine != null ? Pick($"mpv {engine} is available", $"可更新 mpv {engine}") : "";
 
     public string Confirmation => Summary + Pick(". Luma Player will download and verify the files from GitHub.", "。将从 GitHub 下载并校验文件。") +
         (Mpv ? Pick("\n\nRestart Luma Player to use the new mpv engine. The previous version stays on your device.",

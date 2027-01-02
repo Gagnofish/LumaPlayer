@@ -125,6 +125,7 @@ internal sealed partial class PlayerWindow : Window
         Activated += (_, args) =>
         {
             _windowActive = args.WindowActivationState != WindowActivationState.Deactivated;
+            if (!_windowActive) _surface?.Pointer.Update(null, idle: false);
             UpdateCaptionInk();
             if (args.WindowActivationState != WindowActivationState.Deactivated && _playingView && !_closing)
                 RevealControls();
@@ -374,7 +375,7 @@ internal sealed partial class PlayerWindow : Window
             if (_surface.Frame != null && !_surface.ProjectionPending) player.ReleaseFirstFrame();
             bool busy = _scrub.Active || _picking || _otherFlyouts > 0 || _flyouts.ContainsValue(true);
             _surface.Pointer.Update(busy ? null : _surface.Frame,
-                !busy && _motion.Level == 0 && !_motion.Visible && (_stillImage || !player.Paused && !player.Ended));
+                !busy && !_motion.Visible && (_stillImage || !player.Paused && !player.Ended));
         }
         else
         {
@@ -408,7 +409,7 @@ internal sealed partial class PlayerWindow : Window
         try
         {
             if (_player != null) return true;
-            _surface ??= new VideoSurface(_hwnd, VideoClientSize());
+            _surface ??= new VideoSurface(_hwnd, VideoClientSize(), _root);
             _player = new MpvPlayer(_surface.Handle, headless: _checkNavigation, silent: StartupLog.Diagnostic);
             _player.FileLoaded += Started;
             _player.PlaybackEnded += Ended;

@@ -126,10 +126,10 @@ internal sealed partial class PlayerWindow
                 VisualTreeHelper.GetParent(b) is Grid { Name: "CommandSpace" });
             if (id == "AboutUpdates")
             {
-                var automatic = Descendants(body).OfType<CheckBox>().Single();
-                if (!Equals(automatic.Content, Pick("Automatically check for updates", "自动检查更新")) ||
-                    automatic.IsChecked != _updates.Automatic)
-                    throw new InvalidOperationException("Incorrect automatic update option");
+                if (Descendants(body).OfType<CheckBox>().Any() ||
+                    !Descendants(body).OfType<Button>().Any(b => b.IsEnabled &&
+                        AutomationProperties.GetName(b) == Pick("Check for updates", "检查更新")))
+                    throw new InvalidOperationException("Expected manual check without an automatic update toggle");
                 // Simulate an available release and cancel it without a network
                 // request or writing update preferences on the test machine.
                 var report = _updateReport = new UpdateReport(_updates.Installed, MpvDistribution.Store,

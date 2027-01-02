@@ -11,7 +11,7 @@ internal sealed partial class PlayerWindow
     private static readonly string[] SubtitleTypes = [".srt", ".ass", ".ssa", ".vtt", ".sub", ".sup", ".idx", ".smi", ".lrc"];
     private static bool IsSubtitle(string path) => !MpvPlayer.IsWebMedia(path) && SubtitleTypes.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
 
-    private async void PickFiles(bool subtitles = false, bool append = false)
+    private async void PickFiles(bool subtitles = false, AddTarget? add = null)
     {
         if (_picking || _closing) return;
         _picking = true;
@@ -20,16 +20,24 @@ internal sealed partial class PlayerWindow
             var target = subtitles ? _player?.Segment : null;
             var picker = new FileOpenPicker(AppWindow.Id)
             {
-                CommitButtonText = append ? Pick("Add", "添加") : Pick("Open", "打开"),
+                CommitButtonText = add != null ? Pick("Add", "添加") : Pick("Open", "打开"),
                 SuggestedStartLocation = PickerLocationId.VideosLibrary,
                 ViewMode = PickerViewMode.List
             };
             if (subtitles)
                 foreach (var extension in SubtitleTypes) picker.FileTypeFilter.Add(extension);
+            else if (add != null)
+            {
+                foreach (var group in Enum.GetValues<MediaGroup>())
+                {
+                    if (group == MediaGroup.Pictures && add.Playlist != null) continue;
+                    foreach (var extension in MediaLibrary.Extensions(group)) picker.FileTypeFilter.Add(extension);
+                }
+            }
             else picker.FileTypeFilter.Add("*");
             var files = await ShowPickerAsync(() => picker.PickMultipleFilesAsync().AsTask());
             if (files == null || files.Count == 0 || _closing || subtitles && target?.Current != true) return;
-            if (append) Append(files.Select(f => f.Path));
+            if (add != null) await AddSelectionAsync(add, files.Select(f => f.Path));
             else Accept(files.Select(f => f.Path));
         }
         catch (Exception e) { Notify(Pick($"Couldn't select a file. {e.Message}", $"无法选择文件。{e.Message}"), true); }
@@ -84,10 +92,10 @@ internal sealed partial class PlayerWindow
         AddKey(VirtualKey.Left, Back, alt: true);
         AddKey(VirtualKey.O, () => PickFiles(), ctrl: true);
         AddKey(VirtualKey.O, () => PickFolder(play: true), ctrl: true, shift: true);
-        AddKey(VirtualKey.U, () => OpenUrl(false), ctrl: true);
-        AddKey(VirtualKey.I, () => PickFiles(append: true), ctrl: true, shift: true);
-        AddKey(VirtualKey.D, () => PickFolder(append: true), ctrl: true, shift: true);
-        AddKey(VirtualKey.U, () => OpenUrl(true), ctrl: true, shift: true);
+        AddKey(VirtualKey.U, () => OpenUrl(), ctrl: true);
+        AddKey(VirtualKey.I, () => PickFiles(add: QueueTarget), ctrl: true, shift: true);
+        AddKey(VirtualKey.D, () => PickFolder(add: QueueTarget), ctrl: true, shift: true);
+        AddKey(VirtualKey.U, () => OpenUrl(QueueTarget), ctrl: true, shift: true);
         AddKey(VirtualKey.Escape, () =>
         {
             if (_full) SetFullScreen(false);

@@ -10,7 +10,7 @@ public sealed record ReleaseResult(ReleaseStatus Status, Version? Version = null
     internal ReleaseAsset? Package { get; init; }
 }
 
-/// <summary>One opt-out and one 24-hour reservation cover both repositories.</summary>
+/// <summary>One 24-hour reservation covers both repositories across launches.</summary>
 public sealed partial class ReleaseCheck
 {
     public static readonly Uri ReleasePage = new("https://github.com/Gagnofish/LumaPlayer/releases/latest");
@@ -25,9 +25,7 @@ public sealed partial class ReleaseCheck
     private readonly string _folder;
     private readonly HttpClient _metadata, _download;
     private readonly MpvStore _engine;
-    private string DisabledPath => Path.Combine(_folder, "updates.disabled");
     public Version Installed { get; }
-    public bool Automatic => !File.Exists(DisabledPath);
 
     public ReleaseCheck(Version installed, string? directory = null, HttpClient? client = null)
     {
@@ -40,18 +38,6 @@ public sealed partial class ReleaseCheck
             new MpvStore(AppContext.BaseDirectory, _folder, _download, _folder);
     }
 
-    public bool SetAutomatic(bool enabled)
-    {
-        try
-        {
-            Directory.CreateDirectory(_folder);
-            if (enabled) File.Delete(DisabledPath);
-            else File.WriteAllText(DisabledPath, "");
-            return true;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
-    }
-
     // Claim a rolling 24-hour window before the request, even if GitHub is offline.
     // An exclusive file handle also covers simultaneous player launches.
     private bool Reserve(bool automatic)
@@ -59,7 +45,6 @@ public sealed partial class ReleaseCheck
         try
         {
             Directory.CreateDirectory(_folder);
-            if (automatic && !Automatic) return false;
             using var stamp = File.Open(Path.Combine(_folder, "update-check"),
                 FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             if (automatic && stamp.Length > 0 &&
@@ -78,15 +63,68 @@ public sealed partial class ReleaseCheck
     public async Task<UpdateReport> CheckAllAsync(bool automatic, CancellationToken cancellation = default)
     {
         if (!Reserve(automatic))
-            return new(Installed, _engine, new(ReleaseStatus.Skipped), new(ReleaseStatus.Skipped));
+            return Report(new(ReleaseStatus.Skipped), new(ReleaseStatus.Skipped));
 
         var app = FetchAsync(false, Installed, cancellation);
         if (!_engine.Custom && _engine.CurrentVersion > MpvStore.Baseline.Version)
             await _engine.VerifyAsync(cancellation).ConfigureAwait(false);
         var engine = FetchAsync(true, _engine.CurrentVersion, cancellation);
         await Task.WhenAll(app, engine).ConfigureAwait(false);
-        return new(Installed, _engine, await app, _engine.Custom
+        return Report(await app, _engine.Custom
             ? new(ReleaseStatus.Custom, (await engine).Version) : await engine);
+    }
+
+    // Cache only version numbers for the Home notice. An installer action
+    // always requires fresh, validated release metadata from this session.
+    private sealed record Pending(Version? Player = null, Version? Engine = null);
+
+    private UpdateReport Report(ReleaseResult player, ReleaseResult engine)
+    {
+        var path = Path.Combine(_folder, "pending-updates.json");
+        var previous = new Pending();
+        try
+        {
+            using var input = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            if (input.Length <= 512) previous = JsonSerializer.Deserialize<Pending>(input) ?? previous;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
+
+        static Version? Latest(ReleaseResult result, Version? prior, Version installed)
+        {
+            var candidate = result.Status switch
+            {
+                ReleaseStatus.Available => result.Version,
+                ReleaseStatus.Skipped or ReleaseStatus.Failed => prior,
+                _ => null
+            };
+            return candidate is { Build: >= 0, Revision: -1 } && candidate > installed ? candidate : null;
+        }
+
+        var pending = new Pending(Latest(player, previous.Player, Installed),
+            _engine.Custom ? null : Latest(engine, previous.Engine, _engine.CurrentVersion));
+        if (pending != previous)
+        {
+            try
+            {
+                if (pending.Player == null && pending.Engine == null) File.Delete(path);
+                else
+                {
+                    var temp = Path.Combine(_folder, Path.GetRandomFileName());
+                    try
+                    {
+                        using (var file = File.Open(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                            JsonSerializer.Serialize(file, pending);
+                        File.Move(temp, path, overwrite: true);
+                    }
+                    finally { File.Delete(temp); }
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+        return new(Installed, _engine, player, engine)
+        {
+            Reminder = UpdateReport.Summarize(pending.Player, pending.Engine)
+        };
     }
 
     internal static bool ParseVersion(string? tag, out Version version)
