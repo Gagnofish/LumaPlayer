@@ -13,3 +13,7 @@ foreach ($folder in "src/LumaPlayer","before/src/LumaPlayer"){
     $code=(Get-Content -Raw $f).Replace('return devices;', 'devices.Items.Add(Option("Speakers (USB Headset)", false, () => {})); devices.Items.Add(Option("Monitor (High Definition Audio)", false, () => {}));return devices;')
     Set-Content $f $code
 }
+
+Copy-Item tools/qa/Lists.cs src/LumaPlayer/Lists.cs
+$f="src/LumaPlayer/MotionProbe.cs"
+Set-Content $f ((Get-Content $f -Raw).Replace('// NEWTEST','await ListsAsync();'))

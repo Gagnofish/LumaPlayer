@@ -102,7 +102,7 @@ internal sealed partial class PlayerWindow
         {
             Content = Row(8, Icon("\uE838", 12), Text(Pick("Open file", "打开文件"))), HorizontalAlignment = H.Left,
             Background = Accent, Foreground = Ink, MinWidth = 134, MinHeight = 30, Padding = new(9, 3, 9, 4),
-            Flyout = OpenCommands(queue: false)
+            Flyout = OpenCommands()
         };
         foreach (var state in new[] { "", "PointerOver", "Pressed" })
         {

@@ -37,3 +37,19 @@ jobs:
       - name: Measure the new build
         if: success() || failure()
         run: ./tools/qa/run.ps1 next
+      - name: Exercise installed volume and menu diagnostics with multilingual test clip
+        if: success() || failure()
+        run: |
+          choco install ffmpeg --no-progress -y
+          python tools/make-sample.py
+          Copy-Item artifacts/Luma-test.mkv artifacts/next -Force
+          $env:LUMAPLAYER_DIAGNOSTICS='1'
+          $env:LUMAPLAYER_CHECK_PLAYBACK='1'
+          $env:LUMAPLAYER_CHECK_VOLUME='1'
+          $env:LUMAPLAYER_CHECK_MENUS='1'
+          $env:LUMAPLAYER_TEST_LANGUAGE='zh-CN'
+          $dir="$pwd/artifacts/next"
+          $test=Start-Process -FilePath "$dir/LumaPlayer.exe" -WorkingDirectory $dir -PassThru
+          $done=$test.WaitForExit(80000)
+          Get-Content "$env:LOCALAPPDATA/LumaPlayer/startup.txt" -Encoding UTF8
+          if(!$done -or $test.ExitCode -ne 0){throw "Volume and menu checks failed"}

@@ -7,6 +7,10 @@ namespace Luma.Core;
 public sealed class MediaLibrary
 {
     private static readonly StringComparer Names = StringComparer.OrdinalIgnoreCase;
+    // Windows file names ignore case. A web path or a signed query may not.
+    public static IEqualityComparer<string> MediaPaths { get; } = EqualityComparer<string>.Create(
+        (a, b) => Names.Equals(a, b) && (a == b || !a!.Contains("://", StringComparison.Ordinal)),
+        Names.GetHashCode);
     // Shared with the installer. Pictures can be opened directly without
     // turning album art or other folder images into video library entries.
     private static readonly Dictionary<string, HashSet<string>> Formats = LoadFormats();
@@ -194,8 +198,8 @@ public sealed class MediaLibrary
             if (!data.Playlists.TryGetValue(key, out var list)) return;
             var added = DateTimeOffset.UtcNow;
             if (!data.PlaylistAdded.TryGetValue(key, out var dates))
-                data.PlaylistAdded[key] = dates = new(Names);
-            foreach (var file in items.Except(list, Names))
+                data.PlaylistAdded[key] = dates = new(MediaPaths);
+            foreach (var file in items.Except(list, MediaPaths))
             {
                 list.Add(file);
                 dates[file] = added;
@@ -209,7 +213,7 @@ public sealed class MediaLibrary
         Update(data =>
         {
             if (data.Playlists.TryGetValue(name.Trim(), out var list))
-                list.RemoveAll(p => Names.Equals(file, p));
+                list.RemoveAll(p => MediaPaths.Equals(file, p));
             if (data.PlaylistAdded.TryGetValue(name.Trim(), out var dates)) dates.Remove(file);
         });
     }
@@ -229,13 +233,37 @@ public sealed class MediaLibrary
     }
 
     private static IEnumerable<string> PlaylistItems(IEnumerable<string> paths) =>
-        paths.Select(PlaylistPath).OfType<string>().Distinct(Names);
+        paths.Select(PlaylistPath).OfType<string>().Distinct(MediaPaths);
 
-    internal static Task<string[]> FolderItemsAsync(string folder) =>
-        Task.Run(() => Scan(folder).OrderBy(Path.GetFileName, StringComparer.CurrentCultureIgnoreCase)
-            .ThenBy(path => path, Names).ToArray());
+    // Resolve one mixed selection off the UI thread. Folder scans are snapshots,
+    // not new watched sources. Direct URLs must never be probed as local paths.
+    public static Task<string[]> ResolveSelectionAsync(IEnumerable<string> paths, bool pictures = false,
+        CancellationToken token = default)
+    {
+        var selection = paths.Distinct(MediaPaths).ToArray();
+        return Task.Run(() =>
+        {
+            var result = new HashSet<string>(MediaPaths);
+            foreach (var path in selection)
+            {
+                token.ThrowIfCancellationRequested();
+                if (MpvPlayer.IsWebMedia(path)) result.Add(path);
+                else if (Path.IsPathFullyQualified(path) && !path.Contains("://", StringComparison.Ordinal)
+                         && Absolute(path) is { } local)
+                {
+                    if (Directory.Exists(local)) result.UnionWith(Scan(local, token));
+                    else if ((IsMedia(local) || pictures && IsPicture(local)) && File.Exists(local)) result.Add(local);
+                    else throw new InvalidDataException();
+                }
+                else throw new InvalidDataException();
+            }
+            return result.ToArray();
+        }, token);
+    }
 
-    private static List<string> Scan(string folder)
+    private static List<string> Scan(string folder) => Scan(folder, default);
+
+    private static List<string> Scan(string folder, CancellationToken token)
     {
         try
         {
@@ -245,7 +273,11 @@ public sealed class MediaLibrary
                 IgnoreInaccessible = true,
                 AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.Hidden | FileAttributes.System
             };
-            return Directory.EnumerateFiles(folder, "*", options).Where(IsMedia).Distinct(Names).ToList();
+            return Directory.EnumerateFiles(folder, "*", options).Where(file =>
+            {
+                token.ThrowIfCancellationRequested();
+                return IsMedia(file);
+            }).Distinct(Names).ToList();
         }
         catch (Exception e) when (StorageError(e)) { return []; }
     }
@@ -292,7 +324,7 @@ public sealed class MediaLibrary
                 var tracks = index.Playlists[key] = PlaylistItems(files ?? []).ToList();
                 if (saved.PlaylistAdded?.GetValueOrDefault(key) is { } dates)
                     index.PlaylistAdded[key] = tracks.Where(dates.ContainsKey)
-                        .ToDictionary(path => path, path => dates[path].ToUniversalTime(), Names);
+                        .ToDictionary(path => path, path => dates[path].ToUniversalTime(), MediaPaths);
             }
             foreach (var (path, date) in saved.Added ?? []) index.Added[path] = date.ToUniversalTime();
             index.ReindexDates(DateTimeOffset.MinValue);
