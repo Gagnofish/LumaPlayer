@@ -62,6 +62,10 @@ internal sealed partial class PlayerWindow
                 AppWindow.Resize(new(556+win.Width-c.Width,390+win.Height-c.Height));
                 await Task.Delay(370);
                 await CaptureMenu("small",0,0,553,386,()=>{});
+                var warning=Elements(dlg).OfType<TextBlock>().First(t=>t.Text.Contains("HTTPS"));
+                var y=warning.TransformToVisual(_root).TransformPoint(new(0,warning.ActualHeight)).Y;
+                var y2=apply.TransformToVisual(_root).TransformPoint(new()).Y;
+                Check(y2-y>44 && !warning.IsTextTrimmed,$"validation is visible above buttons {y:F0} {y2:F0}");
                 AppWindow.Resize(new(950+win.Width-c.Width,645+win.Height-c.Height));await Task.Delay(450);
             }
             url.Text=u;

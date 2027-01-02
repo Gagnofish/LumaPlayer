@@ -127,9 +127,11 @@ internal sealed class MediaPicker(bool pictures, CancellationToken shutdown) : I
         Shortcut(Pick("Music", "音乐"), "\uE8D6", Special(Environment.SpecialFolder.MyMusic));
         Shortcut(Pick("Videos", "视频"), "\uE8B2", videos);
         Body.Children.Add(shortcuts);
-        var heading = Columns(0, -1);
-        heading.Place(WrappedText(Pick("Check items. Double-click a folder to open it.", "勾选文件或文件夹，双击文件夹进入。"), 13));
-        heading.Place(_current, 1);
+        var fields = Columns(0, -1, -1);
+        for (int i = 0; i < 4; i++) fields.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        var hint = fields.Place(WrappedText(Pick("Check items. Double-click a folder to open it.", "勾选文件或文件夹，双击文件夹进入。"), 13));
+        Grid.SetColumnSpan(hint, 2);
+        fields.Place(_current, 2);
         _current.Click += (_, _) =>
         {
             if (Folder == null) return;
@@ -137,7 +139,7 @@ internal sealed class MediaPicker(bool pictures, CancellationToken shutdown) : I
             else _checked.Remove(Folder);
             Update();
         };
-        Body.Children.Add(heading);
+        Body.Children.Add(fields);
 
         _list.SelectionChanged += (_, e) =>
         {
@@ -155,14 +157,13 @@ internal sealed class MediaPicker(bool pictures, CancellationToken shutdown) : I
             if (e.Key == VirtualKey.Enter && e.OriginalSource is DependencyObject element)
                 e.Handled = EnterFolder(element);
         };
-        Body.Children.Add(new Border
+        Grid.SetColumnSpan(fields.Place(new Border
         {
             BorderThickness = new(1), CornerRadius = new(6), BorderBrush = Brush(0x35808080), Child = _list
-        });
-        Body.Children.Add(_links);
-        var footer = Columns(0, -1);
-        footer.Place(_status);
-        _clear = footer.Place(ButtonOf(Text(Pick("Clear", "清空"), 12), Pick("Clear selection", "清空选择"), () =>
+        }, row: 1), 3);
+        Grid.SetColumnSpan(fields.Place(_links, row: 2), 3);
+        fields.Place(_status, row: 3);
+        _clear = fields.Place(ButtonOf(Text(Pick("Clear", "清空"), 12), Pick("Clear selection", "清空选择"), () =>
         {
             _checked.Clear();
             _current.IsChecked = false;
@@ -170,15 +171,24 @@ internal sealed class MediaPicker(bool pictures, CancellationToken shutdown) : I
             _links.Text = "";
             _location.Text = Folder ?? "";
             Update();
-        }, 48, 28), 1);
-        Body.Children.Add(footer);
+        }, 48, 28), 1, 3);
         void Fit(XamlRoot window, XamlRootChangedEventArgs? _)
         {
             var compact = window.Size.Height < 510;
+            // Keep validation visible above the dialog buttons even when
+            // the user shrinks the player with a selection already made.
+            bool shortWindow = window.Size.Height < 450;
             Body.MaxWidth = Math.Max(210, window.Size.Width - 84);
+            Body.Spacing = fields.RowSpacing = shortWindow ? 4 : 8;
+            hint.Visibility = shortWindow ? Collapsed : Visibility.Visible;
+            Grid.SetRow(_current, shortWindow ? 3 : 0);
+            Grid.SetColumn(_clear, shortWindow ? 1 : 2);
+            _clear.HorizontalAlignment = H.Right;
+            Grid.SetColumnSpan(_status, shortWindow ? 1 : 2);
+            _links.MaxHeight = compact ? 32 : 68;
             shortcuts.Visibility = compact ? Collapsed : Visibility.Visible;
             foreach (var icon in icons) icon.Visibility = Body.MaxWidth < 500 && !IsChinese ? Collapsed : Visibility.Visible;
-            _list.Height = Math.Clamp(window.Size.Height - (compact ? 365 : 422), 82, 270);
+            _list.Height = Math.Clamp(window.Size.Height - (shortWindow ? 314 : compact ? 381 : 422), 70, 270);
         }
         Fit(root, null);
         dialog.Opened += (_, _) => root.Changed += Fit;
