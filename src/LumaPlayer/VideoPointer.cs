@@ -27,10 +27,12 @@ internal sealed class VideoPointer(nint owner) : IDisposable
 
     private bool OverVideo(Point screen)
     {
-        if (_frame is not { } frame || _island == 0 || GetCapture() != 0 ||
-            WindowFromPoint(screen) != _island || !ScreenToClient(owner, ref screen))
-            return false;
-        return frame.Contains(screen.X, screen.Y);
+        if (_frame is not { } frame || GetCapture() != 0) return false;
+        // The transparent video host and its composition site can be the
+        // hit even though the input message goes to the XAML island.
+        var hit = WindowFromPoint(screen);
+        return (hit == owner || IsChild(owner, hit)) && ScreenToClient(owner, ref screen) &&
+            frame.Contains(screen.X, screen.Y);
     }
 
     internal void Update(VideoLayout? frame, bool idle)
@@ -106,6 +108,7 @@ internal sealed class VideoPointer(nint owner) : IDisposable
     [DllImport("user32")] private static extern bool GetCursorPos(out Point point);
     [DllImport("user32")] private static extern bool ScreenToClient(nint hwnd, ref Point point);
     [DllImport("user32")] private static extern nint WindowFromPoint(Point point);
+    [DllImport("user32")] private static extern bool IsChild(nint parent, nint child);
     [DllImport("user32")] private static extern nint ChildWindowFromPointEx(nint parent, Point point, int flags);
     [DllImport("user32")] private static extern uint GetWindowThreadProcessId(nint hwnd, nint pid);
     [DllImport("kernel32")] private static extern uint GetCurrentThreadId();

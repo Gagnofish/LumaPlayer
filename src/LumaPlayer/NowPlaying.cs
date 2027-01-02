@@ -46,10 +46,12 @@ internal sealed partial class PlayerWindow
         _nowTile.Place(_nowArtwork);
         _nowContent.Place(_nowTile);
         _nowContent.Place(_nowPlaying, 1);
+        var clip = new RectangleGeometry();
+        _nowSlot.Clip = clip;
         _nowSlot.SizeChanged += (_, e) =>
         {
             group.MaxWidth = e.NewSize.Width;
-            _nowSlot.Clip = new RectangleGeometry { Rect = new(new(), e.NewSize) };
+            clip.Rect = new(new(), e.NewSize);
         };
         AutomationProperties.SetName(button, NowPlayingTitle);
         AutomationProperties.SetAcceleratorKey(button, "Ctrl+N");

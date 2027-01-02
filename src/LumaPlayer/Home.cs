@@ -72,11 +72,10 @@ internal sealed partial class PlayerWindow
         _destinations[Location.Queue].Icon = QueueIcon();
         _navigation.Content = _body;
         _body.Place(_content);
-        _body.SizeChanged += (_, e) =>
-        {
-            // Clip the translated page, keeping the title and transport stationary.
-            _body.Clip = new RectangleGeometry { Rect = new(0, 0, e.NewSize.Width, e.NewSize.Height) };
-        };
+        // Reuse the page clip during a live resize.
+        var clip = new RectangleGeometry();
+        _body.Clip = clip;
+        _body.SizeChanged += (_, e) => clip.Rect = new(new(), e.NewSize);
         _navigation.ItemInvoked += (_, args) =>
         {
             if (args.InvokedItemContainer is NavigationViewItem { Tag: string playlist })

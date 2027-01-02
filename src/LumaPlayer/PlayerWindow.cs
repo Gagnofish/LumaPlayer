@@ -319,7 +319,10 @@ internal sealed partial class PlayerWindow : Window
             _pageBackground.Margin = new(layout.Expanded ? _navigation.OpenPaneLength : _navigation.CompactPaneLength, 0, 0, 0);
         }
         if (!resizing || layout.Transport != previous?.Transport) FitTransport();
-        QueueVideoLayout();
+        if (_playingView) QueueVideoLayout();
+        // The tile stays 128 x 72 when its row moves. Position the live
+        // child in this layout pass, including when the tile collapses.
+        else if (resizing && _viewSwitch == null) MoveVideo();
     }
 
     private bool _videoLayoutPending;

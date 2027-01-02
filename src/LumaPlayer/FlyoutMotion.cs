@@ -1,4 +1,5 @@
 using Microsoft.UI.Composition;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Hosting;
 using System.Numerics;
 
@@ -16,26 +17,38 @@ internal sealed partial class PlayerWindow
         return popup;
     }
 
-    private void PreparePanel(IList<MenuFlyoutItemBase> items)
+    private void PreparePanel(IList<MenuFlyoutItemBase> items, bool nested = false)
     {
         // Attach once when building rows, including cached track lists.
         // Each submenu creates its own presenter only when opened.
         if (items.Count == 0) return;
-        items[0].Loaded += EnterFlyout;
-        foreach (var child in items.OfType<MenuFlyoutSubItem>()) PreparePanel(child.Items);
+        items[0].Loaded += nested ? EnterSubmenu : EnterFlyout;
+        foreach (var child in items.OfType<MenuFlyoutSubItem>()) PreparePanel(child.Items, nested: true);
     }
 
     private int _flyoutEntrances;
 
-    private void EnterFlyout(object sender, RoutedEventArgs args)
+    private void EnterFlyout(object sender, RoutedEventArgs args) => EnterPanel((DependencyObject)sender, false);
+    private void EnterSubmenu(object sender, RoutedEventArgs args) => EnterPanel((DependencyObject)sender, true);
+
+    private void EnterPanel(DependencyObject node, bool nested)
     {
         if (!_accessibility.AnimationsEnabled || _closing) return;
-        var node = (DependencyObject)sender;
         while (VisualTreeHelper.GetParent(node) is { } parent)
         {
             if (parent is MenuFlyoutPresenter or FlyoutPresenter)
             {
-                if (node is Border { Child: ScrollViewer panel }) AnimatePanel(panel);
+                if (node is not Border { Child: ScrollViewer panel } border) return;
+                // MenuFlyoutSubItem installs a separate theme transition at
+                // each depth, even if the owning flyout disabled animation.
+                // WinUI puts it on the border for a windowed popup and on
+                // the popup itself when constrained to the XAML root.
+                if (nested && parent is MenuFlyoutPresenter presenter)
+                {
+                    if (border.Transitions is { Count: > 0 } transitions) transitions.Clear();
+                    else if (presenter.Parent is Popup popup) popup.ChildTransitions?.Clear();
+                }
+                AnimatePanel(panel);
                 return;
             }
             node = parent;

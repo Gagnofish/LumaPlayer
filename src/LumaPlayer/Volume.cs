@@ -7,18 +7,18 @@ internal sealed partial class PlayerWindow
 {
     private readonly Slider _volume = new()
     {
-        Minimum = 0, Maximum = 100, Value = 100, StepFrequency = 1,
+        Minimum = 0, Maximum = 100, Value = MpvPlayer.DefaultVolume, StepFrequency = 1,
         Height = 32, Width = 182, VerticalAlignment = V.Center,
         IsThumbToolTipEnabled = false
     };
-    private readonly FontIcon _muteIcon = Icon(VolumeDisplay.Glyph(100, false));
-    private readonly FontIcon _popupSpeaker = Icon(VolumeDisplay.Glyph(100, false));
-    private readonly TextBlock _volumeValue = Text("100", 12);
+    private readonly FontIcon _muteIcon = Icon(VolumeDisplay.Glyph(MpvPlayer.DefaultVolume, false));
+    private readonly FontIcon _popupSpeaker = Icon(VolumeDisplay.Glyph(MpvPlayer.DefaultVolume, false));
+    private readonly TextBlock _volumeValue = Text(MpvPlayer.DefaultVolume.ToString(), 12);
     // The level's last digit leaves about one DIP of blank space in its advance.
     private const double VolumeDigitBearing = 1;
     private Button _muteButton = null!;
     private bool _muted, _syncingVolume;
-    private double _lastAudible = 100;
+    private double _lastAudible = MpvPlayer.DefaultVolume;
     private long _volumeDue;
     private string MuteAction => _muted || _volume.Value <= 0 ? Pick("Unmute", "取消静音") : Pick("Mute", "静音");
 

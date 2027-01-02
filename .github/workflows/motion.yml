@@ -1,0 +1,39 @@
+name: Verify live resizing, submenus and pointer on Windows
+on:
+  push:
+    branches: [test/resize-and-submenus-0229]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 8c7144dce9c83836f43d367ef7872f58cce4ff8e
+          path: before
+          persist-credentials: false
+      - name: Verify official playback engine and prepare Windows harness
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') {throw 'Hosted only'}
+          ./tools/Get-Mpv.ps1
+          ./tools/qa/stage.ps1
+      - name: Build Windows candidate
+        run: dotnet publish src/LumaPlayer -c Release -o artifacts/next
+      - name: Build Windows baseline
+        run: dotnet publish before/src/LumaPlayer -c Release -o artifacts/old
+      - name: Measure the previous release
+        run: ./tools/qa/run.ps1 old
+      - name: Measure the new build
+        if: success() || failure()
+        run: ./tools/qa/run.ps1 next

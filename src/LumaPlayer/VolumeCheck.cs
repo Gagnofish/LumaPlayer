@@ -116,6 +116,8 @@ internal sealed partial class PlayerWindow
             StartupLog.Mark($"Volume test {scale:P0}, {buttons.Length} buttons, speaker/track/text {string.Join(", ", y)} DIP");
             if (delta > 1) throw new InvalidOperationException($"Volume offset {delta} px");
 
+            if (_volume.Value != 80 || _volumeValue.Text != "80" || _muted || _lastAudible != 80)
+                throw new InvalidOperationException("Expected 80% startup volume");
             foreach (int value in new[] { 100, 8, 50 })
             {
                 _volume.Value = value;
