@@ -38,6 +38,9 @@ internal sealed partial class PlayerWindow
         button.CornerRadius = new(4);
         group.Place(_nowContent);
         _nowContent.IsHitTestVisible = false;
+        // The video HWND can be positioned before the next XAML arrange
+        // when animations are off. Never move its origin with the title.
+        _nowContent.Margin = new(NowInset);
         _nowPlaceholder.Foreground = White;
         _nowTile.Place(_nowPlaceholder);
         _nowTile.Place(_nowArtwork);
@@ -80,8 +83,8 @@ internal sealed partial class PlayerWindow
         _nowTile.Width = audio || _pictureFile ? 72 : 128;
         bool preview = visible && !_playingView && width >= 680;
         _nowTile.Visibility = preview ? Visibility.Visible : Collapsed;
-        _nowContent.Margin = preview ? new(NowInset, NowInset, 6, NowInset)
-            : new(NowTitleInset, NowInset, NowTitleInset, NowInset);
+        const double extra = NowTitleInset - NowInset;
+        _nowPlaying.Margin = preview ? new(0, 0, 2, 0) : new(extra, 0, extra, 0);
         _nowPlaying.TextAlignment = preview ? TextAlignment.Left : TextAlignment.Center;
         if (_nowArtworkPath == file) return;
         _nowArtworkPath = null;

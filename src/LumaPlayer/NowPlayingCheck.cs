@@ -120,11 +120,11 @@ internal sealed partial class PlayerWindow
             void CheckTitle(bool trimmed)
             {
                 _root.UpdateLayout();
-                var x = _nowContent.TransformToVisual(_nowButton).TransformPoint(new()).X;
-                double right = _nowButton.ActualWidth - _nowContent.ActualWidth - x;
+                var x = _nowPlaying.TransformToVisual(_nowButton).TransformPoint(new()).X;
+                double right = _nowButton.ActualWidth - _nowPlaying.ActualWidth - x;
                 if (_nowPlaying.IsTextTrimmed != trimmed || _nowPlaying.TextAlignment != TextAlignment.Center ||
                     Math.Abs(x - right) * _root.XamlRoot.RasterizationScale > 1.01 || Math.Abs(x - NowTitleInset) > 1 ||
-                    (!trimmed && Math.Abs(_nowPlaying.ActualWidth - _nowContent.ActualWidth) > 1.5))
+                    (!trimmed && Math.Abs(_nowPlaying.ActualWidth + 2 * NowTitleInset - _nowButton.ActualWidth) > 1.5))
                     throw new InvalidOperationException($"Title insets {x}/{right}, trimmed={_nowPlaying.IsTextTrimmed}");
             }
             var shortTitle = _nowPlaying.Text;
