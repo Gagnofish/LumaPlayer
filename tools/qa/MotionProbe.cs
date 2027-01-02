@@ -110,6 +110,9 @@ internal sealed partial class PlayerWindow
             Size(958,650);await Task.Delay(400);
             ToggleNowPlaying();await Task.Delay(700);
             p.SetPaused(false);Move(398,231);await Task.Delay(4100);Inspect("afterSwitch");
+            Move(422,AppWindow.ClientSize.Height-34);await Task.Delay(3400);Inspect("overBar");
+            Move(390,242);await Task.Delay(250);_overControls=true; // simulate a missing exit during a popup
+            await Task.Delay(3900);Inspect("missedExit");_overControls=false;
             Move(405,235);await Task.Delay(160);Inspect("restored");
             p.SetPaused(true);await Task.Delay(230);
             p.Seek(1);await Task.Delay(450);

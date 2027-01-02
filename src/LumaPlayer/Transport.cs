@@ -692,7 +692,11 @@ internal sealed partial class PlayerWindow
         if (!_playingView) return;
         // Native video and caption buttons can consume pointer messages.
         CheckMouseMovement();
-        if (_overControls || (_motion.Visible && _overCaption) || NoticeVisible || _scrub.Active ||
+        // A switch or a popup can consume PointerExited. Don't leave an
+        // old toolbar hover pinning the cursor over the actual picture.
+        bool hovering = (_overControls || _motion.Visible && _overCaption) &&
+            _surface?.Pointer.IsOverVideo != true;
+        if (hovering || NoticeVisible || _scrub.Active ||
             _picking || _modal || _flyouts.ContainsValue(true) || _otherFlyouts > 0 ||
             _seek.PointerCaptures is { Count: > 0 } ||
             _player is not { Loaded: true, Width: > 0, Height: > 0 } ||

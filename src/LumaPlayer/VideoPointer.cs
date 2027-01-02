@@ -25,6 +25,8 @@ internal sealed class VideoPointer(nint owner) : IDisposable
         return DiagnosticPoint.HasValue;
     }
 
+    internal bool IsOverVideo => Position(out var point) && OverVideo(point);
+
     private bool OverVideo(Point screen)
     {
         if (_frame is not { } frame || GetCapture() != 0) return false;

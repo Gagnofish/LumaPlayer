@@ -34,6 +34,7 @@ public sealed class MediaLibrary
         public List<string> Files { get; set; } = [];
         public Dictionary<string, List<string>> Sources { get; set; } = new(Names);
         public Dictionary<string, List<string>> Playlists { get; set; } = new(Names);
+        public Dictionary<string, Dictionary<string, DateTimeOffset>> PlaylistAdded { get; set; } = new(Names);
         public Dictionary<string, DateTimeOffset> Added { get; set; } = new(Names);
 
         [System.Text.Json.Serialization.JsonIgnore]
@@ -83,6 +84,9 @@ public sealed class MediaLibrary
 
     /// <summary>UTC library import time, or MinValue for unknown and pre-upgrade entries.</summary>
     public DateTimeOffset AddedAt(string path) => _added.GetValueOrDefault(path);
+
+    public DateTimeOffset PlaylistAddedAt(string name, string path) =>
+        _data.PlaylistAdded.TryGetValue(name, out var dates) ? dates.GetValueOrDefault(path) : default;
 
     public Task AddFolderAsync(string path) => Task.Run(() =>
     {
@@ -175,6 +179,7 @@ public sealed class MediaLibrary
             if (!Names.Equals(name, replacement) && data.Playlists.ContainsKey(replacement)) return;
             if (!data.Playlists.Remove(name, out var entries)) return;
             data.Playlists.Add(replacement, entries);
+            if (data.PlaylistAdded.Remove(name, out var dates)) data.PlaylistAdded.Add(replacement, dates);
             renamed = true;
         });
         return renamed;
@@ -182,25 +187,53 @@ public sealed class MediaLibrary
 
     public void AddToPlaylist(string name, IEnumerable<string> paths)
     {
-        var items = Media(paths).Where(File.Exists).ToList();
+        var items = PlaylistItems(paths).Where(path => MpvPlayer.IsWebMedia(path) || File.Exists(path)).ToList();
         Update(data =>
         {
-            if (data.Playlists.TryGetValue(name.Trim(), out var list))
-                list.AddRange(items.Except(list, Names).ToArray());
+            var key = name.Trim();
+            if (!data.Playlists.TryGetValue(key, out var list)) return;
+            var added = DateTimeOffset.UtcNow;
+            if (!data.PlaylistAdded.TryGetValue(key, out var dates))
+                data.PlaylistAdded[key] = dates = new(Names);
+            foreach (var file in items.Except(list, Names))
+            {
+                list.Add(file);
+                dates[file] = added;
+            }
         });
     }
 
     public void RemoveFromPlaylist(string name, string path)
     {
-        if (Absolute(path) is not { } file) return;
+        if (PlaylistPath(path) is not { } file) return;
         Update(data =>
         {
             if (data.Playlists.TryGetValue(name.Trim(), out var list))
                 list.RemoveAll(p => Names.Equals(file, p));
+            if (data.PlaylistAdded.TryGetValue(name.Trim(), out var dates)) dates.Remove(file);
         });
     }
 
-    public void DeletePlaylist(string name) => Update(data => data.Playlists.Remove(name.Trim()));
+    public void DeletePlaylist(string name) => Update(data =>
+    {
+        data.Playlists.Remove(name.Trim());
+        data.PlaylistAdded.Remove(name.Trim());
+    });
+
+    // Keep explicit playlist URLs separate from the media library and history.
+    private static string? PlaylistPath(string? path)
+    {
+        if (MpvPlayer.IsWebMedia(path)) return path;
+        return !string.IsNullOrWhiteSpace(path) && !path.Contains("://", StringComparison.Ordinal) &&
+            Absolute(path) is { } local && IsMedia(local) ? local : null;
+    }
+
+    private static IEnumerable<string> PlaylistItems(IEnumerable<string> paths) =>
+        paths.Select(PlaylistPath).OfType<string>().Distinct(Names);
+
+    internal static Task<string[]> FolderItemsAsync(string folder) =>
+        Task.Run(() => Scan(folder).OrderBy(Path.GetFileName, StringComparer.CurrentCultureIgnoreCase)
+            .ThenBy(path => path, Names).ToArray());
 
     private static List<string> Scan(string folder)
     {
@@ -253,7 +286,14 @@ public sealed class MediaLibrary
                 if (Path.IsPathFullyQualified(path) && Absolute(path) is { } folder)
                     index.Sources[folder] = Media(files ?? []).ToList();
             foreach (var (name, files) in saved.Playlists ?? [])
-                if (!string.IsNullOrWhiteSpace(name)) index.Playlists[name.Trim()] = Media(files ?? []).ToList();
+            {
+                if (string.IsNullOrWhiteSpace(name)) continue;
+                var key = name.Trim();
+                var tracks = index.Playlists[key] = PlaylistItems(files ?? []).ToList();
+                if (saved.PlaylistAdded?.GetValueOrDefault(key) is { } dates)
+                    index.PlaylistAdded[key] = tracks.Where(dates.ContainsKey)
+                        .ToDictionary(path => path, path => dates[path].ToUniversalTime(), Names);
+            }
             foreach (var (path, date) in saved.Added ?? []) index.Added[path] = date.ToUniversalTime();
             index.ReindexDates(DateTimeOffset.MinValue);
             _data = index;

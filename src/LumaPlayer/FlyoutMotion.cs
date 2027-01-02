@@ -22,32 +22,48 @@ internal sealed partial class PlayerWindow
         // Attach once when building rows, including cached track lists.
         // Each submenu creates its own presenter only when opened.
         if (items.Count == 0) return;
-        items[0].Loaded += nested ? EnterSubmenu : EnterFlyout;
+        if (nested) items[0].Loading += PrepareSubmenu;
+        items[0].Loaded += EnterFlyout;
         foreach (var child in items.OfType<MenuFlyoutSubItem>()) PreparePanel(child.Items, nested: true);
     }
 
     private int _flyoutEntrances;
 
-    private void EnterFlyout(object sender, RoutedEventArgs args) => EnterPanel((DependencyObject)sender, false);
-    private void EnterSubmenu(object sender, RoutedEventArgs args) => EnterPanel((DependencyObject)sender, true);
+    private static void PrepareSubmenu(FrameworkElement sender, object args)
+    {
+        // MenuFlyoutSubItem adds a theme transition in its first SizeChanged
+        // handler, independently of the flyout's AreOpenCloseAnimationsEnabled.
+        // Loaded is too late: the compositor has already queued that motion.
+        for (DependencyObject? node = sender; node != null; node = VisualTreeHelper.GetParent(node))
+        {
+            if (node is not MenuFlyoutPresenter presenter) continue;
+            presenter.SizeChanged -= OnSubmenuMeasured;
+            presenter.SizeChanged += OnSubmenuMeasured;
+            return;
+        }
+    }
 
-    private void EnterPanel(DependencyObject node, bool nested)
+    private static void OnSubmenuMeasured(object sender, SizeChangedEventArgs args)
+    {
+        var presenter = (MenuFlyoutPresenter)sender;
+        presenter.SizeChanged -= OnSubmenuMeasured;
+        // Windowed popups animate the inner border. Constrained popups
+        // animate the presenter's parent instead.
+        if (VisualTreeHelper.GetChildrenCount(presenter) == 1 &&
+            VisualTreeHelper.GetChild(presenter, 0) is Border { Transitions.Count: > 0 } border)
+            border.Transitions.Clear();
+        else if (presenter.Parent is Popup popup) popup.ChildTransitions?.Clear();
+    }
+
+    private void EnterFlyout(object sender, RoutedEventArgs args)
     {
         if (!_accessibility.AnimationsEnabled || _closing) return;
+        var node = (DependencyObject)sender;
         while (VisualTreeHelper.GetParent(node) is { } parent)
         {
             if (parent is MenuFlyoutPresenter or FlyoutPresenter)
             {
-                if (node is not Border { Child: ScrollViewer panel } border) return;
-                // MenuFlyoutSubItem installs a separate theme transition at
-                // each depth, even if the owning flyout disabled animation.
-                // WinUI puts it on the border for a windowed popup and on
-                // the popup itself when constrained to the XAML root.
-                if (nested && parent is MenuFlyoutPresenter presenter)
-                {
-                    if (border.Transitions is { Count: > 0 } transitions) transitions.Clear();
-                    else if (presenter.Parent is Popup popup) popup.ChildTransitions?.Clear();
-                }
+                if (node is not Border { Child: ScrollViewer panel }) return;
                 AnimatePanel(panel);
                 return;
             }
