@@ -77,11 +77,12 @@ internal sealed partial class PlayerWindow
                 double y = playback ? 16 : 23;
                 var arrow = (FrameworkElement)_back.Content;
                 Near(At(arrow).X, 24, "Back arrow X");
-                Near(At(_back, 0).X, playback ? 0 : 4, "Back left edge");
-                Near(At(_back, 1).X, playback ? 48 : 44, "Back right edge");
+                Near(At(_back, 0).X, playback ? 0 : 10, "Back left edge");
+                Near(At(_back, 1).X, playback ? 48 : 38, "Back right edge");
                 Near(At(_back).Y - _back.ActualHeight / 2, playback ? 0 : y - 14, "Back top edge");
                 Near(_back.ActualHeight, playback ? _titleBar.ActualHeight : 28, "Back hover height");
-                if (!_back.CornerRadius.Equals(new CornerRadius(playback ? 0 : 6)))
+                if (!playback) Near(_back.ActualWidth, _back.ActualHeight, "Square Back hover");
+                if (!_back.CornerRadius.Equals(playback ? new CornerRadius(0) : _volumeButton.CornerRadius))
                     throw new InvalidOperationException("Unexpected Back hover corners");
                 Near(At(_brand).X, 68, "Icon X");
                 Near(At(_title, 0).X, 88, "Title X");

@@ -72,7 +72,11 @@ internal sealed class VideoPointer(nint owner, FrameworkElement root) : IDisposa
         var current = GetCursor();
         if ((idle || wasHidden || current != _arrow) && Position(out var point) && OverVideo(point))
         {
-            if (idle && frame.HasValue && !wasHidden) _hiddenAt = point;
+            if (idle && frame.HasValue && !wasHidden)
+            {
+                _hiddenAt = point;
+                CompositionTarget.Rendered += OnRendered;
+            }
             Apply(point);
         }
         else RestorePointer();
@@ -96,6 +100,7 @@ internal sealed class VideoPointer(nint owner, FrameworkElement root) : IDisposa
 
     private void RestorePointer()
     {
+        if (_hiddenAt.HasValue) CompositionTarget.Rendered -= OnRendered;
         _hiddenAt = null;
         if (_previousCursor == null) return;
         try
@@ -104,6 +109,14 @@ internal sealed class VideoPointer(nint owner, FrameworkElement root) : IDisposa
         }
         catch (Exception e) when (e is COMException or ObjectDisposedException) { _source = null; }
         _previousCursor = null;
+    }
+
+    // WinUI can assign its default cursor after delivering a synthetic move,
+    // even after the last chrome animation. Rendered observes those commits
+    // without requesting continuous frames while playback is idle.
+    private void OnRendered(object? sender, RenderedEventArgs args)
+    {
+        if (_hiddenAt.HasValue) OnPointerMoved();
     }
 
     internal void OnPointerMoved()

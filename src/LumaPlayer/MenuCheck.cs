@@ -282,8 +282,8 @@ internal sealed partial class PlayerWindow
             var menu = OpenCommands(target);
             Labels(menu.Items, Pick("Files", "文件"), Pick("Folder", "文件夹"), "URL");
             Require(menu.Items.OfType<MenuFlyoutItem>().All(item =>
-                string.IsNullOrEmpty(item.KeyboardAcceleratorTextOverride) == (target.Playlist != null)),
-                "Queue shortcuts must not appear on a playlist");
+                string.IsNullOrEmpty(item.KeyboardAcceleratorTextOverride) && item.KeyboardAccelerators.Count == 0),
+                "Unexpected shortcut in the Add files menu");
         }
         var dialog = EqualizerDialog();
         _modal = true;

@@ -36,6 +36,8 @@ internal sealed partial class PlayerWindow
                 var notice=_updateBar!;
                 var p=_player!;
                 var client=AppWindow.ClientSize;
+                for(int i=0;i<25&&!p.Loaded;i++)await Task.Delay(50);
+                StartupLog.Mark($"NOTICE {mode} view={_playingView} loaded={p.Loaded} bar={notice.IsOpen}/{notice.IsLoaded} feed={FeedCalls}");
                 SourceExpect(_playingView && p.Loaded && notice.IsOpen && notice.IsLoaded && FeedCalls==0,
                     $"pending {mode} notice without extra requests");
                 SourceExpect(mode=="picture"?_stillImage:mode=="music"?p.AudioOnly:!p.AudioOnly && !_stillImage, "right media type "+mode);

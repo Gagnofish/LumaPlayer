@@ -697,13 +697,12 @@ internal sealed partial class PlayerWindow
     {
         var menu = new MenuFlyout { AreOpenCloseAnimationsEnabled = false };
         if (add != null) menu.Placement = FlyoutPlacementMode.BottomEdgeAlignedRight;
-        string Keys(string open, string queue) => add == null ? open : add.Playlist == null ? queue : "";
         var file = Command(add == null ? Pick("Open file", "打开文件") : Pick("Files", "文件"),
-            () => PickFiles(add: add), "\uE838", Keys("Ctrl+O", "Ctrl+Shift+I"));
+            () => PickFiles(add: add), "\uE838", add == null ? "Ctrl+O" : "");
         var folder = Command(add == null ? Pick("Open folder", "打开文件夹") : Pick("Folder", "文件夹"),
-            () => PickFolder(play: add == null, add: add), "\uE8B7", Keys("Ctrl+Shift+O", "Ctrl+Shift+D"));
+            () => PickFolder(play: add == null, add: add), "\uE8B7", add == null ? "Ctrl+Shift+O" : "");
         var link = Command(add == null ? Pick("Open URL", "打开 URL") : "URL",
-            () => OpenUrl(add), "\uE71B", Keys("Ctrl+U", "Ctrl+Shift+U"));
+            () => OpenUrl(add), "\uE71B", add == null ? "Ctrl+U" : "");
         foreach (var item in new[] { file, folder, link })
         {
             item.MinHeight = add == null ? 48 : 40;
@@ -713,7 +712,7 @@ internal sealed partial class PlayerWindow
         menu.Opening += (sender, _) =>
         {
             // Keep the accelerator gutter, but let a narrow window constrain the list.
-            double preferred = add == null ? 322 : add.Playlist == null ? 228 : 160;
+            double preferred = add == null ? 322 : 160;
             double width = Math.Min(preferred, Math.Max(0, _root.ActualWidth - 28));
             if (sender is MenuFlyout current)
                 foreach (var item in current.Items) item.MinWidth = width;

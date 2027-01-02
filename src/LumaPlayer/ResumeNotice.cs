@@ -20,14 +20,14 @@ internal sealed partial class PlayerWindow
 
     private void SetupResumeNotice()
     {
-        // Playback feedback and a pending update can be visible together.
+        // Keep the update actions still when temporary feedback fades out.
         _notifications.RowDefinitions.Add(new() { Height = GridLength.Auto });
         _notifications.RowDefinitions.Add(new() { Height = GridLength.Auto });
         var info = Icon("\uE946", 16);
         info.Foreground = Accent;
         _resumeNotice.Child = Row(8, info, _resumeLabel);
         AutomationProperties.SetLiveSetting(_resumeLabel, AutomationLiveSetting.Polite);
-        _notifications.Place(_resumeNotice);
+        _notifications.Place(_resumeNotice, row: 1);
     }
 
     private void ShowResumeNotice(double seconds)

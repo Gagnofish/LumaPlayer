@@ -84,19 +84,23 @@ internal sealed partial class PlayerWindow
         }
         // Closing the bar dismisses only this presentation. A subsequent
         // check or launch can show it again without interrupting playback.
-        _updateBar ??= new InfoBar
+        if (_updateBar == null)
         {
-            ActionButton = CommandButton(Pick("View updates", "查看更新"), () =>
+            var bar = _updateBar = new InfoBar();
+            bar.ActionButton = CommandButton(Pick("View updates", "查看更新"), () =>
             {
-                if (_updateBar == null || _picking || _modal || _closing) return;
-                _updateBar.IsOpen = false;
+                if (_picking || _modal || _closing) return;
+                bar.IsOpen = false;
                 ShowAbout(updates: true);
-                if (_updateReport?.Summary != _updateBar.Message)
+                if (_updateReport?.Summary != bar.Message)
                     CheckUpdates(automatic: false, fromReminder: true);
-            })
-        };
+            });
+            // Collapse the margin too, so a closed notice reserves no video pixels.
+            bar.Closed += (sender, _) => { if (!sender.IsOpen) sender.Visibility = Collapsed; };
+        }
         _updateBar.Message = message;
         PlaceUpdateReminder();
+        _updateBar.Visibility = Visibility.Visible;
         _updateBar.IsOpen = true;
         if (_playingView) RevealControls();
     }
@@ -112,7 +116,7 @@ internal sealed partial class PlayerWindow
         bar.RequestedTheme = _playingView ? ElementTheme.Dark : ElementTheme.Default;
         bar.HorizontalAlignment = _playingView ? H.Center : H.Stretch;
         bar.Margin = _playingView ? new(12, 8, 12, 8) : new(0, 10, 0, 0);
-        host.Place(bar, row: _playingView ? 1 : 2);
+        host.Place(bar, row: _playingView ? 0 : 2);
     }
 
     private async void CheckUpdates(bool automatic, bool fromReminder = false)

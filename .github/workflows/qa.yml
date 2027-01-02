@@ -24,7 +24,7 @@ jobs:
           ./tools/Get-Mpv.ps1
           Copy-Item tools/qa/*.cs src/LumaPlayer/
           $f='src/LumaPlayer/PlayerWindow.cs'
-          Set-Content $f ((Get-Content $f -Raw).Replace('else StartUpdateCheck();','else if (Environment.GetEnvironmentVariable("LUMA_REMINDER") is { } mode) await CheckReminderAsync(mode); else await ProbeAsync();'))
+          Set-Content $f ((Get-Content $f -Raw).Replace('else StartUpdateCheck();','else if (Environment.GetEnvironmentVariable("LUMA_REMINDER") is { } mode) await CheckReminderAsync(mode); else await ProbeAsync();').Replace('silent: StartupLog.Diagnostic','silent: true'))
           $f='src/LumaPlayer/Updates.cs'
           Set-Content $f ((Get-Content $f -Raw).Replace('new(typeof(PlayerWindow).Assembly.GetName().Version!);','new(new Version(Environment.GetEnvironmentVariable("LUMA_REMINDER")=="updated"?"0.2.30":"0.2.29"), Path.Combine(AppContext.BaseDirectory,"test-profile"),new HttpClient(new NoticeFeed()));'))
           $f='src/Luma.Core/UiText.cs'

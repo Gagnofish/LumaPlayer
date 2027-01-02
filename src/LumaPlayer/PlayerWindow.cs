@@ -93,7 +93,7 @@ internal sealed partial class PlayerWindow : Window
         Grid.SetRowSpan(_root.Place(_pageBackground), 3);
         _root.Place(_titleBar);
         _root.Place(_notifications, row: 1);
-        _notifications.Place(_notice);
+        _notifications.Place(_notice, row: 1);
         SetupResumeNotice();
         _root.Place(_navigation, row: 2);
         _root.Place(_stage, row: 2);
@@ -173,10 +173,13 @@ internal sealed partial class PlayerWindow : Window
             // page heading at the same height in both window states.
             if (!_playingView) _body.Margin = new(1, 34 - metrics.Height, 0, 0);
             _brand.Margin = _title.Margin = new(0, metrics.Top, 0, metrics.Bottom);
-            // Back fills the caption cell over video. Browsing uses a 40 × 28
-            // inset target centered on the same line as the logo and title.
-            _back.Margin = _playingView ? new(0) : new(4, metrics.Top + 2, 4, metrics.Bottom + 2);
-            _back.CornerRadius = new(_playingView ? 0 : 6);
+            // Fit a square around the arrow without shifting the brand or
+            // changing the full caption target over video.
+            const int inset = 2;
+            const int side = TitleLayout.CaptionHeight - 2 * inset;
+            double x = (metrics.Back - side) / 2d;
+            _back.Margin = _playingView ? new(0) : new(x, metrics.Top + inset, x, metrics.Bottom + inset);
+            _back.CornerRadius = new(_playingView ? 0 : ButtonRadius);
             _heading.ColumnDefinitions[0].Width = new(metrics.Back);
             _heading.ColumnDefinitions[1].Width = new(metrics.Brand);
         }

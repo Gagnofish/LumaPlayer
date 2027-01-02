@@ -32,6 +32,7 @@ internal sealed partial class PlayerWindow
         var pointer = surface.Pointer;
         var island = ContentIsland.GetByVisual(ElementCompositionPreview.GetElementVisual(_root));
         var source = InputPointerSource.GetForIsland(island);
+        var originalInput = source.Cursor;
         void Expect(bool ok, string reason)
         {
             if (!ok) throw new InvalidOperationException("Cursor " + reason);
@@ -82,6 +83,7 @@ internal sealed partial class PlayerWindow
         finally
         {
             pointer.DiagnosticPoint = null;
+            source.Cursor = originalInput;
             SetCursor(original);
         }
     }

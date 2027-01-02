@@ -93,9 +93,6 @@ internal sealed partial class PlayerWindow
         AddKey(VirtualKey.O, () => PickFiles(), ctrl: true);
         AddKey(VirtualKey.O, () => PickFolder(play: true), ctrl: true, shift: true);
         AddKey(VirtualKey.U, () => OpenUrl(), ctrl: true);
-        AddKey(VirtualKey.I, () => PickFiles(add: QueueTarget), ctrl: true, shift: true);
-        AddKey(VirtualKey.D, () => PickFolder(add: QueueTarget), ctrl: true, shift: true);
-        AddKey(VirtualKey.U, () => OpenUrl(QueueTarget), ctrl: true, shift: true);
         AddKey(VirtualKey.Escape, () =>
         {
             if (_full) SetFullScreen(false);
