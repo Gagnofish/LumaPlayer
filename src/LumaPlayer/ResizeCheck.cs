@@ -60,6 +60,8 @@ internal sealed partial class PlayerWindow
                 Near(At(_play).Y, _root.ActualHeight - (playback ? 40 : 42), "Play bottom inset");
                 if (playback)
                 {
+                    if (_pageBackground.Visibility != Collapsed)
+                        throw new InvalidOperationException("Page background visible over video");
                     var frame = _surface?.Frame ?? throw new InvalidOperationException("Missing video frame");
                     Near(frame.Width, AppWindow.ClientSize.Width, "Video width");
                     Near(frame.Height, AppWindow.ClientSize.Height, "Video height");
@@ -68,30 +70,27 @@ internal sealed partial class PlayerWindow
                 }
                 else
                 {
+                    // The page overlaps the title row in restored windows.
+                    // A second translucent fill there creates a horizontal band.
+                    if (_pageBackground.Visibility != Visibility.Visible || _pageBackground.Background == null ||
+                        _body.Background != null || Grid.GetRowSpan(_pageBackground) != 3)
+                        throw new InvalidOperationException("Expected a single page background");
+                    Near(At(_pageBackground, 1).X, _root.ActualWidth, "Background right edge");
+                    Near(At(_pageBackground).Y - _pageBackground.ActualHeight / 2, 0, "Background top");
+                    Near(_pageBackground.ActualHeight, _root.ActualHeight - _transport.ActualHeight, "Background height");
                     var left = At(_openFile, 0).X;
                     var right = At(_openFile, 1).X;
                     buttonWidth ??= right - left;
                     Near(right - left, buttonWidth.Value, "Open file width");
-                    if (right > _root.ActualWidth || left < _titleBody.Margin.Left ||
+                    if (right > _root.ActualWidth || left < _pageBackground.Margin.Left ||
                         right - left < 132 || At(_openFile).Y + _openFile.ActualHeight / 2 > At(_transport).Y - 57)
                         throw new InvalidOperationException($"Clipped Open file at {width}");
                 }
             }
         }
+        await CheckAboutAsync();
         await Resize(new(Pixels(540), Pixels(380)));
-        OpenPanel(PanelKind.Info);
-        await Task.Delay(80);
-        OpenPanel(PanelKind.None);
-        await Task.Delay(50);
-        OpenPanel(PanelKind.Keys);
-        await Task.Delay(350);
-        if (_panel.Visibility != Visibility.Visible || _panel.Opacity < .99 || !_panel.IsHitTestVisible ||
-            At(_openFile, 0).X < _titleBody.Margin.Left || At(_openFile, 1).X > At(_panel, 0).X)
-            throw new InvalidOperationException("Welcome actions under panel after reversing fade");
-        OpenPanel(PanelKind.None);
-        await Task.Delay(350);
-        if (_panel.Visibility != Collapsed || _panelMotion != null)
-            throw new InvalidOperationException("Panel stayed open after fade");
+        await CheckAboutAsync();
         ShowVideo(true);
 
         // Exercise the audio layout in the installed tree. Suspend the sample

@@ -113,7 +113,7 @@ Open `Luma-test.mkv` in the installation folder. Turn the volume down before pla
 | Home, Music library, or Video library | `Ctrl+Shift+F`, `Ctrl+R`, `Ctrl+D` |
 | Play queue, Playlists, or Settings | `Ctrl+Q`, `Ctrl+Y`, `Ctrl+G` |
 | Go back | `Alt+←` |
-| Close a panel or leave full screen, mini player, or selection mode | `Esc` |
+| Close a dialog or leave full screen, mini player, or selection mode | `Esc` |
 
 </details>
 

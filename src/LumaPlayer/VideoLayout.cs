@@ -1,6 +1,6 @@
 namespace LumaPlayer;
 
-// Only the window and any docked panel determine the render target. The two
+// The window determines the render target. The two
 // bars reveal pixels of that same frame, even for portrait and rotated media.
 internal readonly record struct VideoLayout(int X, int Width, int Height, int Top, int Bottom)
 {

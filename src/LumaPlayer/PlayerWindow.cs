@@ -9,7 +9,6 @@ internal sealed partial class PlayerWindow : Window
     private static string AppName => Pick("Media Player", "媒体播放器");
     private readonly nint _hwnd;
     private readonly Grid _root = new() { Background = Clear };
-    private readonly Grid _main = Columns(0, -1);
     private readonly Grid _titleBar = Columns(0, 138);
     private readonly Grid _heading = Columns(48, 40, 0);
     private TitleLayout? _titleLayout;
@@ -61,14 +60,14 @@ internal sealed partial class PlayerWindow : Window
 
         foreach (var h in new[] { GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto })
             _root.RowDefinitions.Add(new() { Height = h });
-        _root.Place(_titleBody);
+        // The restored page overlaps the title row to keep its heading fixed.
+        // Paint their translucent tint once, including behind notifications.
+        Grid.SetRowSpan(_root.Place(_pageBackground), 3);
         _root.Place(_titleBar);
         _root.Place(_notice, row: 1);
-        _root.Place(_main, row: 2);
+        _root.Place(_navigation, row: 2);
+        _root.Place(_stage, row: 2);
         _root.Place(_transport, row: 3);
-        _main.Place(_navigation);
-        _main.Place(_stage);
-        _main.Place(_panel, 1);
         Content = _root;
         SetupTitle();
         SetupHome();
@@ -80,7 +79,6 @@ internal sealed partial class PlayerWindow : Window
         _root.SizeChanged += (_, _) => UpdateLayout(resizing: true);
         _root.ActualThemeChanged += (_, _) => TintChrome();
         _stage.SizeChanged += (_, _) => QueueVideoLayout();
-        _panel.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => UpdateLayout(resizing: true));
         _timer.Tick += (_, _) => Poll();
         Activated += (_, args) =>
         {
@@ -157,7 +155,7 @@ internal sealed partial class PlayerWindow : Window
         ApplyAccent();
         bool dark = _root.ActualTheme == ElementTheme.Dark;
         var foreground = _playingView ? ElementTheme.Dark : ElementTheme.Default;
-        _titleBar.RequestedTheme = _transport.RequestedTheme = _panel.RequestedTheme = foreground;
+        _titleBar.RequestedTheme = _transport.RequestedTheme = foreground;
         ArrangeTitle();
         // Let the system tint the surface and supply the inactive-window fallback.
         _root.Background = _playingView ? Brush(0xFF000000) : SystemBackdrop != null ? Clear : Brush(dark ? 0xFF202020 : 0xFFF3F3F3);
@@ -165,9 +163,8 @@ internal sealed partial class PlayerWindow : Window
         _titleBar.Background = _playingView ? Brush(0xFF141414) : Clear;
         _transport.Background = _playingView ? Brush(0xFF141414) : layer;
         _transport.BorderBrush = _playingView ? Clear : Brush(0x32000000);
-        _panel.Background = _playingView ? Brush(0xFF141414) : Clear;
         _playCore.Background = _playingView ? Brush(0xFF222222) : dark ? Brush(0xFF303030) : Brush(0xFFFAFAFA);
-        _body.Background = _titleBody.Background = layer;
+        _pageBackground.Background = layer;
         if (_play != null) UpdateTransportInk();
         var bar = AppWindow.TitleBar;
         bar.ButtonBackgroundColor = Microsoft.UI.Colors.Transparent;
@@ -244,17 +241,15 @@ internal sealed partial class PlayerWindow : Window
         var width = _root.ActualWidth;
         if (width <= 0 || _closing) return;
         UpdateSnapRegion();
-        double panel = Math.Clamp(Math.Round(width * .32), 268, 348);
-        if (_panel.Visibility != Collapsed && _panel.Width != panel) _panel.Width = panel;
         var previous = _layout;
-        var layout = WindowLayout.Measure(width, width - (_panel.Visibility == Collapsed ? 0 : panel), previous);
+        var layout = WindowLayout.Measure(width, previous);
         _layout = layout;
         if (layout.Expanded != previous?.Expanded)
         {
             _navigation.PaneDisplayMode = layout.Expanded
                 ? NavigationViewPaneDisplayMode.Left : NavigationViewPaneDisplayMode.LeftCompact;
             _navigation.IsPaneOpen = layout.Expanded;
-            _titleBody.Margin = new(layout.Expanded ? _navigation.OpenPaneLength : _navigation.CompactPaneLength, 0, 0, 0);
+            _pageBackground.Margin = new(layout.Expanded ? _navigation.OpenPaneLength : _navigation.CompactPaneLength, 0, 0, 0);
         }
         if (!resizing || layout.Transport != previous?.Transport) FitTransport();
         QueueVideoLayout();
@@ -400,7 +395,6 @@ internal sealed partial class PlayerWindow : Window
         SavePosition();
         _index = -1;
         _files = media;
-        OpenPanel(PanelKind.None);
         StartAt(Math.Max(0, Array.IndexOf(media, first)), subtitles: subs);
     }
 
@@ -437,7 +431,6 @@ internal sealed partial class PlayerWindow : Window
         _player.SetVolume(_volume.Value);
         _player.SetMuted(_muted);
         _player.SetSpeed(1);
-        RefreshPanel();
         RevealControls();
     }
 
@@ -507,12 +500,11 @@ internal sealed partial class PlayerWindow : Window
         if (!StartupLog.Diagnostic) SyncSystemControls(now);
         if (!_checkingSubtitles) UpdateChrome(now);
         MoveVideo();
-        if (_selected != PanelKind.None) RefreshPanel();
     }
 
     private void Back()
     {
-        if (_selected != PanelKind.None) OpenPanel(PanelKind.None);
+        if (_aboutDialog != null) _aboutDialog.Hide();
         else if (_mini) MiniMode();
         else if (_full) SetFullScreen(false);
         else if (_playingView) ShowVideo(false);
@@ -528,7 +520,7 @@ internal sealed partial class PlayerWindow : Window
         if (visible && _pageMotion != null) ResetPageMotion();
         _playingView = visible;
         _stage.Visibility = visible ? Visibility.Visible : Collapsed;
-        _navigation.Visibility = _titleBody.Visibility = visible ? Collapsed : Visibility.Visible;
+        _navigation.Visibility = _pageBackground.Visibility = visible ? Collapsed : Visibility.Visible;
         if (!visible)
         {
             _surface?.Hide();
@@ -540,7 +532,6 @@ internal sealed partial class PlayerWindow : Window
                 BeginMotion(_pageMotion, page);
             }
         }
-        OpenPanel(PanelKind.None);
         RevealControls();
         TintChrome();
         UpdateLayout();
@@ -583,7 +574,7 @@ internal sealed partial class PlayerWindow : Window
         _closing = true;
         _shutdownToken.Cancel();
         _pageMotion?.Stop();
-        _panelMotion?.Stop();
+        _aboutDialog?.Hide();
         _root.IsHitTestVisible = false;
         _timer.Stop();
         _frameTimer?.Stop();

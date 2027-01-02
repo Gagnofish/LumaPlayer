@@ -46,13 +46,13 @@ internal sealed partial class PlayerWindow
         _root.AllowDrop = true;
         _root.DragOver += (_, args) =>
         {
-            args.AcceptedOperation = args.DataView.Contains(StandardDataFormats.StorageItems)
+            args.AcceptedOperation = !_modal && args.DataView.Contains(StandardDataFormats.StorageItems)
                 ? DataPackageOperation.Copy : DataPackageOperation.None;
             args.Handled = true;
         };
         _root.Drop += async (_, args) =>
         {
-            if (!args.DataView.Contains(StandardDataFormats.StorageItems)) return;
+            if (_modal || !args.DataView.Contains(StandardDataFormats.StorageItems)) return;
             var deferral = args.GetDeferral();
             try
             {
@@ -91,8 +91,7 @@ internal sealed partial class PlayerWindow
         AddKey(VirtualKey.U, () => OpenUrl(true), ctrl: true, shift: true);
         AddKey(VirtualKey.Escape, () =>
         {
-            if (_selected != PanelKind.None) OpenPanel(PanelKind.None);
-            else if (_full) SetFullScreen(false);
+            if (_full) SetFullScreen(false);
             else if (_mini) MiniMode();
             else if (!_playingView && _librarySelection.Count > 0)
             {

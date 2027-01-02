@@ -275,7 +275,7 @@ internal sealed partial class PlayerWindow
         _play.IsEnabled = !_stillImage && (active ? _player?.Loaded == true : _files.Length > 0);
         _shuffle.IsEnabled = _files.Length > 0;
         if (_random) _shuffle.Content = _shuffle.IsEnabled ? _shuffleIcon : _shuffleOff;
-        _back.IsEnabled = _playingView || _trail.Count > 0 || _selected != PanelKind.None;
+        _back.IsEnabled = _playingView || _trail.Count > 0;
     }
 
     private void IdleTransport()
@@ -513,7 +513,6 @@ internal sealed partial class PlayerWindow
     {
         if (_full) SetFullScreen(false);
         if (!_playingView && CurrentFile != null) ShowVideo(true);
-        OpenPanel(PanelKind.None);
         RevealControls();
         try
         {
@@ -624,7 +623,7 @@ internal sealed partial class PlayerWindow
         if (!_playingView) return;
         // Native video and caption buttons can consume pointer messages.
         CheckMouseMovement();
-        if (_selected != PanelKind.None || _overControls || (_motion.Visible && _overCaption) || _notice.IsOpen || _scrub.Active ||
+        if (_overControls || (_motion.Visible && _overCaption) || _notice.IsOpen || _scrub.Active ||
             _picking || _modal || _flyouts.ContainsValue(true) || _otherFlyouts > 0 ||
             _seek.PointerCaptures is { Count: > 0 } ||
             _player is not { Loaded: true, Width: > 0, Height: > 0 } ||

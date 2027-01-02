@@ -22,7 +22,7 @@ internal sealed partial class PlayerWindow
         var size = Viewport();
         void Stable()
         {
-            if (Viewport() != size || _panel.Visibility != Collapsed || size.Item1 <= 0 || size.Item2 <= 0)
+            if (Viewport() != size || _aboutDialog != null || size.Item1 <= 0 || size.Item2 <= 0)
                 throw new InvalidOperationException("Video viewport changed");
         }
         static void Require(bool ok, string note)

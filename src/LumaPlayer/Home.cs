@@ -16,7 +16,7 @@ internal sealed partial class PlayerWindow
     private readonly Dictionary<Location, NavigationViewItem> _destinations = new();
     private readonly Stack<(Location Page, string? Detail)> _trail = new();
     private readonly AutoSuggestBox _search = new() { PlaceholderText = Pick("Search", "搜索"), QueryIcon = Icon("\uE721", 12) };
-    private readonly Border _titleBody = new();
+    private readonly Border _pageBackground = new() { IsHitTestVisible = false };
     private readonly Grid _body = new();
     private readonly Grid _home = new();
     private SplitButton _openFile = null!;
@@ -140,8 +140,7 @@ internal sealed partial class PlayerWindow
 
         protected override Size MeasureOverride(Size available)
         {
-            // An Auto column can be wider than the entire page with a pane
-            // docked. Constrain the prompt first, then take only spare width.
+            // Constrain the prompt first, then take only spare width.
             var art = Children[0];
             var prompt = Children[1];
             prompt.Measure(new(Math.Min(386, available.Width), available.Height));
@@ -182,11 +181,7 @@ internal sealed partial class PlayerWindow
         _detail = detail;
         if (target != Location.Results) _search.Text = "";
         if (_playingView) ShowVideo(false);
-        else
-        {
-            OpenPanel(PanelKind.None);
-            RenderPage(changed, back: !remember);
-        }
+        else RenderPage(changed, back: !remember);
     }
 
     private Storyboard? _pageMotion;
@@ -199,7 +194,7 @@ internal sealed partial class PlayerWindow
             Location.Playlist => Location.Playlists, Location.History => Location.Queue, _ => _page
         };
         _navigation.SelectedItem = PlaylistNavigation() ?? _destinations.GetValueOrDefault(current);
-        _back.IsEnabled = _trail.Count > 0 || _selected != PanelKind.None;
+        _back.IsEnabled = _trail.Count > 0;
         bool interrupted = _pageMotion != null;
         if (interrupted) ResetPageMotion();
         var next = _page == Location.Home ? (FrameworkElement)_home : LibraryPage();

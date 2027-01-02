@@ -118,9 +118,11 @@ internal sealed partial class PlayerWindow
             Description(Pick("Playback history and saved positions stay on this device. Clearing history won't delete your files.", "播放记录和续播位置仅保存在本机。清空记录不会删除媒体文件。")));
 
         Section(Pick("About", "关于"));
-        var about = ButtonRow(IsChinese ? 188 : 330,
-            CommandButton(Pick("Keyboard shortcuts", "快捷键"), () => Toggle(PanelKind.Keys)),
-            CommandButton(Pick("Version and updates", "版本与更新"), () => Toggle(PanelKind.Info)));
+        var shortcuts = CommandButton(ShortcutsTitle, () => ShowAbout(updates: false));
+        var updates = CommandButton(UpdatesTitle, () => ShowAbout(updates: true));
+        AutomationProperties.SetAutomationId(shortcuts, "AboutShortcuts");
+        AutomationProperties.SetAutomationId(updates, "AboutUpdates");
+        var about = ButtonRow(IsChinese ? 188 : 330, shortcuts, updates);
         about.Margin = new(0, 4, 0, 0);
         sections.Children.Add(about);
     }

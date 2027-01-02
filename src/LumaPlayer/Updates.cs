@@ -7,7 +7,7 @@ internal sealed partial class PlayerWindow
     private readonly ReleaseCheck _updates = new(typeof(PlayerWindow).Assembly.GetName().Version!);
     private InfoBar? _updateBar;
     private bool _checking;
-    private UpdateReport? _updateReport;
+    private UpdateReport? _updateReport, _confirmation;
     private string _updateStatus = "";
     private CancellationTokenSource? _updateDownload;
     private TextBlock? _downloadText;
@@ -22,9 +22,18 @@ internal sealed partial class PlayerWindow
         CheckUpdates(automatic: true);
     }
 
-    private void UpdateSection()
+    private void RefreshUpdates()
     {
-        Heading(Pick("Player and playback engine", "播放器和播放内核"));
+        if (_closing || _updateOptions is not { } body || _confirmation != null) return;
+        body.Children.Clear();
+        void Detail(string text)
+        {
+            var line = WrappedText(text, 13, opacity: .78);
+            line.IsTextSelectionEnabled = true;
+            body.Children.Add(line);
+        }
+
+        body.Children.Add(Text(Pick("Player and playback engine", "播放器和播放内核"), 14, true));
         Detail(_updateReport?.PlayerText ?? $"Luma Player   {_updates.Installed}");
         Detail(_updateReport?.EngineText ?? MpvDistribution.CurrentDescription);
         _downloadText = null;
@@ -35,8 +44,8 @@ internal sealed partial class PlayerWindow
         else if (_updateDownload != null)
         {
             _downloadText = WrappedText(_updateStatus, 13);
-            _options.Children.Add(_downloadText);
-            _options.Children.Add(CommandButton(Pick("Cancel download", "取消下载"), () => _updateDownload?.Cancel()));
+            body.Children.Add(_downloadText);
+            body.Children.Add(CommandButton(Pick("Cancel download", "取消下载"), () => _updateDownload?.Cancel()));
         }
         else
         {
@@ -47,14 +56,14 @@ internal sealed partial class PlayerWindow
             {
                 var label = Pick("Run installer", "启动安装程序");
                 var launch = ActionButton(Text(label, 14, true), label, LaunchPending, 118, 36);
-                _options.Children.Add(ButtonRow(IsChinese ? 216 : 284, launch, check));
+                body.Children.Add(ButtonRow(IsChinese ? 216 : 284, launch, check));
             }
             else if (!_checking && _updateReport is { HasUpdate: true } report)
             {
-                var apply = ActionButton(Text(report.ActionLabel, 14, true), report.ActionLabel, ApplyUpdates, 118, 36);
-                _options.Children.Add(ButtonRow(IsChinese ? 216 : 284, apply, check));
+                var apply = ActionButton(Text(report.ActionLabel, 14, true), report.ActionLabel, () => ConfirmUpdate(report), 118, 36);
+                body.Children.Add(ButtonRow(IsChinese ? 216 : 284, apply, check));
             }
-            else _options.Children.Add(check);
+            else body.Children.Add(check);
         }
         var automatic = new CheckBox { Content = Pick("Check for updates daily", "每天自动检查更新"), IsChecked = _updates.Automatic };
         automatic.Click += (_, _) =>
@@ -67,13 +76,16 @@ internal sealed partial class PlayerWindow
             automatic.IsChecked = _updates.Automatic;
             Notify(Pick("Couldn't save settings. Check your write permissions.", "无法保存设置，请检查本机写入权限。"), true);
         };
-        _options.Children.Add(automatic);
+        body.Children.Add(automatic);
         Detail(Pick("Check for stable releases of Luma Player and mpv on their official GitHub pages. Updates download only after you confirm.", "同时检查 Luma Player 和 mpv 官方 GitHub 的正式版。确认后才会下载更新。"));
+        Detail("WinUI 3   ·   x64   ·   libmpv + FFmpeg");
+        Detail(Pick("See docs/libmpv.md for the official mpv build's LGPL license and source code.", "官方 LGPL 内核的许可与源码见 docs/libmpv.md。"));
+        Detail(Pick("Recently played history stays on this device. You can remove entries from Play queue > Recently played.", "最近播放记录只保存在本机。可在播放队列中移除最近播放记录。"));
     }
 
     private async void CheckUpdates(bool automatic)
     {
-        if (_checking || _launchingInstaller || _updateDownload != null || _closing || StartupLog.Diagnostic) return;
+        if (_checking || _confirmation != null || _launchingInstaller || _updateDownload != null || _closing || StartupLog.Diagnostic) return;
         if (automatic && _pendingInstaller != null) return;
         _checking = true;
         if (!automatic)
@@ -99,7 +111,7 @@ internal sealed partial class PlayerWindow
                     {
                         ActionButton = CommandButton(Pick("View updates", "查看更新"), () =>
                         {
-                            OpenPanel(PanelKind.Info);
+                            ShowAbout(updates: true);
                             if (_updateBar != null) _updateBar.IsOpen = false;
                         }),
                         Margin = new(0, 10, 0, 0)
@@ -122,11 +134,39 @@ internal sealed partial class PlayerWindow
         }
     }
 
-    private async void ApplyUpdates()
+    // WinUI allows one ContentDialog per XamlRoot. Use the current dialog
+    // for consent, then return to status or progress in the same window.
+    private void ConfirmUpdate(UpdateReport report)
     {
-        if (_closing || _checking || _launchingInstaller || _updateDownload != null || _updateReport is not { HasUpdate: true } report) return;
-        if (_installing) { Notify(Pick("The playback engine is being set up. Try again later.", "正在准备播放内核，请稍后重试。")); return; }
-        if (!await Confirm(Pick("Install updates", "安装更新"), report.Confirmation, report.ActionLabel) || _closing) return;
+        if (_aboutDialog is not { } dialog || _updateOptions is not { } body || _closing ||
+            _checking || _launchingInstaller || _updateDownload != null || report != _updateReport) return;
+        _confirmation = report;
+        body.Children.Clear();
+        body.Children.Add(WrappedText(report.Confirmation));
+        dialog.Title = Pick("Install updates", "安装更新");
+        dialog.PrimaryButtonText = report.ActionLabel;
+        dialog.CloseButtonText = Pick("Cancel", "取消");
+    }
+
+    private void FinishConfirmation(ContentDialog dialog, bool accepted)
+    {
+        var report = _confirmation;
+        _confirmation = null;
+        dialog.Title = UpdatesTitle;
+        dialog.PrimaryButtonText = "";
+        dialog.CloseButtonText = Pick("Close", "关闭");
+        if (accepted && report != null && report == _updateReport && !_closing) ApplyUpdates(report);
+        else RefreshUpdates();
+    }
+
+    private async void ApplyUpdates(UpdateReport report)
+    {
+        if (_installing)
+        {
+            _updateStatus = Pick("The playback engine is being set up. Try again later.", "正在准备播放内核，请稍后重试。");
+            RefreshUpdates();
+            return;
+        }
         if (_updateBar != null) _updateBar.IsOpen = false;
         using var download = CancellationTokenSource.CreateLinkedTokenSource(_shutdownToken.Token);
         _updateDownload = download;
@@ -163,22 +203,15 @@ internal sealed partial class PlayerWindow
             // An individual component may have succeeded. Do not offer stale versions.
             _updateReport = null;
             RefreshUpdates();
-            if (!_closing && !_playingView && _selected != PanelKind.Info) Notify(_updateStatus);
+            if (!_closing && !_playingView && _updateOptions == null) Notify(_updateStatus);
         }
-    }
-
-    private void RefreshUpdates()
-    {
-        if (_closing || _selected != PanelKind.Info) return;
-        _panelState = null;
-        RefreshPanel();
     }
 
     [DllImport("user32")]
     private static extern nint GetForegroundWindow();
 
-    private bool CanLaunchAutomatically => _selected == PanelKind.Info && !_playingView &&
-        !_modal && !_picking && !_loading && GetForegroundWindow() == _hwnd &&
+    private bool CanLaunchAutomatically => _updateOptions is { IsLoaded: true } && !_playingView &&
+        !_closing && !_loading && GetForegroundWindow() == _hwnd &&
         _player is not { Loaded: true, Paused: false, Ended: false };
 
     private async void LaunchPending()

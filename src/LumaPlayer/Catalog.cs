@@ -174,6 +174,17 @@ internal sealed partial class PlayerWindow
         return SortFiles(files.Where(f => GroupName(f) == _group));
     }
 
+    private string AudioDetails()
+    {
+        var p = _player!;
+        var channels = p.AudioChannels switch { "stereo" => Pick("Stereo", "立体声"), "mono" => Pick("Mono", "单声道"), _ => p.AudioChannels };
+        return Join(p.AudioCodec.ToUpperInvariant(), channels,
+            p.SampleRate > 0 ? $"{p.SampleRate / 1000.0:0.##} kHz" : "");
+    }
+
+    private static string Join(params string[] parts) =>
+        string.Join("   ·   ", parts.Where(s => !string.IsNullOrWhiteSpace(s)));
+
     private Grid AudioContent()
     {
         // Reserve the measured text and progress indicator first. The cover can

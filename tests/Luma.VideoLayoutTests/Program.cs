@@ -30,7 +30,7 @@ foreach (double scale in new[] { 1, 1.25, 1.5, 1.75, 2, 2.5 })
         foreach (int position in new[] { px, px - 1, px + 1, px })
         {
             var width = position / scale;
-            var next = WindowLayout.Measure(width, width, last);
+            var next = WindowLayout.Measure(width, last);
             if (last is { } prior)
             {
                 if (prior.Expanded != next.Expanded) navigationChanges++;
@@ -43,10 +43,9 @@ foreach (double scale in new[] { 1, 1.25, 1.5, 1.75, 2, 2.5 })
     }
     Check(navigationChanges == 2 && transportChanges == 16, $"no repeated reflow at {scale:P0} during drag");
 }
-var wide = WindowLayout.Measure(1140, 1140, null);
-var docked = WindowLayout.Measure(1140, 792, wide);
-Check(wide.Expanded && !docked.Expanded && wide.Transport == docked.Transport,
-    "opening a panel narrows navigation without shifting the playback controls");
+var wide = WindowLayout.Measure(1140, null);
+Check(WindowLayout.Measure(940, wide).Expanded && !WindowLayout.Measure(940, new(830, false)).Expanded,
+    "navigation retains its previous state at the breakpoint");
 
 var scrub = new SeekGesture();
 scrub.Begin(0);
