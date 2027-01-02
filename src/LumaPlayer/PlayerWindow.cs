@@ -505,7 +505,8 @@ internal sealed partial class PlayerWindow : Window
 
     private void Poll()
     {
-        if (_closing) return;
+        // A dispatcher tick can already be queued when Stop is called.
+        if (_closing || !_timer.IsEnabled) return;
         var now = Environment.TickCount64;
         if (_notice.IsOpen && now >= _hideNoticeAt) _notice.IsOpen = false;
         _player?.Poll();

@@ -114,6 +114,11 @@ internal sealed partial class PlayerWindow
             foreach (int height in new[] { 620, 380, 620 })
             {
                 await Resize(new(Pixels(540), Pixels(height)));
+                // The client can reach its new size before the newly visible
+                // audio grid has participated in its first arrange pass.
+                _root.UpdateLayout();
+                if (_audio.Visibility != Visibility.Visible || _audio.ActualWidth == 0)
+                    throw new InvalidOperationException("Audio grid was not arranged for the album art check");
                 var cover = Bounds(_audioImage);
                 var title = Bounds(_audioTitle);
                 var detail = Bounds(_audioDetail);
