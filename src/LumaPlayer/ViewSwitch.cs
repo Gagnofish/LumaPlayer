@@ -12,7 +12,7 @@ internal sealed partial class PlayerWindow
     private readonly Border _switchFooterTint = new() { Visibility = Collapsed, IsHitTestVisible = false };
     private Storyboard? _viewSwitch;
 
-    private void BeginViewSwitch(double from, double backdrop)
+    private void BeginViewSwitch(double from, double backdrop, double highlightWidth)
     {
         if (_viewSwitch is not { } motion) return;
         // Keep the live video at full resolution. Crossfade the actual browser
@@ -49,10 +49,18 @@ internal sealed partial class PlayerWindow
                 Animate(layer, "Opacity", from, to);
             if (_playingView && _audio.Visibility == Visibility.Visible) Animate(_audio, "Opacity", 1 - from, 1);
 
-            // Only the label and thumbnail travel. The timeline, play button
-            // and hit targets keep their final positions throughout the switch.
+            // Slide the label and size its highlight on the same clock. The
+            // text and artwork are outside the scaled button so they stay sharp.
             if (_layout?.Transport >= 680)
             {
+                _nowContent.Measure(new(_nowSlot.ActualWidth, NowHeight));
+                var width = _nowContent.DesiredSize.Width;
+                if (highlightWidth > 0 && width > 0 && Math.Abs(highlightWidth - width) > 1)
+                {
+                    var feedback = new ScaleTransform { ScaleX = highlightWidth / width };
+                    _nowButton.RenderTransform = feedback;
+                    Animate(feedback, "ScaleX", feedback.ScaleX, 1);
+                }
                 var offset = _nowTile.Width + _nowTile.Margin.Right + NowInset - NowTitleInset;
                 var title = new TranslateTransform { X = (from - to) * offset };
                 _nowPlaying.RenderTransform = title;
@@ -133,6 +141,7 @@ internal sealed partial class PlayerWindow
         _navigation.IsHitTestVisible = true;
         _navigation.Visibility = _pageBackground.Visibility = _playingView ? Collapsed : Visibility.Visible;
         _navigation.ClearValue(UIElement.RenderTransformProperty);
+        _nowButton.ClearValue(UIElement.RenderTransformProperty);
         _nowPlaying.ClearValue(UIElement.RenderTransformProperty);
         _nowTile.ClearValue(UIElement.RenderTransformProperty);
         // A second click should reverse the existing full-size projection

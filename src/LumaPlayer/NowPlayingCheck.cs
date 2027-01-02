@@ -56,7 +56,7 @@ internal sealed partial class PlayerWindow
                 _switchHeader.Visibility != Collapsed || _switchFooter.Visibility != Collapsed ||
                 _switchFooterTint.Visibility != Collapsed ||
                 !_navigation.IsHitTestVisible || _navigation.Visibility != (video ? Collapsed : Visibility.Visible) ||
-                _navigation.Opacity != 1 || _nowTile.Opacity != 1 ||
+                _navigation.Opacity != 1 || _nowTile.Opacity != 1 || _nowButton.RenderTransform is ScaleTransform { ScaleX: not 1 } ||
                 _nowPlaying.RenderTransform is TranslateTransform { X: not 0 })
                 throw new InvalidOperationException("View transition did not restore layout");
             if (video) await Wait(() => _surface?.Frame != null, "video after transition");

@@ -244,7 +244,9 @@ internal sealed partial class PlayerWindow : Window
         }
         else
         {
-            _openFile.Focus(FocusState.Keyboard);
+            // Use the selected destination, so startup neither puts a caret
+            // in Search nor paints a keyboard outline around Open file.
+            _destinations[Location.Home].Focus(FocusState.Programmatic);
             EnsureLibrary();
         }
         try
@@ -557,6 +559,8 @@ internal sealed partial class PlayerWindow : Window
         if (visible && !opening && CurrentFile == null) return;
         double from = _viewSwitch != null ? _navigation.Opacity : _playingView ? 0 : 1;
         double backdrop = _viewSwitch != null ? _switchBackdrop.Opacity : from;
+        double highlightWidth = _nowButton.ActualWidth *
+            (_nowButton.RenderTransform is ScaleTransform feedback ? feedback.ScaleX : 1);
         if (!visible && _full) SetFullScreen(false);
         if (!visible && _mini) MiniMode();
         bool returning = _playingView && !visible;
@@ -592,7 +596,7 @@ internal sealed partial class PlayerWindow : Window
         RevealControls();
         TintChrome();
         UpdateLayout();
-        if (animate) BeginViewSwitch(from, backdrop);
+        if (animate) BeginViewSwitch(from, backdrop, highlightWidth);
         // A focused WinUI button consumes Space before the playback
         // accelerator. Never leave focus on Back or the Now playing tile.
         if (entering && !_modal && GetForegroundWindow() == _hwnd)

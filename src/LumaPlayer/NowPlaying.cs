@@ -25,9 +25,8 @@ internal sealed partial class PlayerWindow
 
     private void SetupNowPlaying()
     {
-        // The highlight can shrink to a short title before its slide ends.
-        // Clip the moving text only at the transport boundary. Keep one
-        // stationary button under it for pointer and keyboard interaction.
+        // Clip moving text at the transport boundary. Its button can resize
+        // independently without scaling the glyphs or clipping a short title.
         var group = _nowSlot.Place(new Grid
         {
             HorizontalAlignment = H.Left, VerticalAlignment = V.Bottom,

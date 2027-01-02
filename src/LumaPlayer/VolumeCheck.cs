@@ -45,6 +45,9 @@ internal sealed partial class PlayerWindow
             }
             await Task.Delay(350);
             _root.UpdateLayout();
+            if (!video && (_openFile.FocusState != FocusState.Unfocused || !_openFile.IsTabStop || !_openFile.IsEnabled ||
+                Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(_root.XamlRoot) is TextBox))
+                throw new InvalidOperationException("Unexpected initial focus in Open file or Search");
             int Hit(double x, double y)
             {
                 var dpi = _root.XamlRoot.RasterizationScale;
