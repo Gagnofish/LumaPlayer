@@ -78,6 +78,20 @@ internal sealed partial class PlayerWindow
                 }
             }
         }
+        await Resize(new(Pixels(540), Pixels(380)));
+        OpenPanel(PanelKind.Info);
+        await Task.Delay(80);
+        OpenPanel(PanelKind.None);
+        await Task.Delay(50);
+        OpenPanel(PanelKind.Keys);
+        await Task.Delay(350);
+        if (_panel.Visibility != Visibility.Visible || _panel.Opacity < .99 || !_panel.IsHitTestVisible ||
+            At(_openFile, 0).X < _titleBody.Margin.Left || At(_openFile, 1).X > At(_panel, 0).X)
+            throw new InvalidOperationException("Welcome actions under panel after reversing fade");
+        OpenPanel(PanelKind.None);
+        await Task.Delay(350);
+        if (_panel.Visibility != Collapsed || _panelMotion != null)
+            throw new InvalidOperationException("Panel stayed open after fade");
         ShowVideo(true);
         await Resize(original);
         StartupLog.Mark($"PASS resize, title, transport and video bounds {UiText.LanguageTag}");

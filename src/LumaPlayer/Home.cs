@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml.Media.Animation;
+using Windows.Foundation;
 
 namespace LumaPlayer;
 
@@ -117,20 +118,50 @@ internal sealed partial class PlayerWindow
 
     // Give text and the action their native size. Only the illustration uses
     // the remaining space, so a resize never transforms text or hit targets.
-    private static Grid WelcomeRow(FrameworkElement art, StackPanel prompt, Thickness margin)
+    private static FrameworkElement WelcomeRow(FrameworkElement art, StackPanel prompt, Thickness margin)
     {
-        var row = Columns(0, -1);
-        row.HorizontalAlignment = H.Center;
-        row.VerticalAlignment = V.Center;
-        row.Margin = margin;
-        row.Place(new Viewbox
+        var row = new WelcomePanel { Margin = margin };
+        row.Children.Add(new Viewbox
         {
             Child = art, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly
         });
-        prompt.MaxWidth = 380;
-        prompt.Margin = new(32, 0, 0, 0);
-        row.Place(prompt, 1);
+        row.Children.Add(new ScrollViewer
+        {
+            Content = prompt, IsTabStop = false,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Padding = new(3)
+        });
         return row;
+    }
+
+    private sealed partial class WelcomePanel : Panel
+    {
+        private double _gap;
+
+        protected override Size MeasureOverride(Size available)
+        {
+            // An Auto column can be wider than the entire page with a pane
+            // docked. Constrain the prompt first, then take only spare width.
+            var art = Children[0];
+            var prompt = Children[1];
+            prompt.Measure(new(Math.Min(386, available.Width), available.Height));
+            double spare = Math.Max(0, available.Width - prompt.DesiredSize.Width);
+            _gap = Math.Min(29, spare / 3);
+            art.Measure(new(spare - _gap, available.Height));
+            return new(art.DesiredSize.Width + _gap + prompt.DesiredSize.Width,
+                Math.Max(art.DesiredSize.Height, prompt.DesiredSize.Height));
+        }
+
+        protected override Size ArrangeOverride(Size size)
+        {
+            var art = Children[0].DesiredSize;
+            var prompt = Children[1].DesiredSize;
+            double x = Math.Max(0, (size.Width - art.Width - _gap - prompt.Width) / 2);
+            Children[0].Arrange(new(x, (size.Height - art.Height) / 2, art.Width, art.Height));
+            Children[1].Arrange(new(x + art.Width + _gap, (size.Height - prompt.Height) / 2, prompt.Width, prompt.Height));
+            return size;
+        }
     }
 
     private void Navigate(Location target, string? detail = null, bool remember = true, string? group = null)

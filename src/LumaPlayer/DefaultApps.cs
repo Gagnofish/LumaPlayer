@@ -11,6 +11,7 @@ internal sealed partial class PlayerWindow
     private DefaultAppsPanel DefaultAppSettings(InfoBar result)
     {
         var choices = new DefaultAppsPanel();
+        int generation = 0;
         var counters = new Dictionary<DefaultAppRegistration, Action<int>>();
         void Add(MediaGroup group, string title, string glyph)
         {
@@ -47,7 +48,12 @@ internal sealed partial class PlayerWindow
                 ToolTipService.SetToolTip(button, description);
             }
             counters.Add(app, Report);
-            button.Click += async (_, _) => await SetDefaults(app, title, choices, result, Report);
+            button.Click += async (_, _) =>
+            {
+                generation++;
+                await SetDefaults(app, title, choices, result, Report);
+                if (choices.IsLoaded) RefreshCounts();
+            };
             choices.Children.Add(button);
         }
 
@@ -56,7 +62,6 @@ internal sealed partial class PlayerWindow
         Add(MediaGroup.Pictures, Pick("Pictures", "图片"), "\uE8B9");
         // Only query the Shell here. Opening Settings or returning from another
         // app must never start or resume a default-app change.
-        int generation = 0;
         async void RefreshCounts()
         {
             if (_assigningDefaults || _closing) return;
