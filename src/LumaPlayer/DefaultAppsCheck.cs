@@ -1,0 +1,68 @@
+using Microsoft.UI.Xaml.Automation;
+
+namespace LumaPlayer;
+
+internal sealed partial class PlayerWindow
+{
+    // Inspect the installed controls without opening Windows Settings or changing file associations.
+    private async Task CheckDefaultAppsAsync()
+    {
+        try
+        {
+            _page = Location.Settings;
+            RenderPage(false);
+            await Task.Delay(250);
+            var scroll = (ScrollViewer)_content.Content;
+            var page = (StackPanel)scroll.Content;
+            var panel = page.Children.OfType<StackPanel>().SelectMany(s => s.Children)
+                .OfType<DefaultAppsPanel>().Single();
+            var buttons = panel.Children.OfType<Button>().ToArray();
+            if (!buttons.Select(AutomationProperties.GetAutomationId)
+                    .SequenceEqual(new[] { "DefaultsVideo", "DefaultsMusic", "DefaultsPictures" }))
+                throw new InvalidOperationException("Unexpected category order");
+
+            // Use a constrained content area so the same test can run on a small desktop.
+            foreach (var width in new[] { 720, 310, 720 })
+            {
+                panel.Width = width;
+                _root.UpdateLayout();
+                await Task.Delay(50);
+                bool stacked = width == 310;
+                var first = buttons[0];
+                double x = 0, y = 0;
+                foreach (var button in buttons)
+                {
+                    var origin = button.TransformToVisual(panel).TransformPoint(new());
+                    if (button.ActualHeight < 69 || Math.Abs(first.ActualHeight - button.ActualHeight) > 1 ||
+                        Math.Abs(first.ActualWidth - button.ActualWidth) > 1 ||
+                        Math.Abs(origin.X - x) > 2 || Math.Abs(origin.Y - y) > 2)
+                        throw new InvalidOperationException($"Uneven buttons at {width} DIP ({origin.X}, {origin.Y})");
+                    var content = (Grid)button.Content;
+                    var labels = (StackPanel)content.Children[1];
+                    if (labels.Children.Cast<TextBlock>().Any(t => t.ActualWidth <= 0 || t.IsTextTrimmed) ||
+                        content.Children.OfType<FontIcon>().Any(icon => Math.Abs(
+                            icon.TransformToVisual(button).TransformPoint(new(0, icon.ActualHeight / 2)).Y
+                            - button.ActualHeight / 2) > 1.5))
+                        throw new InvalidOperationException($"Misaligned content at {width} DIP");
+                    if (stacked) y += button.ActualHeight + 8;
+                    else x += button.ActualWidth + 8;
+                }
+                if (Math.Abs((stacked ? first.ActualWidth : x - 8) - width) > 2)
+                    throw new InvalidOperationException($"Incomplete row at {width} DIP");
+            }
+
+            panel.ClearValue(FrameworkElement.WidthProperty);
+            _root.UpdateLayout();
+            await Task.Delay(100);
+            double bottom = panel.TransformToVisual(page).TransformPoint(new(0, panel.ActualHeight)).Y;
+            if (bottom + 20 > scroll.ViewportHeight)
+                scroll.ChangeView(null, bottom + 20 - scroll.ViewportHeight, null, true);
+            StartupLog.Mark($"PASS default apps layout {UiText.LanguageTag}");
+        }
+        catch (Exception e)
+        {
+            StartupLog.Mark("FAIL default apps layout " + e.Message);
+            Environment.ExitCode = 1;
+        }
+    }
+}

@@ -93,7 +93,8 @@ internal sealed partial class PlayerWindow
         Card(Pick("Refresh library", "刷新库"), "\uE90F", CommandButton(Pick("Refresh", "刷新"), () => RefreshLibrary()),
             Description(Pick("Scan your folders again to update the Music and Video libraries.", "重新扫描已添加的文件夹，更新音乐库和视频库。")));
 
-        DefaultAppSettings(sections, Section);
+        Section(Pick("Default apps", "默认应用"));
+        sections.Children.Add(DefaultAppSettings());
 
         Section(Pick("Personalization", "个性化"));
         ChoiceCard(Pick("App theme", "应用主题"), "\uE771", [Pick("Light", "浅色"), Pick("Dark", "深色"), Pick("Use system setting", "使用系统设置")],

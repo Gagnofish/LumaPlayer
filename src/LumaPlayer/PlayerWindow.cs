@@ -192,7 +192,9 @@ internal sealed partial class PlayerWindow : Window
             _heroImage.Source = await LoadAsset("Welcome.png");
         }
         catch (Exception) { Notify(Pick("Couldn't load the background image. Run the installer again.", "未能读取背景图片，请重新运行安装程序。"), true); }
-        if (StartupLog.Diagnostic && Environment.GetEnvironmentVariable("LUMAPLAYER_CHECK_VOLUME") == "1")
+        if (StartupLog.Diagnostic && Environment.GetEnvironmentVariable("LUMAPLAYER_CHECK_DEFAULTS") == "1")
+            await CheckDefaultAppsAsync();
+        else if (StartupLog.Diagnostic && Environment.GetEnvironmentVariable("LUMAPLAYER_CHECK_VOLUME") == "1")
             await CheckVolumeAsync(testVideo);
         else StartUpdateCheck();
     }
