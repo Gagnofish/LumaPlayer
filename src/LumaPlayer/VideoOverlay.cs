@@ -47,11 +47,16 @@ internal sealed class VideoOverlay : IDisposable
         var source = ElementCompositionPreview.GetElementVisual(root);
         var c = source.Compositor;
         _scene = c.CreateContainerVisual();
+        // The projected bars are only pixels. Disable hit testing on the
+        // complete mirror tree, leaving the original XAML controls interactive.
+        _scene.IsHitTestVisible = false;
         _header = new Band(_scene, source);
         _footer = new Band(_scene, source);
         _island = ContentIsland.Create(_scene);
         try
         {
+            _island.IsIslandEnabled = false;
+            _island.IsHitTestVisibleWhenTransparent = false;
             _bridge = DesktopChildSiteBridge.Create(c, Microsoft.UI.Win32Interop.GetWindowIdFromWindow(host));
             _bridge.Connect(_island);
             _bridge.Disable();

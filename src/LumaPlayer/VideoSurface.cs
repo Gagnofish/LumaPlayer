@@ -8,6 +8,8 @@ namespace LumaPlayer;
 internal sealed class VideoSurface : IDisposable
 {
     private const uint Child = 0x40000000, ClipChildren = 0x02000000, ClipSiblings = 0x04000000, Disabled = 0x08000000;
+    private const uint Layered = 0x00080000, Transparent = 0x00000020, NoActivateStyle = 0x08000000;
+    private const uint LayerAlpha = 2;
     private const uint Show = 0x0040, NoActivate = 0x0010, NoZOrder = 0x0004;
     private VideoLayout? _last;
     private VideoOverlay? _overlay;
@@ -21,10 +23,21 @@ internal sealed class VideoSurface : IDisposable
     public VideoSurface(nint parent)
     {
         Pointer = new VideoPointer(parent);
-        // Leave mouse and keyboard handling to the underlying WinUI island.
-        Handle = CreateWindowExW(0, "STATIC", null, Child | ClipChildren | ClipSiblings | Disabled,
-            0, 0, 1, 1, parent, 0, 0, 0);
-        if (Handle == 0) throw new Win32Exception(Marshal.GetLastWin32Error());
+        nint CreateHost(uint style) => CreateWindowExW(style, "STATIC", null,
+            Child | ClipChildren | ClipSiblings | Disabled, 0, 0, 1, 1, parent, 0, 0, 0);
+
+        // WS_DISABLED alone still blocks pointer delivery to the real XAML
+        // controls behind a full-size child. A layered WS_EX_TRANSPARENT host
+        // passes mouse input through the entire video, including both bars.
+        Handle = CreateHost(Layered | Transparent | NoActivateStyle);
+        if (Handle == 0 || !SetLayeredWindowAttributes(Handle, 0, 255, LayerAlpha))
+        {
+            if (Handle != 0) DestroyWindow(Handle);
+            // Never place a non-pass-through window over the buttons.
+            _overlayUnavailable = true;
+            Handle = CreateHost(0);
+            if (Handle == 0) throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
     }
 
     public static VideoLayout Measure(FrameworkElement target, FrameworkElement root, double visible, bool notice)
@@ -123,6 +136,8 @@ internal sealed class VideoSurface : IDisposable
     [DllImport("user32", CharSet = CharSet.Unicode, SetLastError = true, ExactSpelling = true)]
     private static extern nint CreateWindowExW(uint ex, string cls, string? name, uint style, int x, int y,
         int w, int h, nint parent, nint menu, nint instance, nint parameter);
+    [DllImport("user32")]
+    private static extern bool SetLayeredWindowAttributes(nint window, uint color, byte alpha, uint flags);
     [DllImport("user32")]
     private static extern bool SetWindowPos(nint window, nint after, int x, int y, int w, int h, uint flags);
     [DllImport("user32")]

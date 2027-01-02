@@ -183,7 +183,7 @@ Add `-CheckChrome Windowed` or `-CheckChrome FullScreen` to the playback check t
 
 For the in-app checks, set `LUMAPLAYER_DIAGNOSTICS`, `LUMAPLAYER_CHECK_PLAYBACK`, `LUMAPLAYER_CHECK_VOLUME`, and `LUMAPLAYER_CHECK_MENUS` to `1` before launching the main executable. See `startup.txt` for results. On an isolated Windows desktop whose name begins with `LumaCursorTest`, also set `LUMAPLAYER_CHECK_CURSOR=1` to test cursor behavior and subtitle placement using rendered mpv frames. Logs go to `%TEMP%\LumaCursorCheck-<process-id>`.
 
-The [release workflow](.github/workflows/release.yml) tests installation, startup, upgrade, file associations and removal. It also runs the installed English and Chinese interfaces with the test clip and silent mpv output. The version tag must match `Directory.Build.props` with a leading `v`. The workflow publishes the installer and checksums after the Windows job passes.
+The [release workflow](.github/workflows/release.yml) tests installation, startup, upgrade, file associations and removal. It also runs the installed English and Chinese interfaces with the test clip and silent mpv output. On the hosted Windows desktop it sends mouse clicks to the installed player and checks that playback and navigation change. It also checks Space before and after returning to the video. The version tag must match `Directory.Build.props` with a leading `v`. The workflow publishes the installer and checksums after the Windows job passes.
 
 </details>
 

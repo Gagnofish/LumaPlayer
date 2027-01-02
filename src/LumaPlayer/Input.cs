@@ -43,6 +43,7 @@ internal sealed partial class PlayerWindow
         // The root owns the window-wide shortcuts, not a visible command.
         // Auto would attach the first one (Alt+Left) to the whole client area.
         _root.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_stage, NowPlayingTitle);
         _root.AllowDrop = true;
         _root.DragOver += (_, args) =>
         {

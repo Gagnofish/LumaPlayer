@@ -102,6 +102,10 @@ if (Test-Path -LiteralPath $testEngine) { throw 'Unexpected app-local engine' }
 Copy-Item -LiteralPath "$PSScriptRoot/../native/win-x64/libmpv-2.dll" -Destination $testEngine
 $log = Join-Path $env:LOCALAPPDATA 'LumaPlayer/startup.txt'
 try {
+    # Exercise OS hit testing before running the in-process UI checks.
+    & powershell.exe -NoProfile -NonInteractive -File "$PSScriptRoot/check-player-input.ps1" -Folder $target
+    if ($LASTEXITCODE -ne 0) { throw 'Playback input check failed' }
+
     $env:LUMAPLAYER_DIAGNOSTICS = '1'
     $env:LUMAPLAYER_CHECK_VOLUME = '1'
     $proc = Start-Process -FilePath $exe -WorkingDirectory $target -PassThru

@@ -13,7 +13,11 @@ internal sealed partial class PlayerWindow : Window
     private readonly Grid _heading = Columns(48, 40, 0);
     private TitleLayout? _titleLayout;
     private readonly TextBlock _title = Text(AppName, 12);
-    private readonly Grid _stage = new() { Background = Brush(0xFF000000), Visibility = Collapsed, RequestedTheme = ElementTheme.Dark };
+    private readonly Grid _stage = new()
+    {
+        Background = Brush(0xFF000000), Visibility = Collapsed,
+        RequestedTheme = ElementTheme.Dark, IsTabStop = true
+    };
     private readonly Grid _transport = new();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(80) };
     private readonly InfoBar _notice = new() { Margin = new(12, 0, 12, 0) };
@@ -533,7 +537,8 @@ internal sealed partial class PlayerWindow : Window
         if (!visible && _full) SetFullScreen(false);
         if (!visible && _mini) MiniMode();
         bool returning = _playingView && !visible;
-        if (visible && !_playingView) RememberBrowsePage();
+        bool entering = visible && !_playingView;
+        if (entering) RememberBrowsePage();
         if (visible && _pageMotion != null) ResetPageMotion();
         _playingView = visible;
         _stage.Visibility = visible ? Visibility.Visible : Collapsed;
@@ -552,6 +557,10 @@ internal sealed partial class PlayerWindow : Window
         RevealControls();
         TintChrome();
         UpdateLayout();
+        // A focused WinUI button consumes Space before the playback
+        // accelerator. Never leave focus on Back or the Now playing tile.
+        if (entering && !_modal && GetForegroundWindow() == _hwnd)
+            _stage.Focus(FocusState.Programmatic);
     }
 
     private void StopPlayback() => FinishPlayback(keepQueue: false);
