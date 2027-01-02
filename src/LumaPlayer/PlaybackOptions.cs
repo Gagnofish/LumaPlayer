@@ -26,13 +26,14 @@ internal sealed partial class PlayerWindow
         options.Items.Add(OutputDevices(player));
         if (player.CanAdjustAudio) options.Items.Add(Menu(Pick("Audio sync", "音画同步"), () => SyncTiming(true), "\uE917"));
         options.Items.Add(Menu(Pick("Subtitle sync", "字幕同步"), () => SyncTiming(false), "\uED1F"));
+        if (player.CanSeek) options.Items.Add(SeekMenu(player));
         if (player.Chapters.Count > 0)
         {
             var chapters = Submenu(Pick("Chapters", "章节"), "\uE8FD");
             foreach (var chapter in player.Chapters)
             {
                 var item = Option(chapter.Title, chapter.Index == player.Chapter,
-                    () => player.GoToChapter(chapter), Clock(chapter.Start));
+                    player.ForCurrentFile(() => { ResetSeek(); player.GoToChapter(chapter); }), Clock(chapter.Start));
                 ToolTipService.SetToolTip(item, chapter.Title);
                 chapters.Items.Add(item);
             }

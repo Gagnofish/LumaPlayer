@@ -94,6 +94,7 @@ public sealed partial class MpvPlayer
         // Menus can remain open over an automatic change of file.
         if (!Loaded || chapter.Index < 0 || chapter.Index >= Chapters.Count ||
             !ReferenceEquals(chapter, Chapters[chapter.Index])) return;
+        PrepareSeek(chapter.Start);
         Send(Request.Seek, "set", "chapter", Number(chapter.Index));
     }
 

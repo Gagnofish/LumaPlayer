@@ -166,7 +166,7 @@ internal sealed partial class PlayerWindow : Window
         var paths = Environment.GetCommandLineArgs().Skip(1).ToArray();
         // UI checks play only the bundled synthetic clip, with no sound,
         // library import, playback history or system media key registration.
-        bool testVideo = StartupLog.Diagnostic &&
+        bool testVideo = _checkNavigation || StartupLog.Diagnostic &&
             Environment.GetEnvironmentVariable("LUMAPLAYER_CHECK_PLAYBACK") == "1";
         if (testVideo) paths = [Path.Combine(AppContext.BaseDirectory, "Luma-test.mkv")];
         if (testVideo || !StartupLog.Diagnostic && paths.Length > 0)
@@ -192,7 +192,9 @@ internal sealed partial class PlayerWindow : Window
             _heroImage.Source = await LoadAsset("Welcome.png");
         }
         catch (Exception) { Notify(Pick("Couldn't load the background image. Run the installer again.", "未能读取背景图片，请重新运行安装程序。"), true); }
-        if (StartupLog.Diagnostic && Environment.GetEnvironmentVariable("LUMAPLAYER_CHECK_DEFAULTS") == "1")
+        if (_checkNavigation)
+            await CheckNavigationAsync();
+        else if (StartupLog.Diagnostic && Environment.GetEnvironmentVariable("LUMAPLAYER_CHECK_DEFAULTS") == "1")
             await CheckDefaultAppsAsync();
         else if (StartupLog.Diagnostic && Environment.GetEnvironmentVariable("LUMAPLAYER_CHECK_VOLUME") == "1")
             await CheckVolumeAsync(testVideo);
@@ -216,7 +218,7 @@ internal sealed partial class PlayerWindow : Window
         {
             _surface.Position(_stage, _root, _motion.Level);
             if (_surface.Frame is { } frame) player.SetSubtitleViewport(frame.Height, frame.Bottom);
-            bool busy = _seeking || _picking || _otherFlyouts > 0 || _flyouts.ContainsValue(true);
+            bool busy = _scrub.Active || _picking || _otherFlyouts > 0 || _flyouts.ContainsValue(true);
             _surface.Pointer.Update(busy ? null : _surface.Frame,
                 !busy && _motion.Level == 0 && !_motion.Visible && (_stillImage || !player.Paused && !player.Ended));
         }
@@ -237,13 +239,14 @@ internal sealed partial class PlayerWindow : Window
         {
             if (_player != null) return true;
             _surface ??= new VideoSurface(_hwnd);
-            _player = new MpvPlayer(_surface.Handle, silent: StartupLog.Diagnostic);
+            _player = new MpvPlayer(_surface.Handle, headless: _checkNavigation, silent: StartupLog.Diagnostic);
             _player.FileLoaded += Started;
             _player.PlaybackEnded += Ended;
             _player.Error += problem =>
             {
                 if (_player?.IsDisposed == true) _player = null;
-                if (_player?.Loaded != true && CurrentFile != null) StopPlayback();
+                if (_player?.Loaded != true && CurrentFile != null)
+                    FinishPlayback(keepQueue: _files.Length > 1);
                 Notify(problem, true);
             };
             return true;
@@ -334,6 +337,7 @@ internal sealed partial class PlayerWindow : Window
     private void StartAt(int index, bool show = true, bool advance = false)
     {
         if (index < 0 || index >= _files.Length || _player == null || _closing) return;
+        _timeEntry?.Hide();
         SavePosition();
         _index = index;
         // Keep the explicit queue intact. mpv will tell us if this is an
@@ -353,7 +357,7 @@ internal sealed partial class PlayerWindow : Window
         _nowButton.IsEnabled = true;
         Title = $"{_nowPlaying.Text} – {AppName}";
         _audioDetail.Text = Pick("Opening…", "正在打开…");
-        _seekDue = _holdSeekUntil = 0;
+        ResetSeek();
         _play.IsEnabled = _seek.IsEnabled = false;
         _player.Load(CurrentFile!);
         if (_index < 0 || _player == null) return;
@@ -468,13 +472,17 @@ internal sealed partial class PlayerWindow : Window
         UpdateLayout();
     }
 
-    private void StopPlayback()
+    private void StopPlayback() => FinishPlayback(keepQueue: false);
+
+    private void FinishPlayback(bool keepQueue)
     {
+        _timeEntry?.Hide();
         SavePosition();
         _index = -1;
         _loading = false;
         _pictureFile = _stillImage = false;
-        _additionalSubs = _files = [];
+        _additionalSubs = [];
+        if (!keepQueue) _files = [];
         ShuffleRemaining();
         _player?.Stop();
         ReleaseSystemControls();
@@ -482,7 +490,10 @@ internal sealed partial class PlayerWindow : Window
         _notice.IsOpen = false;
         Title = AppName;
         IdleTransport();
-        ShowVideo(false);
+        // With a broken item, let the user retry it or choose another one.
+        // Never advance blindly through an all-broken queue with repeat on.
+        if (keepQueue && _playingView) Navigate(Location.Queue);
+        else ShowVideo(false);
     }
 
     private async void Closing(AppWindow sender, AppWindowClosingEventArgs args)

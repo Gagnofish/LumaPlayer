@@ -64,7 +64,7 @@ internal sealed partial class PlayerWindow
                 controls.PlaybackStatus = status;
                 _timelineAt = 0;
             }
-            if (now >= _timelineAt && p.Duration > 0)
+            if (now >= _timelineAt && p.CanSeek)
             {
                 _timelineAt = now + 1000;
                 controls.UpdateTimelineProperties(new SystemMediaTransportControlsTimelineProperties
@@ -90,8 +90,8 @@ internal sealed partial class PlayerWindow
             if (_closing || _stillImage || _player is not { Loaded: true } p) return;
             switch (button)
             {
-                case SystemMediaTransportControlsButton.Play: p.SetPaused(false); break;
-                case SystemMediaTransportControlsButton.Pause: p.SetPaused(true); break;
+                case SystemMediaTransportControlsButton.Play: FinishScrub(); p.SetPaused(false); break;
+                case SystemMediaTransportControlsButton.Pause: FinishScrub(); p.SetPaused(true); break;
                 case SystemMediaTransportControlsButton.Stop: StopPlayback(); break;
                 case SystemMediaTransportControlsButton.Next: Advance(1); break;
                 case SystemMediaTransportControlsButton.Previous: Advance(-1); break;
@@ -104,7 +104,7 @@ internal sealed partial class PlayerWindow
         double seconds = args.RequestedPlaybackPosition.TotalSeconds;
         _mediaDispatcher.TryEnqueue(() =>
         {
-            if (!_closing && !_stillImage && _player is { Loaded: true, Duration: > 0 }) _seek.Value = seconds;
+            if (!_closing && !_stillImage && _player is { CanSeek: true }) _seek.Value = seconds;
         });
     }
 

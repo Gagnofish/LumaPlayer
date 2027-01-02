@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/LumaPlayer/VideoLayout.cs" Link="VideoLayout.cs" />
+    <Compile Include="../../src/LumaPlayer/SeekGesture.cs" Link="SeekGesture.cs" />
   </ItemGroup>
 </Project>

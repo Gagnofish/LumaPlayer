@@ -16,7 +16,7 @@ Luma Player is a Windows 11 x64 media player with a WinUI 3 interface and [mpv](
 2. Open **Luma Player** from the desktop or Start menu. Choose **Open file** on **Home**, drag a file into the window, or use the arrow beside **Open file** to open a folder or a direct HTTP or HTTPS media URL.
 3. On first playback, Luma Player asks to download and verify the official libmpv engine (about 54 MB) if it can't find a local copy. Once installed, you can play local files offline.
 
-**Language in 0.2.9.** Luma Player defaults to English. If your Windows display language is Chinese, the app automatically uses Simplified Chinese. All other display languages use English. Restart Luma Player after a Windows display language change takes effect. There is no in-app language override.
+**Language** follows your Windows display language. Chinese uses Simplified Chinese. All other display languages use English. Restart Luma Player after changing the Windows display language.
 
 **Upgrading?** Setup removes obsolete shortcuts automatically and leaves one **Luma Player** entry in Start and one on the desktop. If you use 0.2.7 or earlier, run the installer once to move from the portable edition. Your settings, recent files, playlists, and cached engine carry over. The old portable folder stays in place.
 
@@ -42,8 +42,21 @@ The installer registers [these file extensions](src/Luma.Core/MediaFormats.json)
 
 - **Music library** and **Video library** index your Windows Music and Videos folders in the background. Add or remove folders in **Settings**. Browse music by song, album, artist, or genre. Windows provides the available tags and cover art.
 - **Play queue** shows the current session and gives you access to recently played files. Use **Playlists** to save a selection for later. Right-click a library item and choose **Select** to work with multiple files. Press `Esc` to leave selection mode.
+- If a file in a multi-item queue fails to open, the queue stays intact. Choose another item or retry the file.
 - **Back** lets you browse while playback continues. Click the current title in the bottom bar to return to the player. During video playback, leave the pointer over the picture for about three seconds to hide the controls. Move it or pause to bring them back.
 - To play one file from File Explorer, choose **Open with → Choose another app**, locate `LumaPlayer.exe`, and select **Just once**. This opens playback directly and defers library indexing until you browse.
+
+### Find a frame or repeat a section
+
+Right-click the playback area and open **Playback options → Seek and repeat**. These controls appear for seekable media with a known duration. Dragging the timeline on a local video previews nearby keyframes silently. Release the slider to seek to the chosen time. A paused video stays paused.
+
+| Action | Shortcut | What to expect |
+| --- | --- | --- |
+| Go to time | `G` | Enter seconds, minutes and seconds, or hours, minutes and seconds. Press Enter to jump. For example, `90.5` and `1:30.500` both jump to 90.5 seconds. |
+| Previous or next frame | `,` or `.` | Step through video and stay paused. Accuracy depends on the source and decoder, especially near the last frame or with variable frame rates. Clear an active A–B loop before stepping. |
+| Repeat a section | `L` | Press once at the start (A), again at least half a second later (B), and once more to clear. If paused, press Space to play the section. |
+
+When a section is marked, the repeat button shows **A** or **A–B**. Click it to clear the marks. Seeking outside an active loop or loading another file also clears it. Your queue repeat mode stays the same.
 
 ### Audio, subtitles, and chapters
 
@@ -74,6 +87,9 @@ Open `Luma-test.mkv` in the installation folder. Turn the volume down before pla
 | Open files, a folder, or a media URL | `Ctrl+O`, `Ctrl+Shift+O`, `Ctrl+U` |
 | Play, pause, or replay | `Space` or `Ctrl+P` |
 | Seek 10 seconds backward or forward | `←` or `→` |
+| Go to a specific time | `G` |
+| Previous or next video frame | `,` or `.` |
+| Set A, set B, clear repeat | `L` |
 | Skip back 10 seconds or ahead 30 seconds | `Ctrl+←` or `Ctrl+→` |
 | Previous or next item | `Ctrl+B` or `Ctrl+F` |
 | Adjust volume | `↑` or `↓` |
@@ -143,7 +159,9 @@ dotnet run -c Release --project tests/Luma.DistributionTests
 dotnet run -c Release --project tests/Luma.EngineTests -- --require-sample
 ```
 
-The engine tests generate temporary media. On Linux x64 they use `libmpv.so.2`. You can also cross-compile the Windows app with the .NET 10 SDK, Python 3, and the executable `tools/merge-manifests.py`. Run the installer and desktop checks on Windows.
+The engine tests generate temporary media. On Linux x64 they use `libmpv.so.2`. For a longer test, generate the sample and run `dotnet run -c Release --project tests/Luma.EngineTests -- --soak-minutes 30`. This repeatedly loads the clip, switches tracks, seeks, steps frames, loops a section and resumes after the end using one mpv instance with silent output.
+
+You can also cross-compile the Windows app with the .NET 10 SDK, Python 3, and the executable `tools/merge-manifests.py`. Run the installer and desktop checks on Windows.
 
 On a dedicated Windows desktop with libmpv installed, run these commands in Windows PowerShell. They open test windows and use the bundled clip with audio muted.
 
@@ -157,7 +175,7 @@ Add `-CheckChrome Windowed` or `-CheckChrome FullScreen` to the playback check t
 
 For the in-app checks, set `LUMAPLAYER_DIAGNOSTICS`, `LUMAPLAYER_CHECK_PLAYBACK`, `LUMAPLAYER_CHECK_VOLUME`, and `LUMAPLAYER_CHECK_MENUS` to `1` before launching the main executable. See `startup.txt` for results. On an isolated Windows desktop whose name begins with `LumaCursorTest`, also set `LUMAPLAYER_CHECK_CURSOR=1` to test cursor behavior and subtitle placement using rendered mpv frames. Logs go to `%TEMP%\LumaCursorCheck-<process-id>`.
 
-The [release workflow](.github/workflows/release.yml) builds the app, checks the package, and tests installation, launch, upgrade, and removal. A new version tag such as `v0.2.9` must match `Directory.Build.props`. The workflow publishes the installer and checksums after the Windows job passes.
+The [release workflow](.github/workflows/release.yml) tests installation, startup, upgrade, file associations and removal. It also runs the installed English and Chinese interfaces with the test clip and silent mpv output. The version tag must match `Directory.Build.props` with a leading `v`. The workflow publishes the installer and checksums after the Windows job passes.
 
 </details>
 

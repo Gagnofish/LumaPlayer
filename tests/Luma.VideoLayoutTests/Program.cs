@@ -6,6 +6,31 @@ static void Check(bool ok, string name)
     Console.WriteLine($"PASS {name}");
 }
 
+var scrub = new SeekGesture();
+scrub.Begin(0);
+var previews = new List<double>();
+for (int tick = 0; tick <= 1000; tick += 16)
+{
+    scrub.Move(tick * .001);
+    if (tick % 80 == 0 && scrub.TakePreview(tick) is double preview) previews.Add(preview);
+}
+Check(previews.Count == 6 && previews[0] == .16 && previews[^1] == .96,
+    "continuous input previews only the newest thumb position");
+Check(scrub.PauseForPreview(false) && !scrub.PauseForPreview(false) && scrub.ResumeOnRelease,
+    "only the first moving preview pauses playback");
+Check(scrub.Finish() == (.992, false) && !scrub.Active && !scrub.ResumeOnRelease,
+    "release commits the final value immediately");
+Check(scrub.Finish() == (null, false) && scrub.TakePreview(1500) == null,
+    "capture loss cannot replay the previous seek");
+scrub.Begin(2000);
+scrub.Move(3);
+Check(!scrub.PauseForPreview(true) && !scrub.ResumeOnRelease, "a paused video stays paused after a drag");
+Check(scrub.DeferEnd() && scrub.TakePreview(2500) == null && scrub.Finish() == (3, true),
+    "EOF during a drag waits for the chosen target");
+scrub.Begin(3000);
+Check(scrub.DeferEnd() && scrub.Finish() == (null, true) && !scrub.DeferEnd(),
+    "release without movement preserves normal queue advance");
+
 var original = VideoLayout.Measure(0, 1776, 1376, 44, 169, 1, 1);
 Check(original == new VideoLayout(0, 1776, 1376, 44, 1207), "measured 150% reference frame");
 var inset = original with { X = 44 };

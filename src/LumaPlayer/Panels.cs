@@ -62,6 +62,9 @@ internal sealed partial class PlayerWindow
                 Shortcut(Pick("Back", "返回"), "Alt + ←");
                 Shortcut(Pick("Play or pause", "播放或暂停"), Pick("Space", "空格"));
                 Shortcut(Pick("Skip back or forward 10 seconds", "后退或前进 10 秒"), "←  /  →");
+                Shortcut(TimeTitle, "G");
+                Shortcut(Pick("Previous or next frame", "上一帧或下一帧"), ",  /  .");
+                Shortcut(Pick("Set A, set B, clear repeat", "设置起点、终点、取消循环"), "L");
                 Shortcut(Pick("Adjust volume", "调节音量"), "↑  /  ↓");
                 Shortcut(Pick("Mute", "静音"), "M");
                 Shortcut(Pick("Home", "主页"), "Ctrl + Shift + F");

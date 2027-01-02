@@ -5,6 +5,11 @@ using Luma.Core;
 // Requires FFmpeg with libx265 and libmpv.so.2 (Linux) or libmpv-2.dll beside the executable
 // (Windows). No network, graphics adapter, audio output or sample files needed.
 var sample = FindSample();
+if (args is ["--soak-minutes", var length] && int.TryParse(length, out var minutes) && minutes > 0)
+{
+    await PlaybackSoak.Run(sample, TimeSpan.FromMinutes(minutes));
+    return;
+}
 if (args.Contains("--require-sample") && !File.Exists(sample))
     throw new FileNotFoundException("Generate the sample with python tools/make-sample.py before testing.", sample);
 if (OperatingSystem.IsWindows() && !File.Exists(Path.Combine(AppContext.BaseDirectory, "libmpv-2.dll")))
@@ -122,6 +127,9 @@ try
         player.Chapters[0].Title == "第一段" && player.Chapters[1].Title == "Second" &&
         Math.Abs(player.Chapters[1].Start - 3) < .01 && player.Chapter == 0);
     var second = player.Chapters[1];
+    Expect("local video supports seeking", () => player.CanSeek);
+    player.PreviewSeek(1.2);
+    Expect("keyframe preview stays paused", () => player.Paused && Math.Abs(player.Position - 1.2) < .16);
     player.GoToChapter(second);
     Expect("mpv chapter seek preserves pause", () => player.Paused && player.Chapter == 1 &&
         Math.Abs(player.Position - 3) < .2);
@@ -229,16 +237,42 @@ try
     Expect("end of file", () => ended == 1 && player.Ended && player.Paused);
     player.TogglePause();
     Expect("replay", () => !player.Ended && !player.Paused && player.Position is > 0 and < 2);
+    player.Seek(5.8);
+    Expect("end before explicit seek", () => player.Ended && player.Paused);
+    player.Seek(2.5);
+    player.TogglePause();
+    Expect("play does not overwrite a pending seek at EOF", () =>
+        !player.Ended && !player.Paused && player.Position is >= 2.4 and < 3.5);
+    player.Seek(5.8);
+    Expect("end before chapter", () => player.Ended && player.Paused);
+    player.GoToChapter(second);
+    player.SetPaused(false);
+    Expect("play respects a chapter chosen at EOF", () =>
+        !player.Ended && !player.Paused && player.Chapter == 1 && player.Position is >= 2.9 and < 4);
+    player.SetPaused(true);
+    player.Seek(5.7);
+    Expect("pause near end for a pending slider release", () => player.Paused && player.Position >= 5.6);
+    int endsBeforeDrag = ended;
+    player.SetPaused(false);
+    // Simulate an occupied UI thread. mpv has reached EOF, but the user
+    // has released the slider at an earlier position before the next Poll.
+    Thread.Sleep(500);
+    player.Seek(2);
+    Expect("queued EOF cannot advance after the user seeks back", () =>
+        !player.Ended && !player.Paused && ended == endsBeforeDrag && player.Position is >= 2 and < 3);
+    var oldTrack = player.ForCurrentFile(() => player.SetAudioTrack(2));
     player.Load(video);
+    Expect("seek actions reset before the next item loads", () => !player.CanSeek);
     Expect("reload with identical metadata", () => loaded == 2 && player.Tracks.Count == 3 &&
         player.Duration > 5.9 && player.Width == 160 && player.SubtitleDelay == 0 && player.Chapter == 0);
     player.GoToChapter(second);
+    oldTrack();
     audioPanel.Adjust(1);
     subtitlePanel.Adjust(1);
     subtitlePanel.Lift(8);
     player.SetVolume(72);
-    Expect("old chapter actions ignored and per-file offsets cleared", () =>
-        player.Volume == 72 && player.Chapter == 0 && player.Position < 2 &&
+    Expect("old track and chapter actions ignored and per-file offsets cleared", () =>
+        player.Volume == 72 && player.Chapter == 0 && player.Position < 2 && player.AudioTrackId == 1 &&
         player.SubtitleLift == 0 && player.AudioDelay == 0 && player.SubtitleDelay == 0);
 
     player.Load(missing);
@@ -289,6 +323,20 @@ try
         Expect("Luma-test.mkv: resume with new tracks", () =>
             !player.Paused && !player.Ended && player.Position > 12.1 &&
             player.SubtitleTrackId == english.Id && player.AudioTrackId == surround.Id);
+        // The clip has a keyframe every two seconds. A premature time-pos
+        // update alone cannot prove which frame was actually decoded.
+        player.SetPaused(true);
+        player.SetSubtitleTrack(chinese.Id);
+        Expect("prepare a keyframe seek with surround audio", () =>
+            player.Paused && player.AudioTrackId == surround.Id && player.SubtitleTrackId == chinese.Id);
+        player.PreviewSeek(8);
+        player.Seek(4);
+        Expect("seek back to an indexed timestamp", () => Math.Abs(player.Position - 4) < .02);
+        player.StepFrame(false);
+        Expect("the decoded frame after 4 seconds is in the correct GOP", () =>
+            player.Paused && Math.Abs(player.Position - 4 - 1d / 24) < .02);
+        player.StepFrame(true);
+        Expect("step back to the requested keyframe", () => player.Paused && Math.Abs(player.Position - 4) < .02);
     }
     else Console.WriteLine("SKIP optional artifacts/Luma-test.mkv (not generated)");
     var picture = Path.Combine(directory.FullName, "Picture 01 图片.png");
@@ -299,8 +347,24 @@ try
     player.Load(video);
     Expect("normal playback resumes after a still picture", () =>
         player.Loaded && !player.IsStillImage && player.VideoCodec == "ffv1" && player.Position > 0);
+    FrameNavigationTests.Run(player, video, audio, picture, (title, check) => Expect(title, check));
+
+    var slow = Path.Combine(directory.FullName, "slow.mkv");
+    RunFfmpeg("-f", "lavfi", "-i", "testsrc2=size=160x90:rate=1/2:duration=10",
+        "-c:v", "ffv1", slow);
+    player.Load(slow);
+    Expect("low frame rate video", () => player.CanStepFrame && player.Duration >= 9.9);
+    player.SetPaused(true);
+    player.Seek(8);
+    Expect("pause on the last low-rate frame", () => player.Paused && Math.Abs(player.Position - 8) < .05);
+    int beforeStep = ended;
+    player.StepFrame(false);
+    var settle = Stopwatch.StartNew();
+    Expect("stepping at the last frame does not advance the queue", () =>
+        settle.ElapsedMilliseconds >= 400 && player.Paused && ended == beforeStep && player.Position >= 7.95);
     await player.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(15));
     Console.WriteLine("PASS clean shutdown");
+    await SegmentRepeatTests.Run(video, audio, picture);
 }
 finally
 {

@@ -54,7 +54,8 @@ internal sealed partial class PlayerWindow
     private bool _updating, _random, _overControls;
     private int _loop;
     private string _playAction = Pick("Play", "播放");
-    private long _seekDue, _holdSeekUntil;
+    private readonly SeekGesture _scrub = new();
+    private long _holdSeekUntil;
     private System.Drawing.Point _cursor;
     private StackPanel _center = null!, _right = null!;
 
@@ -215,21 +216,17 @@ internal sealed partial class PlayerWindow
         _seek.IsThumbToolTipEnabled = true;
         _seek.ValueChanged += (_, _) =>
         {
-            if (_updating || _stillImage || _player?.Loaded != true) return;
+            if (_updating || _stillImage || _player is not { CanSeek: true } p) return;
             _position.Text = Clock(_seek.Value);
-            _seekDue = Environment.TickCount64 + 100;
-            _holdSeekUntil = _seekDue + 500;
+            if (_scrub.Active) _scrub.Move(_seek.Value);
+            else CommitSeek(p, _seek.Value);
         };
         // Slider thumbs handle these routed events themselves. Keep the transport present
         // even when a pointer captured by the thumb leaves the control bounds.
         _seek.AddHandler(UIElement.PointerPressedEvent,
-            new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => _seeking = true), true);
+            new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => _scrub.Begin(Environment.TickCount64)), true);
         foreach (var ended in new[] { UIElement.PointerReleasedEvent, UIElement.PointerCaptureLostEvent, UIElement.PointerCanceledEvent })
-            _seek.AddHandler(ended, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) =>
-            {
-                _seeking = false;
-                RevealControls();
-            }), true);
+            _seek.AddHandler(ended, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => FinishScrub()), true);
         _transport.PointerEntered += (_, _) => _overControls = true;
         _transport.PointerExited += (_, _) => _overControls = false;
         _titleBar.PointerEntered += (_, _) => _overControls = true;
@@ -288,12 +285,13 @@ internal sealed partial class PlayerWindow
     private void IdleTransport()
     {
         _updating = true;
+        UpdateSegmentButton(null);
         _nowPlaying.Text = _duration.Text = "";
         _playCore.Child = _playIcon;
         _playAction = Pick("Play", "播放");
         Label(_play, Pick("Play  Space", "播放  空格"));
         _seek.Value = 0;
-        _seekDue = _holdSeekUntil = 0;
+        ResetSeek();
         _position.Text = Clock(0);
         _ring.Background = Brush(0x31AAAAAA);
         _seek.IsEnabled = _next.IsEnabled = _previous.IsEnabled = _nowButton.IsEnabled = false;
@@ -307,28 +305,30 @@ internal sealed partial class PlayerWindow
         _updating = true;
         try
         {
-            _previous.IsEnabled = !_pictureFile && p.Loaded && p.Duration > 0 && p.Position >= 3 ||
+            UpdateSegmentButton(p.Loaded ? p.Segment : null);
+            _previous.IsEnabled = !_pictureFile && p.CanSeek && p.Position >= 3 ||
                 (_random ? _played.Count > 0 : _index > 0 || _loop == 1 && _files.Length > 1);
             _next.IsEnabled = _random && _shuffled.Count > 0 || !_random && _index + 1 < _files.Length ||
                 _loop == 1 && _files.Length > 1;
             if (_stillImage)
             {
                 _play.IsEnabled = _seek.IsEnabled = false;
-                _seekDue = _holdSeekUntil = 0;
+                ResetSeek();
                 return;
             }
             _play.IsEnabled = p.Loaded;
             if (p.Loaded && _ring.Background != _gradient) _ring.Background = _gradient;
-            _seek.IsEnabled = p.Loaded && p.Duration > 0;
-            if (_seekDue != 0 && now >= _seekDue)
+            _seek.IsEnabled = _backTen.IsEnabled = _forwardThirty.IsEnabled = p.CanSeek;
+            if (_scrub.TakePreview(now) is double preview && p.CanStepFrame && !p.Ended &&
+                preview < p.Duration && !MpvPlayer.IsWebMedia(CurrentFile))
             {
-                _seekDue = 0;
-                p.Seek(_seek.Value);
+                if (_scrub.PauseForPreview(p.Paused)) p.SetPaused(true);
+                p.PreviewSeek(preview);
             }
-            if (!_seeking && now >= _holdSeekUntil)
+            if (!_scrub.Active && now >= _holdSeekUntil)
             {
-                _seek.Maximum = Math.Max(p.Duration, .1);
-                _seek.Value = Math.Clamp(p.Position, 0, _seek.Maximum);
+                _seek.Maximum = p.CanSeek ? Math.Max(p.Duration, .1) : 1;
+                _seek.Value = p.CanSeek ? Math.Clamp(p.Position, 0, _seek.Maximum) : 0;
                 _position.Text = Clock(p.Position);
             }
             _duration.Text = Clock(p.Duration);
@@ -386,7 +386,13 @@ internal sealed partial class PlayerWindow
 
     private void CycleRepeat()
     {
+        if (_player?.Segment.A != null) { ClearSegment(); return; }
         _loop = (_loop + 1) % 3;
+        UpdateRepeatButton();
+    }
+
+    private void UpdateRepeatButton()
+    {
         _repeatIcon.Glyph = _loop switch { 1 => "\uE8EE", 2 => "\uE8ED", _ => "\uF5E7" };
         if (_loop == 0) _repeatIcon.ClearValue(IconElement.ForegroundProperty);
         else _repeatIcon.Foreground = Accent;
@@ -398,7 +404,7 @@ internal sealed partial class PlayerWindow
         if (_files.Length == 0 || CurrentFile == null) return false;
         // Both the system media key and the transport button return to
         // the start first. A second press selects the previous item.
-        if (!_pictureFile && direction < 0 && _player is { Loaded: true, Duration: > 0, Position: >= 3 } && _seek.Value >= 3)
+        if (!_pictureFile && direction < 0 && _player is { CanSeek: true, Position: >= 3 } && _seek.Value >= 3)
         {
             _seek.Value = 0;
             RevealControls();
@@ -421,6 +427,7 @@ internal sealed partial class PlayerWindow
     private void Ended()
     {
         if (_pictureFile && _player?.IsStillImage == true) return;
+        if (_scrub.DeferEnd()) return;
         if (_loop == 2) _player?.SetPaused(false);
         else if (!Advance(1))
         {
@@ -433,14 +440,56 @@ internal sealed partial class PlayerWindow
     {
         if (CurrentFile == null && _files.Length > 0) { Accept(_files); return; }
         if (_stillImage || _player?.Loaded != true) return;
+        FinishScrub();
         _player.TogglePause();
         RevealControls();
+    }
+
+    private void ResetSeek()
+    {
+        _scrub.Finish();
+        _holdSeekUntil = 0;
+    }
+
+    private void FinishScrub()
+    {
+        if (!_scrub.Active) return;
+        bool resume = _scrub.ResumeOnRelease;
+        var (target, atEnd) = _scrub.Finish();
+        if (_player is { CanSeek: true } p && target is double seconds && (!atEnd || seconds < p.Duration))
+        {
+            CommitSeek(p, seconds);
+            if (resume || atEnd) p.SetPaused(false);
+        }
+        else if (atEnd) Ended();
+        RevealControls();
+    }
+
+    private void CommitSeek(MpvPlayer p, double target)
+    {
+        // Hold the readout briefly so an older time-pos event cannot pull
+        // the thumb back while the decoder is preparing the requested frame.
+        _holdSeekUntil = Environment.TickCount64 + 500;
+        _timelineAt = 0;
+        p.Seek(target);
+    }
+
+    private void ShowSeekTarget(MpvPlayer p, double target)
+    {
+        _updating = true;
+        try
+        {
+            _seek.Maximum = Math.Max(p.Duration, .1);
+            _seek.Value = target;
+            _position.Text = Clock(target);
+        }
+        finally { _updating = false; }
     }
 
     private void Jump(int seconds)
     {
         if (_stillImage) { Advance(Math.Sign(seconds)); return; }
-        if (_player is not { Loaded: true, Duration: > 0 } p) return;
+        if (_player is not { CanSeek: true } p) return;
         _seek.Value = Math.Clamp(_seek.Value + seconds, 0, p.Duration);
         RevealControls();
     }
@@ -482,7 +531,7 @@ internal sealed partial class PlayerWindow
     [DllImport("user32")]
     private static extern bool GetCursorPos(out System.Drawing.Point point);
 
-    private bool _captionHidden, _seeking;
+    private bool _captionHidden;
 
     private readonly ChromeMotion _motion = new();
     private readonly TranslateTransform _footerSlide = new(), _headerSlide = new();
@@ -565,7 +614,7 @@ internal sealed partial class PlayerWindow
                 point.Y >= origin.Y && point.Y < origin.Y + size.Height)
                 RevealControls();
         }
-        if (_selected != PanelKind.None || _overControls || _notice.IsOpen || _seeking ||
+        if (_selected != PanelKind.None || _overControls || _notice.IsOpen || _scrub.Active ||
             _picking || _modal || _flyouts.ContainsValue(true) || _otherFlyouts > 0 ||
             _seek.PointerCaptures is { Count: > 0 } ||
             _player is not { Loaded: true, Width: > 0, Height: > 0 } ||

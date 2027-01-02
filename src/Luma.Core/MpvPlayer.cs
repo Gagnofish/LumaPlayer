@@ -20,8 +20,11 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
     private ulong _generation;
     private bool _loadAccepted;
     private bool _started;
-    private const ulong FileProperties = 1;
-    private enum Request : byte { Load, Stop, Control, Seek, Subtitle, AudioTrack, SubtitleTrack, Device, TestFrame }
+    private bool _seekable, _leavingEnd, _pendingEnd;
+    private double? _seekTarget;
+    private bool HasVideoFrames { get; set; }
+    private double FrameDuration { get; set; }
+    private enum Request : byte { Load, Stop, Control, Seek, Subtitle, AudioTrack, SubtitleTrack, Device, TestFrame, Segment, Preview }
 
     public bool Loaded { get; private set; }
     public bool Paused { get; private set; }
@@ -29,6 +32,7 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
     public bool Muted { get; private set; }
     public double Position { get; private set; }
     public double Duration { get; private set; }
+    public bool CanSeek => Loaded && !IsDisposed && !IsStillImage && _seekable && Duration > 0 && double.IsFinite(Duration);
     public double Volume { get; private set; } = 100;
     public double Speed { get; private set; } = 1;
     public double SubtitleDelay { get; private set; }
@@ -73,7 +77,10 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
             Option("drag-and-drop", "no");
             Option("idle", "yes");
             Option("keep-open", "yes");
-            Option("reset-on-next-file", "aid,sid,sub-delay,audio-delay,sub-pos");
+            // Pause only once the UI has confirmed this EOF still belongs
+            // to the current position. A last-moment seek must keep playing.
+            Option("keep-open-pause", "no");
+            Option("reset-on-next-file", "aid,sid,sub-delay,audio-delay,sub-pos,ab-loop-a,ab-loop-b,hr-seek-demuxer-offset");
             // Pointer shape and idle visibility belong to the host, not the VO.
             Option("cursor-autohide", "no");
             Option("sub-auto", "exact");
@@ -139,9 +146,15 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
     private void ResetFile()
     {
         ObjectDisposedException.ThrowIf(_handle == 0, this);
+        // Observations for the current item use its own nonzero ID. Ignore
+        // already queued notifications after a stop or rapid replacement.
+        if (_generation != 0) mpv_unobserve_property(_handle, _generation);
         _generation++;
         CancelTestFrame();
         _loadAccepted = _started = Loaded = Ended = false;
+        _seekable = _leavingEnd = _pendingEnd = HasVideoFrames = false;
+        FrameDuration = 0;
+        _seekTarget = null;
         Position = Duration = SubtitleDelay = 0;
         Width = Height = SampleRate = 0;
         VideoCodec = AudioCodec = VideoTransfer = AudioChannels = HardwareDecoder = "";
@@ -149,28 +162,52 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
         AudioTrackId = SubtitleTrackId = null;
         Tracks = [];
         ResetAdjustments();
-        // Register fresh observations on FileLoaded even if the new file has
-        // identical dimensions, duration and tracks to the old one.
-        mpv_unobserve_property(_handle, FileProperties);
+        ResetSegment();
+        ResetFrameNavigation();
     }
 
     public void TogglePause()
     {
         if (!Loaded) return;
+        _pendingStep = null;
         if (Ended) SetPaused(false);
         else Send(Request.Control, "cycle", "pause");
     }
 
     public void SetPaused(bool paused)
     {
-        if (Ended && !paused) Seek(0);
+        _pendingStep = null;
+        if (Ended && !paused && !_leavingEnd) Seek(0);
         Send(Request.Control, "set", "pause", paused ? "yes" : "no");
     }
 
     public void Seek(double seconds)
     {
-        if (!Loaded) return;
-        Send(Request.Seek, "seek", Number(Math.Max(0, seconds)), "absolute+exact");
+        if (!Loaded || !double.IsFinite(seconds)) return;
+        seconds = Math.Max(0, seconds);
+        PrepareSeek(seconds);
+        Send(Request.Seek, "seek", Number(seconds), "absolute+exact");
+    }
+
+    // During a drag a nearby keyframe is sufficient. The final exact seek
+    // handles external PGS refresh and whether to leave a repeated section.
+    public void PreviewSeek(double seconds)
+    {
+        if (!CanStepFrame || Ended || _frameSeekPending ||
+            !double.IsFinite(seconds) || seconds < 0 || seconds >= Duration) return;
+        // Keep at most one preview in flight. The exact seek on release
+        // always takes precedence, even while a keyframe is being decoded.
+        Send(Request.Preview, "seek", Number(seconds), "absolute+keyframes");
+    }
+
+    private void PrepareSeek(double target)
+    {
+        _pendingStep = null;
+        _seekTarget = target;
+        CancelSegmentOutside(target);
+        // The next Play can arrive before mpv clears eof-reached. Don't
+        // overwrite an explicit time or chapter with an implicit replay.
+        _leavingEnd = Ended && target < Duration;
     }
 
     public void SetVolume(double volume) => Send(Request.Control, "set", "volume", Number(Math.Clamp(volume, 0, 100)));
@@ -190,6 +227,17 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
     }
 
     public void SetSubtitleDelay(double seconds) => Send(Request.Control, "set", "sub-delay", Number(seconds));
+
+    // Track IDs are local to a file and can be reused on the next item.
+    public Action ForCurrentFile(Action action)
+    {
+        var file = _generation;
+        return () =>
+        {
+            if (!IsDisposed && Loaded && file == _generation) action();
+        };
+    }
+
     public void SetAudioTrack(int id) => Send(Request.AudioTrack, "set", "aid", Number(id));
     public void SetSubtitleTrack(int? id)
     {
@@ -249,18 +297,35 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
         // Old replies must not interrupt a new file selected in quick succession.
         var status = Command(_handle, (_generation << 8) | (byte)request, args);
         if (status < 0) ReportFailure(request, status);
+        else if (request is Request.Seek or Request.Preview)
+        {
+            _frameSeekPending = true;
+            _frameSeekCommands++;
+        }
     }
 
-    private void ReportFailure(Request request, int status) => Error?.Invoke(request switch
+    private void ReportFailure(Request request, int status)
+    {
+        if (request is Request.Seek or Request.Preview)
+        {
+            _leavingEnd = false;
+            _seekTarget = null;
+            ResetFrameNavigation();
+        }
+        Error?.Invoke(FailureText(request, status));
+    }
+
+    private static string FailureText(Request request, int status) => request switch
     {
         Request.Load => Pick("Can’t open this file. Check the file format and read permissions.", "无法打开文件，请检查文件格式和读取权限。"),
         Request.Subtitle => Pick("Can’t load these subtitles. Check the file format and contents.", "无法加载字幕，请检查文件格式和内容。"),
         Request.AudioTrack => Pick("Can’t switch audio tracks.", "无法切换音轨。"),
         Request.SubtitleTrack => Pick("Can’t switch subtitles.", "无法切换字幕。"),
         Request.Device => Pick("Can’t switch audio outputs. Check your device connection.", "无法切换音频输出，请检查设备连接。"),
-        Request.Seek => Pick("Seeking is unavailable for this file right now.", "此媒体暂时无法跳转。"),
+        Request.Seek or Request.Preview => Pick("Seeking is unavailable for this file right now.", "此媒体暂时无法跳转。"),
+        Request.Segment => Pick("Couldn’t repeat this section.", "无法循环播放此片段。"),
         _ => Pick($"Playback failed ({ErrorText(status)}).", $"播放操作失败（{ErrorText(status)}）。")
-    });
+    };
 
     /// <summary>Drain pending notifications from a UI timer without waiting for the decoder.</summary>
     public unsafe void Poll()
@@ -271,26 +336,52 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
             switch (ev.Id)
             {
                 case EventId.None:
+                    // EOF can have been queued before the thumb was released.
+                    // Let the newer seek land and drain the resulting property
+                    // changes before advancing the application's queue.
+                    if (_pendingEnd && (_seekTarget == null || _seekTarget >= Duration))
+                    {
+                        _pendingEnd = false;
+                        Ended = true;
+                        SetPaused(true);
+                        PlaybackEnded?.Invoke();
+                    }
                     return;
+                case EventId.CommandReply when (Request)(byte)ev.UserData == Request.Segment:
+                    if (ev.Error < 0) SegmentFailed(ev.UserData, ev.Error);
+                    break;
                 case EventId.CommandReply when ev.UserData >> 8 == _generation:
                     var request = (Request)(byte)ev.UserData;
                     if (request == Request.TestFrame) CompleteTestFrame(ev);
                     else if (ev.Error < 0) ReportFailure(request, ev.Error);
                     else if (request == Request.Load) _loadAccepted = true;
-                    else if (request == Request.Seek) RefreshExternalPgs(SubtitleTrackId);
+                    else if (request is Request.Seek or Request.Preview)
+                    {
+                        if (_frameSeekCommands > 0) _frameSeekCommands--;
+                        if (request == Request.Seek) RefreshExternalPgs(SubtitleTrackId);
+                    }
                     break;
                 case EventId.StartFile when _loadAccepted:
                     _started = true;
                     break;
                 case EventId.FileLoaded when _started:
                     Loaded = true;
-                    Observe(FileProperties, "time-pos", "duration", "width", "height",
+                    Observe(_generation, "time-pos", "duration", "seekable", "width", "height", "container-fps",
                         "video-params/gamma", "audio-params/hr-channels", "audio-params/samplerate",
                         "hwdec-current", "sub-delay", "sub-pos", "osd-dimensions", "audio-delay",
                         "chapter-list", "chapter", "track-list", "eof-reached");
                     FileLoaded?.Invoke();
                     break;
-                case EventId.PropertyChange:
+                case EventId.Seek when Loaded:
+                    _frameSeekPending = true;
+                    break;
+                // A restart queued before our last seek was accepted belongs
+                // to the previous position, even on the very same file.
+                case EventId.PlaybackRestart when Loaded && _frameSeekCommands == 0:
+                    CompleteFrameSeek();
+                    _seekTarget = null;
+                    break;
+                case EventId.PropertyChange when ev.UserData == 0 || ev.UserData == _generation:
                     var property = *(Property*)ev.Data;
                     Update(Text(property.Name), property.Format == Format.Node ? *property.Data : default);
                     break;
@@ -328,8 +419,10 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
             case "mute": Muted = value.Flag; break;
             case "volume": Volume = value.Number; break;
             case "speed": Speed = value.Number; break;
-            case "time-pos": Position = value.Number; break;
+            case "time-pos" when value.IsNumber: Position = TimelinePosition(value.Number); break;
             case "duration": Duration = value.Number; break;
+            case "seekable": _seekable = value.Flag; break;
+            case "container-fps": FrameDuration = value.Number > 0 ? 1 / value.Number : 0; break;
             case "width": Width = (int)value.Number; break;
             case "height": Height = (int)value.Number; break;
             case "video-params/gamma": VideoTransfer = value.String; break;
@@ -356,9 +449,8 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
                 UpdateTracks(value);
                 break;
             case "eof-reached":
-                var reached = value.Flag && !Ended;
-                Ended = value.Flag;
-                if (reached) PlaybackEnded?.Invoke();
+                _pendingEnd = value.Flag && !Ended;
+                if (!value.Flag) Ended = _leavingEnd = false;
                 break;
         }
     }
@@ -366,7 +458,8 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
     private void UpdateTracks(Node value)
     {
         var tracks = new List<MediaTrack>();
-        IsStillImage = false;
+        bool hadVideoFrames = HasVideoFrames;
+        IsStillImage = HasVideoFrames = false;
         AudioTrackId = SubtitleTrackId = null;
         VideoCodec = AudioCodec = "";
         foreach (var item in value.Items)
@@ -381,6 +474,7 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
                     case "video":
                         VideoCodec = codec;
                         IsStillImage = item["image"].Flag && !item["albumart"].Flag;
+                        HasVideoFrames = !item["image"].Flag && !item["albumart"].Flag;
                         break;
                     case "audio": AudioTrackId = id; AudioCodec = codec; break;
                     case "sub":
@@ -395,6 +489,11 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
                     codec, item["external"].Flag));
         }
         Tracks = tracks;
+        // Seek slightly before the indexed video timestamp to avoid
+        // decoding from the next GOP after a track switch. Audio-only
+        // demuxers such as ASF can expose this preroll as a timing offset.
+        if (hadVideoFrames != HasVideoFrames)
+            Send(Request.Control, "set", "hr-seek-demuxer-offset", HasVideoFrames ? "0.1" : "0");
         PlaceSubtitles();
     }
 

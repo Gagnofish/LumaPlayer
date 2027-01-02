@@ -18,6 +18,7 @@ internal sealed partial class PlayerWindow
         _picking = true;
         try
         {
+            var target = subtitles ? _player?.Segment : null;
             var picker = new FileOpenPicker
             {
                 CommitButtonText = append ? Pick("Add", "添加") : Pick("Open", "打开"),
@@ -29,7 +30,7 @@ internal sealed partial class PlayerWindow
                 foreach (var extension in SubtitleTypes) picker.FileTypeFilter.Add(extension);
             else picker.FileTypeFilter.Add("*");
             var files = await picker.PickMultipleFilesAsync();
-            if (files.Count == 0) return;
+            if (files.Count == 0 || _closing || subtitles && target?.Current != true) return;
             if (append) Append(files.Select(f => f.Path), playlist: !forceQueue && _page == Location.Playlist);
             else Accept(files.Select(f => f.Path));
         }
@@ -127,6 +128,11 @@ internal sealed partial class PlayerWindow
         AddKey(VirtualKey.Number0, Mute, ctrl: true);
         AddKey(VirtualKey.S, () => ShowTracks(audio: false), inPlayback: true);
         AddKey(VirtualKey.A, () => ShowTracks(audio: true), inPlayback: true);
+        AddKey(VirtualKey.G, ShowTimeEntry, inPlayback: true);
+        AddKey(VirtualKey.L, CycleSegment, inPlayback: true);
+        // Win32 VK_OEM_COMMA and VK_OEM_PERIOD have no VirtualKey names.
+        AddKey((VirtualKey)0xBC, () => StepVideo(true), inPlayback: true);
+        AddKey((VirtualKey)0xBE, () => StepVideo(false), inPlayback: true);
         AddKey(VirtualKey.Left, () => Jump(-10), inPlayback: true);
         AddKey(VirtualKey.Right, () => Jump(10), inPlayback: true);
         AddKey(VirtualKey.Up, () => SetVolume(_volume.Value + 5), inPlayback: true);

@@ -95,6 +95,35 @@ if ($LASTEXITCODE) { throw 'Installed WinUI verification failed' }
 Write-Host 'PASS single WinUI install, legacy launcher migration, desktop and Start menu shortcuts'
 & "$PSScriptRoot/check-startup.ps1" -Folder $target
 
+# Only after verifying the real install, stage the already checked test DLL
+# on this disposable runner. It stays out of both the installer and the cache.
+$testEngine = Join-Path $target 'libmpv-2.dll'
+if (Test-Path -LiteralPath $testEngine) { throw 'Unexpected app-local engine' }
+Copy-Item -LiteralPath "$PSScriptRoot/../native/win-x64/libmpv-2.dll" -Destination $testEngine
+$log = Join-Path $env:LOCALAPPDATA 'LumaPlayer/startup.txt'
+try {
+    $env:LUMAPLAYER_DIAGNOSTICS = '1'
+    $env:LUMAPLAYER_CHECK_NAVIGATION = '1'
+    foreach ($language in 'en-US', 'zh-CN') {
+        $env:LUMAPLAYER_TEST_LANGUAGE = $language
+        $proc = Start-Process -FilePath $exe -WorkingDirectory $target -PassThru
+        try {
+            if (!$proc.WaitForExit(60000) -or $proc.ExitCode -ne 0 -or
+                !(Select-String -LiteralPath $log -SimpleMatch "PASS playback navigation $language" -Quiet)) {
+                Get-Content -LiteralPath $log -Tail 40
+                throw "Failed playback navigation ($language)"
+            }
+            Write-Host "PASS playback navigation ($language)"
+        } finally {
+            if (!$proc.HasExited) { $proc.Kill(); $proc.WaitForExit() }
+            $proc.Dispose()
+        }
+    }
+} finally {
+    $env:LUMAPLAYER_CHECK_NAVIGATION = $env:LUMAPLAYER_TEST_LANGUAGE = $env:LUMAPLAYER_DIAGNOSTICS = $null
+    Remove-Item -LiteralPath $testEngine
+}
+
 Invoke-Setup $uninstall 'uninstall'
 & "$PSScriptRoot/check-associations.ps1" -Folder $target -Uninstalled
 foreach ($path in @($registry, $exe, $oldExe, $desktop, $menu) + @($oldLinks.Keys)) {

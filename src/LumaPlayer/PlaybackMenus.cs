@@ -138,7 +138,7 @@ internal sealed partial class PlayerWindow
             CaptionCommands(captions.Items);
             items.Add(captions);
         }
-        if (!_stillImage && _backTen.Visibility == Collapsed)
+        if (!_stillImage && _player.CanSeek && _backTen.Visibility == Collapsed)
         {
             items.Add(Command(Pick("Skip back 10 seconds", "后退 10 秒"), () => Jump(-10), "\uED3C", Pick("Ctrl+Left", "Ctrl+向左键")));
             items.Add(Command(Pick("Skip forward 30 seconds", "快进 30 秒"), () => Jump(30), "\uED3D", Pick("Ctrl+Right", "Ctrl+向右键")));
@@ -155,7 +155,11 @@ internal sealed partial class PlayerWindow
             items.Add(shuffle);
         }
         if (_repeat.Visibility == Collapsed && (!_stillImage || _files.Length > 1))
-            items.Add(Command(Pick("Repeat", "重复播放"), CycleRepeat, _repeatIcon.Glyph, "Ctrl+T"));
+        {
+            var title = _shownSegment.B != null ? ClearSegmentTitle :
+                _shownSegment.A != null ? ClearStartTitle : Pick("Repeat", "重复播放");
+            items.Add(Command(title, CycleRepeat, _repeatIcon.Glyph, "Ctrl+T"));
+        }
 
         // Keep mpv-specific controls out of the normal video overflow.
         if (context)
@@ -192,7 +196,7 @@ internal sealed partial class PlayerWindow
         items.Add(GroupLabel(group));
         void Track(string name, bool selected, Action action, string? details = null)
         {
-            var row = Option(name, selected, action);
+            var row = Option(name, selected, p.ForCurrentFile(action));
             AutomationProperties.SetName(row, $"{group}: {name}");
             if (details != null)
             {
@@ -218,7 +222,7 @@ internal sealed partial class PlayerWindow
     private void SubtitleItems(IList<MenuFlyoutItemBase> items, MpvPlayer p)
     {
         TrackItems(items, p, audio: false);
-        var pick = CaptionRow(Menu(Pick("Choose subtitle file", "选择字幕文件"), () => PickFiles(true)));
+        var pick = CaptionRow(Menu(Pick("Choose subtitle file", "选择字幕文件"), p.ForCurrentFile(() => PickFiles(true))));
         AutomationProperties.SetName(pick, Pick("Captions: Choose subtitle file", "字幕: 选择字幕文件"));
         items.Add(pick);
         var styles = CaptionRow(Submenu(Pick("Caption style", "字幕样式")));

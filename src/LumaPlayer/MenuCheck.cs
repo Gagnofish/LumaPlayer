@@ -101,7 +101,9 @@ internal sealed partial class PlayerWindow
         Labels(Sub(tree.Items, Pick("Speed", "速度")).Items, "0.25 ×", "0.5 ×", "1 ×", "1.5 ×", "2 ×");
         Labels(Sub(tree.Items, Pick("Video settings", "视频设置")).Items, Pick("Rotate video", "旋转视频"), Pick("Zoom to fill", "缩放填充"), Pick("Video enhancements", "视频增强功能"));
         var extra = Sub(tree.Items, Pick("Playback options", "播放选项")).Items;
-        Labels(extra, Pick("Audio output device", "音频输出设备"), Pick("Audio sync", "音画同步"), Pick("Subtitle sync", "字幕同步"), Pick("Chapters", "章节"), Pick("Additional speeds", "更多速度"), Pick("Zoom", "画面缩放"), Pick("Media info", "媒体信息"));
+        Labels(extra, Pick("Audio output device", "音频输出设备"), Pick("Audio sync", "音画同步"), Pick("Subtitle sync", "字幕同步"), SeekMenuTitle, Pick("Chapters", "章节"), Pick("Additional speeds", "更多速度"), Pick("Zoom", "画面缩放"), Pick("Media info", "媒体信息"));
+        Labels(Sub(extra, SeekMenuTitle).Items, TimeTitle, Pick("Previous frame", "上一帧"),
+            Pick("Next frame", "下一帧"), "-", StartSegmentTitle);
         var chapters = Sub(extra, Pick("Chapters", "章节")).Items;
         Require(chapters.Count == 6 && chapters[1] is ToggleMenuFlyoutItem
             { Text: "Center and LFE", KeyboardAcceleratorTextOverride: "0:00:04" }, "Chapter labels");
@@ -124,6 +126,7 @@ internal sealed partial class PlayerWindow
         await Inspect((MenuFlyout)_caption.Flyout, _caption, Pick("Caption style", "字幕样式"));
         await Inspect((MenuFlyout)_stage.ContextFlyout, _more, Pick("Playback options", "播放选项"), Pick("Audio output device", "音频输出设备"));
         await Inspect((MenuFlyout)_stage.ContextFlyout, _more, Pick("Playback options", "播放选项"), Pick("Chapters", "章节"));
+        await Inspect((MenuFlyout)_stage.ContextFlyout, _more, Pick("Playback options", "播放选项"), SeekMenuTitle);
         await Inspect((MenuFlyout)_stage.ContextFlyout, _more, Pick("Playback options", "播放选项"), Pick("Additional speeds", "更多速度"));
         await CheckTimingAsync(_player!);
         Stable();

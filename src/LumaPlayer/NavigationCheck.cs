@@ -1,0 +1,106 @@
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Automation.Provider;
+
+namespace LumaPlayer;
+
+internal sealed partial class PlayerWindow
+{
+    // The hosted Windows test uses an actual WinUI window and the bundled
+    // clip with mpv null outputs. No GPU, audio device or input injection.
+    private readonly bool _checkNavigation = StartupLog.Diagnostic &&
+        Environment.GetEnvironmentVariable("LUMAPLAYER_CHECK_NAVIGATION") == "1";
+
+    private async Task CheckNavigationAsync()
+    {
+        static void Require(bool ok, string action)
+        {
+            if (!ok) throw new InvalidOperationException(action);
+        }
+        static async Task Wait(Func<bool> ready, string action)
+        {
+            for (int i = 0; i < 100; i++)
+            {
+                if (ready()) return;
+                await Task.Delay(80);
+            }
+            throw new TimeoutException(action);
+        }
+
+        try
+        {
+            var p = _player ?? throw new InvalidOperationException("Missing engine");
+            var sample = Path.Combine(AppContext.BaseDirectory, "Luma-test.mkv");
+            Require(CurrentFile == sample, "Bundled sample required");
+            await Wait(() => p.CanStepFrame && _seek.IsEnabled, "Video ready");
+            p.SetPaused(true);
+            await Wait(() => p.Paused, "Pause");
+            var options = PlaybackOptions(p, true, sample).Items;
+            var commands = options.OfType<MenuFlyoutSubItem>().Single(s => s.Text == SeekMenuTitle);
+            Require(commands.Items.OfType<MenuFlyoutItem>().Select(i => i.KeyboardAcceleratorTextOverride)
+                .SequenceEqual(new[] { "G", ",", ".", "L" }), "Seek menu shortcuts");
+
+            ShowTimeEntry();
+            var body = (StackPanel)_timeEntry!.Content;
+            var row = body.Children.OfType<Grid>().Single();
+            var input = row.Children.OfType<TextBox>().Single();
+            var go = row.Children.OfType<Button>().Single();
+            await Wait(() => input.IsLoaded && input.ActualWidth > 0 && go.ActualWidth > 0, "Time entry layout");
+            var inputEnd = input.TransformToVisual(row).TransformPoint(new(input.ActualWidth, input.ActualHeight / 2));
+            var goStart = go.TransformToVisual(row).TransformPoint(new(0, go.ActualHeight / 2));
+            Require(goStart.X - inputEnd.X >= 6 && Math.Abs(goStart.Y - inputEnd.Y) <= 1.5 &&
+                go.Content is TextBlock { IsTextTrimmed: false }, "Time entry button alignment");
+            input.Text = "1:72";
+            await Wait(() => !go.IsEnabled, "Reject invalid timestamp");
+            input.Text = "0:04.500";
+            await Wait(() => go.IsEnabled, "Allow fractional seconds");
+            if (FrameworkElementAutomationPeer.CreatePeerForElement(go)?.GetPattern(PatternInterface.Invoke)
+                is not IInvokeProvider invoke) throw new InvalidOperationException("Missing Go button");
+            invoke.Invoke();
+            await Wait(() => _timeEntry == null && p.Paused && Math.Abs(p.Position - 4.5) < .02, "Go to time");
+            double baseline = p.Position;
+            StepVideo(false);
+            await Wait(() => p.Paused && Math.Abs(p.Position - baseline - 1d / 24) < .02, "Step forward");
+            StepVideo(true);
+            await Wait(() => p.Paused && Math.Abs(p.Position - baseline) < .02, "Step backward");
+
+            CycleSegment();
+            await Wait(() => _repeat.Content is TextBlock { Text: "A" }, "Mark A");
+            _seek.Value = 8;
+            await Wait(() => p.Paused && Math.Abs(p.Position - 8) < .08, "Set slider");
+            CycleSegment();
+            await Wait(() => p.Segment.Active && _repeat.Content is TextBlock { Text: "A–B" } &&
+                p.Paused && Math.Abs(p.Position - 4.5) < .08, "Activate A-B");
+            if (_repeat.Visibility == Visibility.Visible)
+                await Wait(() => _repeat.Content is TextBlock { ActualWidth: > 0, IsTextTrimmed: false },
+                    "A-B label fits the repeat button");
+            CycleRepeat();
+            await Wait(() => p.Segment.A == null && ReferenceEquals(_repeat.Content, _repeatIcon) && _loop == 0,
+                "Clear A-B");
+
+            p.SetPaused(false);
+            await Wait(() => !p.Paused, "Play before dragging");
+            _scrub.Begin(Environment.TickCount64);
+            _seek.Value = 15;
+            await Wait(() => p.Paused && _scrub.ResumeOnRelease, "Silent preview");
+            _seek.Value = 11;
+            var released = System.Diagnostics.Stopwatch.StartNew();
+            FinishScrub();
+            await Wait(() => !p.Paused && p.Position >= 10.95 && p.Position < 11.3 + released.Elapsed.TotalSeconds,
+                "Resume at release position");
+
+            _files = [sample, Path.Combine(AppContext.BaseDirectory, "Luma-missing-test-item.mkv")];
+            StartAt(1);
+            await Wait(() => _page == Location.Queue && CurrentFile == null, "Recover broken item");
+            Require(_files.Length == 2 && _files[0] == sample, "Preserve queue");
+            StartAt(0);
+            await Wait(() => p.CanSeek && p.Position > 0 && !p.Paused && p.Segment.A == null, "Play after recovery");
+            StartupLog.Mark($"PASS playback navigation {UiText.LanguageTag}");
+        }
+        catch (Exception e)
+        {
+            StartupLog.Mark($"FAIL playback navigation {e.Message}");
+            Environment.ExitCode = 1;
+        }
+        finally { await ShutDownAsync(); }
+    }
+}

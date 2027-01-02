@@ -69,7 +69,7 @@ internal static unsafe partial class MpvNative
     internal enum EventId
     {
         None = 0, Shutdown = 1, CommandReply = 5, StartFile = 6, EndFile = 7,
-        FileLoaded = 8, PropertyChange = 22, QueueOverflow = 24
+        FileLoaded = 8, Seek = 20, PlaybackRestart = 21, PropertyChange = 22, QueueOverflow = 24
     }
 
     [StructLayout(LayoutKind.Sequential)]
